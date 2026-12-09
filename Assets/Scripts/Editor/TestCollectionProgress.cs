@@ -113,15 +113,26 @@ namespace YGOPortable.Editor
 
         private static void VerifyOpponentAccess()
         {
-            var opponents = DeckRepository.Characters.Where(character => OpponentDeckLevels.GetDecks(character.id).Count > 0).ToArray();
-            Require(opponents.Length > 0 && CollectionProgress.UnlockedOpponentCount == opponents.Length,
-                "Some opponents are missing from the available roster.");
+            var series = new[] { 1, 2, 5 };
+            var opponentsWithDecks = DeckRepository.Characters.Where(character =>
+                OpponentDeckLevels.GetDecks(character.id).Count > 0).ToArray();
+            var opponents = opponentsWithDecks.Where(character => series.Contains(character.seriesIdx) && !character.isMeta2026).ToArray();
+            Require(series.All(id => opponents.Any(character => character.seriesIdx == id)) &&
+                    CollectionProgress.UnlockedOpponentCount == opponents.Length,
+                "Free Duel must show the complete GX, 5D's, and VRAINS roster.");
             foreach (var opponent in opponents)
             {
                 var decks = OpponentDeckLevels.GetDecks(opponent.id);
                 Require(CollectionProgress.GetUnlockedDeckCount(opponent.id) == decks.Count &&
                     decks.All(deck => CollectionProgress.IsOpponentDeckUnlocked(opponent.id, deck.id)),
                     $"Some decks for {opponent.name} require a prior win.");
+            }
+            foreach (var blocked in opponentsWithDecks.Except(opponents))
+            {
+                Require(!CollectionProgress.IsOpponentUnlocked(blocked.id) &&
+                        CollectionProgress.GetUnlockedDeckCount(blocked.id) == 0 &&
+                        OpponentDeckLevels.GetDecks(blocked.id).All(deck => !CollectionProgress.IsOpponentDeckUnlocked(blocked.id, deck.id)),
+                    $"Free Duel admitted a blocked opponent or deck for {blocked.name}.");
             }
             Debug.Log($"[VERIFY OPPONENT ACCESS] {opponents.Length} opponents and " +
                 $"{opponents.Sum(opponent => OpponentDeckLevels.GetDecks(opponent.id).Count)} decks available.");
@@ -313,7 +324,7 @@ namespace YGOPortable.Editor
                     CollectionProgress.GetTotalOwnedCount(group.Key) == beforePurchase[group.Key] + group.Count()),
                 "A bundle did not retain every pull above the former three-copy inventory cap.");
 
-            var opponent = DeckRepository.Characters.Last(character => OpponentDeckLevels.GetDecks(character.id).Count > 1);
+            var opponent = CollectionProgress.AvailableOpponents.Last(character => OpponentDeckLevels.GetDecks(character.id).Count > 1);
             var levels = OpponentDeckLevels.GetDecks(opponent.id);
             var finalDeck = levels[^1];
             const int retiredDeckId = int.MaxValue - 1;

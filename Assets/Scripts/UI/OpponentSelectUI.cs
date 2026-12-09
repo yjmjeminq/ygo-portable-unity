@@ -152,18 +152,14 @@ namespace YGOPortable.UI
             DuelUiKit.CreateButton(back, "B", "메인 메뉴", _returnToMenu, 16);
 
             var tabs = DuelUiKit.CreateMenuPanel(browser, "SeriesTabs", new Vector2(.02f, .825f), new Vector2(.67f, .895f));
-            (int id, string label)[] series =
-            {
-                (-1, "전체"), (0, "DM"), (1, "GX"), (2, "5D's"), (3, "ZEXAL"),
-                (4, "ARC-V"), (5, "VRAINS"), (6, "2026 메타")
-            };
+            var series = CollectionProgress.FreeDuelSeries.Prepend((Id: -1, Label: "전체")).ToArray();
             float width = 1f / series.Length;
             for (int i = 0; i < series.Length; i++)
             {
-                int id = series[i].id;
+                int id = series[i].Id;
                 var slot = DuelUiKit.CreateRect($"Tab_{id}", tabs,
                     new Vector2(i * width + .004f, .10f), new Vector2((i + 1) * width - .004f, .9f), Vector2.zero, Vector2.zero);
-                _tabButtons[id] = DuelUiKit.CreateButton(slot, "B", series[i].label, () =>
+                _tabButtons[id] = DuelUiKit.CreateButton(slot, "B", series[i].Label, () =>
                 {
                     _seriesFilter = id;
                     _page = 0;

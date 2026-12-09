@@ -556,16 +556,23 @@ namespace YGOPortable.Editor
                 ui.Open();
                 var preview = ui.Root.GetComponentInChildren<CompositeCardView>(true);
                 var search = ui.SearchInput;
+                var tabs = ui.Root.transform.Find("OpponentBrowser/SeriesTabs");
+                var series = Enumerable.Range(0, tabs.childCount).Select(index => tabs.GetChild(index).name);
+                AssertTrue(series.SequenceEqual(new[] { "Tab_-1", "Tab_1", "Tab_2", "Tab_5" }),
+                    "Free Duel must offer only the All, GX, 5D's and VRAINS tabs.");
                 var yugiDecks = OpponentDeckLevels.GetDecks(104);
                 AssertTrue(yugiDecks.Count >= 3 &&
                     yugiDecks[0].title.Contains("가이아", StringComparison.Ordinal) &&
                     yugiDecks[1].title.Contains("블랙 매지션", StringComparison.Ordinal) &&
                     yugiDecks[2].title.Contains("카오스", StringComparison.Ordinal),
                     "Yugi's Gaia, Dark Magician and Chaos decks should lead the level list");
-                search.text = yugiDecks[0].title;
-                AssertTrue(preview.CurrentCode == yugiDecks[0].sigCard, "Deck search should select the match.");
+                var judaiDeck = OpponentDeckLevels.GetDecks(119).First();
+                search.text = judaiDeck.title;
+                AssertTrue(preview.CurrentCode == judaiDeck.sigCard, "Deck search should select an allowed match.");
+                search.text = "Jaden Yuki";
+                AssertTrue(preview.CurrentCode == judaiDeck.sigCard, "An allowed opponent's alias should be searchable.");
                 search.text = "Yami Yugi";
-                AssertTrue(preview.CurrentCode == yugiDecks[0].sigCard, "Yugi's original name should be searchable.");
+                AssertTrue(preview.CurrentCode == 0, "Searching for a blocked series must not select a character.");
                 search.text = "zz-no-opponent";
                 AssertTrue(preview.CurrentCode == 0,
                     "An empty search should clear the previous selection");
@@ -698,19 +705,22 @@ namespace YGOPortable.Editor
                 }
 
                 ui.Root.SetActive(false);
-                var app = canvas.AddComponent<GameAppController>();
-                var menu = new TitleAndMenuUI(app, canvas.transform);
-                menu.TitleRoot.SetActive(false);
-                var settings = ButtonAt(menu.MenuRoot, "Menu/Settings/Button");
-                Submit(settings);
-                var close = ButtonAt(menu.SettingsRoot, "SettingsWin/Close/BtnClose");
-                AssertTrue(menu.SettingsRoot.activeSelf && !settings.IsInteractable() && events.currentSelectedGameObject == close.gameObject,
-                    "Settings did not take focus or prevent navigation to the main menu.");
-                Submit(close);
-                AssertTrue(!menu.SettingsRoot.activeSelf && settings.IsInteractable() && events.currentSelectedGameObject == settings.gameObject,
-                    "Closing settings should restore main menu focus.");
-                VerifyMenuPadInput(app, menu, ui, events, settings, canvas.transform);
-                Debug.Log("[VERIFY OPPONENT NAVIGATION] Opponent paging, coin toss, manual order after wins, automatic order after losses, and settings focus passed.");
+                if (GameAppController.OtherModesEnabled)
+                {
+                    var app = canvas.AddComponent<GameAppController>();
+                    var menu = new TitleAndMenuUI(app, canvas.transform);
+                    menu.TitleRoot.SetActive(false);
+                    var settings = ButtonAt(menu.MenuRoot, "Menu/Settings/Button");
+                    Submit(settings);
+                    var close = ButtonAt(menu.SettingsRoot, "SettingsWin/Close/BtnClose");
+                    AssertTrue(menu.SettingsRoot.activeSelf && !settings.IsInteractable() && events.currentSelectedGameObject == close.gameObject,
+                        "Settings did not take focus or prevent navigation to the main menu.");
+                    Submit(close);
+                    AssertTrue(!menu.SettingsRoot.activeSelf && settings.IsInteractable() && events.currentSelectedGameObject == settings.gameObject,
+                        "Closing settings should restore main menu focus.");
+                    VerifyMenuPadInput(app, menu, ui, events, settings, canvas.transform);
+                }
+                Debug.Log("[VERIFY OPPONENT NAVIGATION] Opponent paging, coin toss, manual order after wins and automatic order after losses passed.");
             }
             finally
             {

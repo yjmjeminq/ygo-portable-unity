@@ -84,8 +84,6 @@ namespace YGOPortable.Core
         private const int OverframePullChance = 15;
         private const int GenericPackSize = 160;
         internal const string ProfileFileName = "collection-profile.json";
-        private const int FirstOpponentId = 99;
-        private const int SecondOpponentId = 81;
 
         [Serializable]
         private struct CardCopies
@@ -179,6 +177,8 @@ namespace YGOPortable.Core
         public static int OpponentCount => AvailableOpponents.Count;
         public static int UnlockedOpponentCount => OpponentCount;
         internal static string LastDuelDeckId => _profile?.lastDuelDeckId;
+        internal static IReadOnlyList<(int Id, string Label)> FreeDuelSeries { get; } =
+            new[] { (1, "GX"), (2, "5D's"), (5, "VRAINS") };
 
         internal static IReadOnlyList<OpponentCharacter> AvailableOpponents =>
             Initialized ? _opponents ??= BuildOpponentOrder() : BuildOpponentOrder();
@@ -967,11 +967,11 @@ namespace YGOPortable.Core
         }
 
         private static IReadOnlyList<OpponentCharacter> BuildOpponentOrder() => DeckRepository.Characters
-            .Where(opponent => DeckRepository.GetDecksForCharacter(opponent.id).Any(deck =>
+            .Where(opponent => !opponent.isMeta2026 && FreeDuelSeries.Any(series => series.Id == opponent.seriesIdx) &&
+                DeckRepository.GetDecksForCharacter(opponent.id).Any(deck =>
                 deck.main?.Length >= 40 && deck.main.Length <= 60 &&
                 (deck.extra?.Length ?? 0) <= 15 && (deck.side?.Length ?? 0) <= 15))
-            .OrderBy(opponent => opponent.id == FirstOpponentId ? 0 : opponent.id == SecondOpponentId ? 1 : 2)
-            .ThenBy(opponent => opponent.seriesIdx)
+            .OrderBy(opponent => opponent.seriesIdx)
             .ToArray();
 
         private static void InitializeOpponentProgress(SavedProfile profile)

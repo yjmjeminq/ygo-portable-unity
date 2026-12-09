@@ -1303,8 +1303,7 @@ namespace YGOPortable.UI
             ScreenCapture.CaptureScreenshot(Path.Combine(outDir, "04_deck_editor.png"));
             yield return new WaitForSeconds(0.3f);
 
-            var opponents = DeckRepository.Characters.Where(character => CollectionProgress.IsOpponentUnlocked(character.id));
-            var oppChar = opponents.FirstOrDefault(character => character.isMeta2026) ?? opponents.FirstOrDefault();
+            var oppChar = CollectionProgress.AvailableOpponents.FirstOrDefault();
             var oppDeck = oppChar == null ? null : OpponentDeckLevels.GetDecks(oppChar.id)
                 .FirstOrDefault(deck => CollectionProgress.IsOpponentDeckUnlocked(oppChar.id, deck.id));
             var myDeck = DeckRepository.UserDecks.FirstOrDefault();
