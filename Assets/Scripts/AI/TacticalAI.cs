@@ -25,6 +25,7 @@ namespace YGOPortable.AI
         internal int ChangedComboLines => _comboSearch?.ChangedLines ?? 0;
         internal int ChosenComboAlternatives => _comboSearch?.ChosenAlternatives ?? 0;
         private bool UsesTacticalRules => UsesAdvancedDifficulty && _tacticalRules;
+        private bool UsesPositioningRules => _tacticalRules && Difficulty != AIDifficulty.Easy;
         private bool UsesComboPlanning => _comboSearch != null || _comboProjection;
 
         private const int IdleRecoveryBudgetMilliseconds = 45;
@@ -204,7 +205,7 @@ namespace YGOPortable.AI
                     return BuildSelectPlace(session, prompt);
 
                 case YgoConstants.MSG_SELECT_POSITION:
-                    return BitConverter.GetBytes((UsesTacticalRules ? DuelTactics.ChoosePosition(session, prompt) : null) ?? PickPosition(session, prompt));
+                    return BitConverter.GetBytes((UsesPositioningRules ? DuelTactics.ChoosePosition(session, prompt) : null) ?? PickPosition(session, prompt));
 
                 case YgoConstants.MSG_SELECT_SUM:
                     return BuildSelectSum(session, prompt);
@@ -625,7 +626,7 @@ namespace YGOPortable.AI
                 int command = selected & 0xffff;
                 int index = selected >> 16;
                 if (command == 6) return StartBattle(s, p);
-                if (UsesTacticalRules && command == 0 &&
+                if (UsesPositioningRules && command == 0 &&
                     DuelTactics.ChooseDefensiveSet(s, p, p.summonable[index], followupUnproven: UsesComboPlanning && !_comboProjection) is int setIndex &&
                     CanUse(3, p.mSetable[setIndex]))
                     return EncodeIdleAction(s, p, 3, setIndex);
@@ -810,7 +811,7 @@ namespace YGOPortable.AI
                     int oppMax = MaxOpponentAtk(s, p.playerId);
                     if (live.IsDefense && live.attack >= oppMax && live.attack >= 1400 && p.canBp)
                         return EncodeIdleAction(s, p, 2, i);
-                    if (!UsesTacticalRules && !live.IsDefense && live.attack < oppMax && live.defense > live.attack + 400)
+                    if (!UsesPositioningRules && !live.IsDefense && live.attack < oppMax && live.defense > live.attack + 400)
                         return EncodeIdleAction(s, p, 2, i);
                 }
             }
@@ -861,7 +862,7 @@ namespace YGOPortable.AI
                 return BitConverter.GetBytes(6);
 
             // Apply end-of-turn positioning after the live AI has committed to ending the Main Phase.
-            if (UsesTacticalRules &&
+            if (UsesPositioningRules &&
                 DuelTactics.ChooseDefensiveReposition(session, prompt) is int index)
                 return EncodeIdleAction(session, prompt, 2, index);
             return BitConverter.GetBytes(7);
@@ -874,7 +875,7 @@ namespace YGOPortable.AI
                 !HasWorthwhileAttack(session, prompt.playerId))
                 return EndMainPhase(session, prompt);
             // An attacker cannot change its position after battle. Close a threatened lethal lane first.
-            if (UsesTacticalRules && DuelTactics.ChooseDefensiveReposition(session, prompt, beforeBattle: true) is int defender)
+            if (UsesPositioningRules && DuelTactics.ChooseDefensiveReposition(session, prompt, beforeBattle: true) is int defender)
                 return EncodeIdleAction(session, prompt, 2, defender);
             return BitConverter.GetBytes(6);
         }

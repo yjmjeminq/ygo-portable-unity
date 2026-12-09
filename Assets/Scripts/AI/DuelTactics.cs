@@ -1433,6 +1433,11 @@ namespace YGOPortable.AI
             return score;
         }
 
+        private const int FragileAttack = 1200;
+
+        private static bool CanPresentNewBattleThreat(PlayerFieldSnapshot field) =>
+            field.hand.Count > 0 || field.deckCount > 0 || field.szone.Any(card => card != null);
+
         internal static int? ChoosePosition(DuelSession duel, DuelPrompt prompt)
         {
             const uint both = YgoConstants.POS_FACEUP_ATTACK | YgoConstants.POS_FACEUP_DEFENSE;
@@ -1450,15 +1455,15 @@ namespace YGOPortable.AI
             if (canAttack && DuelCombat.CanTestLethalPosition(duel, prompt.playerId, card.atk))
                 return (int)YgoConstants.POS_FACEUP_ATTACK;
 
-            // Never Special Summon in Attack Position when the opponent already controls a stronger attacker!
             if (rivalStrongest > Math.Max(0, card.atk))
                 return (int)YgoConstants.POS_FACEUP_DEFENSE;
 
-            if (canAttack && CanWinBattle(rival, card.atk)) return (int)YgoConstants.POS_FACEUP_ATTACK;
+            // Small direct damage is rarely worth exposing an otherwise unneeded body.
+            bool exposed = card.atk <= FragileAttack && CanPresentNewBattleThreat(rival);
+            if (canAttack && CanWinBattle(rival, card) && (!exposed || rival.mzone.Any(monster => monster != null)))
+                return (int)YgoConstants.POS_FACEUP_ATTACK;
 
-            // On Turn 1, Main Phase 2, or opponent's turn, Special Summon sub-2000 ATK (or higher-DEF) monsters in Defense
-            // so if a combo ends or gets interrupted, weak bodies are never left in Attack Position at End Phase!
-            if (!canAttack && (card.atk < 2000 || card.def >= card.atk))
+            if (exposed || !canAttack && (card.atk < 2000 || card.def >= card.atk))
                 return (int)YgoConstants.POS_FACEUP_DEFENSE;
             return null;
         }
@@ -1478,6 +1483,14 @@ namespace YGOPortable.AI
                 !DuelCombat.CanTestLethalPosition(duel, prompt.playerId, card.atk)))
                 return FindSettableIndex(prompt, summon);
 
+            // A Normal Summon cannot be manually repositioned on the turn it is summoned.
+            // Keep real starters and immediate material lines available for planning.
+            if (!lethalOnly && prompt.canEp && card.atk <= FragileAttack && CanPresentNewBattleThreat(rival) &&
+                own.extra.Count == 0 && !ComboSearch.CanDevelop(prompt) && !LinkComboPolicy.IsInteractive(card) &&
+                (!prompt.canBp || (!DuelCombat.CanTestLethalPosition(duel, prompt.playerId, card.atk) &&
+                    !(rival.mzone.Any(monster => monster != null) && AddsFavorableBattle(own, rival, card)))))
+                return FindSettableIndex(prompt, summon);
+
             int exposedDamage = rivalStrongest - Math.Max(0, card.atk);
             if (exposedDamage <= 0) return null;
             bool hasFieldBodies = own.mzone.Any(m => m != null);
@@ -1487,7 +1500,7 @@ namespace YGOPortable.AI
             bool fragileAtLowLife = followupUnproven && DuelCombat.IsWeakBattleLiability(card.atk, rivalStrongest, own.lp);
             if (lethalOnly && !threatensLethal && !fragileAtLowLife) return null;
             if (!compareWithBattle && !threatensLethal && !fragileAtLowLife && prompt.canBp &&
-                AddsFavorableBattle(own, rival, card.atk)) return null;
+                AddsFavorableBattle(own, rival, card)) return null;
 
             bool isVanillaOrFlip = (card.type & (YgoConstants.TYPE_NORMAL | YgoConstants.TYPE_FLIP)) != 0;
             bool hasImmediateSpecial = prompt.spSummonable.Count > 0;
@@ -1553,23 +1566,24 @@ namespace YGOPortable.AI
             var rival = duel.Players[opponent];
             int threat = StrongestAttacker(rival);
             if (!beforeBattle) threat = Math.Max(threat, duel.PotentialReturningAttack(opponent));
-            bool rivalCanSummon = !beforeBattle && (rival.hand.Count > 0 || rival.szone.Any(c => c != null));
+            bool rivalCanSummon = !beforeBattle && CanPresentNewBattleThreat(rival);
             if (threat <= 0 && !rivalCanSummon) return null;
             var own = duel.Players[prompt.playerId];
             if (beforeBattle && StrongestAttacker(own) >= threat) return null;
+            bool pain = DuelCombat.HasNightmarePain(own);
             for (int i = 0; i < prompt.repositionable.Count; i++)
             {
                 var option = prompt.repositionable[i];
                 if (option.controller != prompt.playerId || option.sequence >= own.mzone.Length)
                     continue;
                 var card = own.mzone[option.sequence];
-                if (card?.IsFaceUp != true || !card.IsAttack || (card.type & YgoConstants.TYPE_LINK) != 0)
+                if (card?.IsFaceUp != true || !card.IsAttack || (card.type & YgoConstants.TYPE_LINK) != 0 ||
+                    DuelCombat.ReflectsAttack(card, pain))
                     continue;
                 // Defense Position can protect LP even when the monster will still be destroyed.
                 if (threat > 0 && card.attack < threat && (!beforeBattle || threat - Math.Max(0, card.attack) >= own.lp))
                     return i;
-                // Even into an empty board, don't leave a fragile <= 1200 ATK starter exposed in Attack Position.
-                if (rivalCanSummon && card.attack <= 1200 && card.defense >= card.attack)
+                if (rivalCanSummon && card.attack <= FragileAttack)
                     return i;
             }
             return null;
@@ -1636,13 +1650,18 @@ namespace YGOPortable.AI
             return index < 0 ? null : index;
         }
 
-        private static bool CanWinBattle(PlayerFieldSnapshot rival, int attack) => attack > 0 &&
-            (rival.mzone.All(card => card == null) || rival.mzone.Any(card =>
-                card?.IsFaceUp == true && attack > (card.IsDefense ? card.defense : card.attack)));
-
-        private static bool AddsFavorableBattle(PlayerFieldSnapshot own, PlayerFieldSnapshot rival, int attack)
+        private static bool CanWinBattle(PlayerFieldSnapshot rival, CardInfo attacker)
         {
-            if (!CanWinBattle(rival, attack)) return false;
+            if (attacker.atk <= 0 || DuelCombat.ForcesReflectorTargets(rival)) return false;
+            bool pain = DuelCombat.HasNightmarePain(rival);
+            return rival.mzone.All(card => card == null) || rival.mzone.Any(card => card?.IsFaceUp == true &&
+                !DuelCombat.ReflectsAttack(card, pain) && DuelCombat.CanDestroyByBattle(card, attacker.IsExtra) &&
+                attacker.atk > (card.IsDefense ? card.defense : card.attack));
+        }
+
+        private static bool AddsFavorableBattle(PlayerFieldSnapshot own, PlayerFieldSnapshot rival, CardInfo attacker)
+        {
+            if (!CanWinBattle(rival, attacker)) return false;
             var monsters = rival.mzone.Where(card => card != null).ToArray();
             if (monsters.Length == 0) return true;
             var thresholds = monsters.Where(card => card.IsFaceUp)
@@ -1651,7 +1670,7 @@ namespace YGOPortable.AI
             // An extra attacker adds value if it can clear another blocker or follow through to a direct attack.
             var existing = own.mzone.Where(card => card?.IsFaceUp == true && card.IsAttack).Select(card => card.attack).ToArray();
             int matched = DuelCombat.CountFavorableBattles(existing, thresholds);
-            return matched == monsters.Length || DuelCombat.CountFavorableBattles(existing.Append(attack), thresholds) > matched;
+            return matched == monsters.Length || DuelCombat.CountFavorableBattles(existing.Append(attacker.atk), thresholds) > matched;
         }
 
         internal static int StrongestAttacker(PlayerFieldSnapshot rival)

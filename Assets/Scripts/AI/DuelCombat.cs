@@ -654,7 +654,11 @@ namespace YGOPortable.AI
 
         private static int BattleDefense(LiveCardState defender) => defender.IsDefense ? defender.defense : defender.attack;
 
-        private static bool CanDestroyByBattle(LiveCardState defender, LiveCardState attacker)
+        private static bool CanDestroyByBattle(LiveCardState defender, LiveCardState attacker) =>
+            CanDestroyByBattle(defender, (attacker.type & YgoConstants.TYPE_EXTRA) != 0 ||
+                CardDatabase.Get(attacker.code)?.IsExtra == true);
+
+        internal static bool CanDestroyByBattle(LiveCardState defender, bool extraDeckAttacker)
         {
             string text = CardDatabase.Get(defender.code)?.desc;
             if (defender.effectsDisabled || text == null) return true;
@@ -662,8 +666,7 @@ namespace YGOPortable.AI
             const string cannotDestroy = "전투로는 파괴되지";
             int condition = text.IndexOf(extraDeckBattle, StringComparison.Ordinal);
             int protection = text.IndexOf(cannotDestroy, StringComparison.Ordinal);
-            if (condition >= 0 && (attacker.type & YgoConstants.TYPE_EXTRA) == 0 &&
-                CardDatabase.Get(attacker.code)?.IsExtra != true && protection == condition + extraDeckBattle.Length - cannotDestroy.Length)
+            if (condition >= 0 && !extraDeckAttacker && protection == condition + extraDeckBattle.Length - cannotDestroy.Length)
             {
                 // Exclude only the conditional protection clause. A separate battle immunity still applies.
                 protection = text.IndexOf(cannotDestroy, condition + extraDeckBattle.Length, StringComparison.Ordinal);

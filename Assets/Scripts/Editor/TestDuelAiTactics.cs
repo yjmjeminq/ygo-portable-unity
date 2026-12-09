@@ -49,6 +49,7 @@ namespace YGOPortable.Editor
 
         internal static void Run()
         {
+            VerifyWeakMonsterPositioning();
             VerifyTemporaryBattleTricks();
             VerifyReadyBoardValue();
             VerifyUnconfirmedLethalScore();
@@ -84,6 +85,75 @@ namespace YGOPortable.Editor
             VerifyAccesscodeCosts();
             VerifyGxBattlePriority();
             Debug.Log("[VERIFY AI TACTICS] Ash conservation, Baronne bait, summon budget, revealed sweeper and chain ordering passed. Retry=0");
+        }
+
+        private static void VerifyWeakMonsterPositioning()
+        {
+            const uint skullServant = 32274490, yubel = 78371393, tourGuide = 10802915, spiritReaper = 23205979;
+            const int attack = (int)YgoConstants.POS_FACEUP_ATTACK;
+            const int defense = (int)YgoConstants.POS_FACEUP_DEFENSE;
+            foreach (var difficulty in new[] { AIDifficulty.Normal, AIDifficulty.Master })
+            {
+                using var duel = new DuelSession();
+                var opponent = duel.Players[1];
+                opponent.deckCount = 30;
+                var ai = new TacticalAI(null) { Difficulty = difficulty };
+                var position = new DuelPrompt { messageType = YgoConstants.MSG_SELECT_POSITION,
+                    promptCardCode = skullServant, allowedPositions = attack | defense };
+                var end = new DuelPrompt { messageType = YgoConstants.MSG_SELECT_IDLECMD, canEp = true };
+                var weakOnField = FieldMonster(skullServant, 1);
+                var weakOnHand = new SelectableCardItem { code = skullServant, location = YgoConstants.LOCATION_HAND };
+                int Respond(DuelPrompt prompt) => Read(ai.ComputeResponse(duel, prompt));
+
+                SetPhase(1, YgoConstants.PHASE_MAIN1);
+                Require(Respond(position) == defense, $"{difficulty}: A fragile monster opened in Attack Position.");
+                end.summonable.Add(weakOnHand);
+                end.mSetable.Add(weakOnHand);
+                Require(Respond(end) == 3, $"{difficulty}: A low-ATK Normal Monster with no follow-up was summoned instead of Set.");
+                end.summonable[0] = end.mSetable[0] = new SelectableCardItem { code = tourGuide, location = YgoConstants.LOCATION_HAND };
+                Require(Respond(end) == 0, $"{difficulty}: A real low-ATK starter was Set.");
+                end.summonable.Clear();
+                end.mSetable.Clear();
+
+                SetPhase(2, YgoConstants.PHASE_MAIN1);
+                Require(Respond(position) == defense, $"{difficulty}: Minor direct damage exposed a fragile monster to the next turn.");
+                opponent.lp = weakOnField.attack;
+                Require(Respond(position) == attack, $"{difficulty}: A small attacker that can finish the duel was kept in Defense Position.");
+                opponent.lp = 8000;
+                opponent.mzone[0] = FieldMonster(skullServant);
+                opponent.mzone[0].attack = 100;
+                Require(Respond(position) == attack, $"{difficulty}: A small attacker that can remove a monster was kept in Defense Position.");
+                opponent.mzone[0] = FieldMonster(spiritReaper);
+                opponent.mzone[0].position = YgoConstants.POS_FACEUP_DEFENSE;
+                Require(Respond(position) == defense, $"{difficulty}: A battle-immune defender drew out a weak attacker.");
+                opponent.mzone[0] = FieldMonster(Baronne);
+                Require(Respond(position) == defense, $"{difficulty}: A stronger public attacker was ignored.");
+                position.allowedPositions = attack;
+                Require(Respond(position) == attack, $"{difficulty}: The AI chose an unoffered position.");
+
+                SetPhase(2, YgoConstants.PHASE_MAIN2);
+                opponent.mzone[0] = null;
+                var own = duel.Players[0];
+                own.mzone[0] = FieldMonster(yubel);
+                weakOnField.attack = 1000;
+                weakOnField.defense = 0;
+                own.mzone[1] = weakOnField;
+                own.mzone[2] = FieldMonster(LinkSpider, 2);
+                end.repositionable.Add(FieldOption(yubel, 0));
+                end.repositionable.Add(FieldOption(skullServant, 1));
+                Require(Respond(end) == ((1 << 16) | 2), $"{difficulty}: End Phase left an exposed low-ATK card or moved Yubel instead.");
+                end.repositionable.RemoveAt(1);
+                Require(Respond(end) == 7, $"{difficulty}: End Phase repositioned a monster without an offered action.");
+
+                void SetPhase(int turn, int phase)
+                {
+                    typeof(DuelSession).GetProperty(nameof(DuelSession.TurnNumber)).SetValue(duel, turn);
+                    typeof(DuelSession).GetProperty(nameof(DuelSession.CurrentPhase)).SetValue(duel, phase);
+                }
+            }
+
+            static SelectableCardItem FieldOption(uint code, uint sequence) =>
+                new() { code = code, sequence = sequence, location = YgoConstants.LOCATION_MZONE };
         }
 
         private static void VerifyTemporaryBattleTricks()

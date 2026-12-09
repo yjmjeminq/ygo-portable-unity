@@ -1,17 +1,19 @@
 {
-  "taskId": "free-duel-only-ai-design",
+  "taskId": "free-duel-ai-defensive-positioning",
   "stage": "AI baseline and lethal regression",
-  "status": "design recorded; Play Mode pending",
-  "lastPassedVerification": "Unity Roslyn C# compile and 14 screen-entry checks per configuration",
+  "status": "positioning updated; native duel validation pending",
+  "lastPassedVerification": "Unity Roslyn runtime and editor compilation; 22 managed positioning assertions passed",
   "nextCommand": "python Tools/benchmark_duel_ai.py fixed-scenarios --fixed-regressions",
   "changedFiles": [
-    "Assets/Scripts/UI/GameAppController.cs",
-    "Assets/Scripts/UI/TitleAndMenuUI.cs",
+    "Assets/Scripts/AI/DuelCombat.cs",
+    "Assets/Scripts/AI/DuelTactics.cs",
+    "Assets/Scripts/AI/TacticalAI.cs",
+    "Assets/Scripts/Editor/TestDuelAiTactics.cs",
     "AI_REPORT.md",
     "PLAN.md",
     "ISSUES.md",
     "AUTOMATION_STATE.json"
   ],
-  "evidence": "Logs/FreeDuelOnly",
+  "evidence": "Logs/WeakMonsterPosition",
   "blocker": "Unity batch mode exited 198 during license validation"
 }
