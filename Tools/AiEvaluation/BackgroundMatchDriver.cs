@@ -31,6 +31,7 @@ namespace YGOPortable.Editor
             public PresetDeckInfo Second { get; set; }
             public string RecordedMatch { get; set; }
             public int InspectStep { get; set; } = -1;
+            public string AlternateResponse { get; set; }
         }
 
         internal static DuelAiPolicy Policy { get; private set; }
@@ -107,7 +108,8 @@ namespace YGOPortable.Editor
 
         private static object PlayMatch(MatchFixture fixture)
         {
-            var candidate = CurrentPilot(AIDifficulty.Master);
+            bool detached = Environment.GetEnvironmentVariable("YGO_BENCH_DETACHED_PLANNING") == "1";
+            var candidate = CurrentPilot(AIDifficulty.Master, detached);
             var rival = RivalPilot(fixture.Rival);
             return Play.Invoke(null, new object[]
             {
@@ -121,7 +123,7 @@ namespace YGOPortable.Editor
         {
             var original = JsonSerializer.Deserialize(File.ReadAllBytes(fixture.RecordedMatch), Play.ReturnType, JsonOptions);
             var decks = new Dictionary<int, PresetDeckInfo> { [fixture.First.id] = fixture.First, [fixture.Second.id] = fixture.Second };
-            return Replay.Invoke(null, new object[] { original, fixture.InspectStep, null, false, decks, nativeErrors });
+            return Replay.Invoke(null, new object[] { original, fixture.InspectStep, fixture.AlternateResponse, false, decks, nativeErrors });
         }
 
         internal static string ToJson(object value) => JsonSerializer.Serialize(value, JsonOptions);
@@ -138,10 +140,11 @@ namespace YGOPortable.Editor
             return CurrentPilot(Enum.Parse<AIDifficulty>(rival, ignoreCase: true));
         }
 
-        private static AiMatchBenchmark.Pilot CurrentPilot(AIDifficulty difficulty)
+        private static AiMatchBenchmark.Pilot CurrentPilot(AIDifficulty difficulty, bool detached = false)
         {
             var ai = difficulty == AIDifficulty.Master ? TacticalAI.CreateMasterOpponent(Policy, Links) :
                 new TacticalAI(Policy, Links) { Difficulty = difficulty };
+            if (detached) return AiMatchBenchmark.DetachedMasterPilot(ai);
             return AiMatchBenchmark.TimedPilot(ai.ComputeResponse, ai.AdvanceComboPlanning,
                 () => ai.SimulatedComboBranches, () => ai.ChosenComboAlternatives);
         }

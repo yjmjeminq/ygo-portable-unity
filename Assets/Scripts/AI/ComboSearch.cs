@@ -27,6 +27,7 @@ namespace YGOPortable.AI
         private const int LinkOpeningBranchMilliseconds = 80;
         private const int LateLinkBranchMilliseconds = 48;
         private const int RecoveryBranchMilliseconds = 110;
+        private const int CompulsoryBattleBranchMilliseconds = 170;
         private const uint Machinex = 46593546, Siegfried = 44852429, Gilgamesh = 9024198;
         private const uint PhotonJumper = 97639441, MicroCoder = 2347477, JunkAnchor = 25148255, JunkSynchron = 63977008;
         private const uint RedDragonArchfiend = 70902743, Almiraj = 60303245;
@@ -127,6 +128,7 @@ namespace YGOPortable.AI
         private int _interruptions;
         private DuelPrompt _prepared;
         internal bool ClearsBattleLethal { get; private set; }
+        internal bool HasVerifiedWin { get; private set; }
         internal int SimulatedBranches { get; private set; }
         internal int ChangedLines { get; private set; }
         internal int ChosenAlternatives { get; private set; }
@@ -158,6 +160,11 @@ namespace YGOPortable.AI
             internal double score = double.NegativeInfinity;
             internal bool complete;
             internal bool won;
+            internal bool lost;
+            internal bool survivedRequiredBattle;
+            internal bool assumesPhantomPass;
+            internal bool requiredBattleThreat;
+            internal bool targetedReflectionSource;
             internal bool endPhaseDegradedBoard;
             internal bool needsHiddenInformation;
             internal bool verifiedDraw;
@@ -332,7 +339,14 @@ namespace YGOPortable.AI
         internal int? TakePreparedAction(DuelSession live, DuelPrompt prompt) =>
             _next.Count > 0 && _next.Peek().state == Fingerprint(live, prompt) ? _next.Dequeue().action : null;
 
-        internal int? TakePlannedSelection(DuelSession live, DuelPrompt prompt)
+        internal void ClearPreparedLine()
+        {
+            HasVerifiedWin = ClearsBattleLethal = false;
+            _next.Clear();
+            _selectedTargets.Clear();
+        }
+
+        internal int? TakePlannedSelection(DuelSession live, DuelPrompt prompt, int? requiredSelection = null)
         {
             if (_turn != live.TurnNumber || _selectedTargets.Count == 0 ||
                 prompt.messageType is not (YgoConstants.MSG_SELECT_CARD or YgoConstants.MSG_SELECT_UNSELECT_CARD or
@@ -340,6 +354,12 @@ namespace YGOPortable.AI
                 !ReferenceEquals(live.ActivePrompt, prompt) || live.RetryCount != 0) return null;
             var target = _selectedTargets[0];
             if (Fingerprint(live, prompt) != target.State) return null;
+            if (requiredSelection is int required && required != target.Index)
+            {
+                // The verified replacement no longer matches the remainder of the projected line.
+                ClearPreparedLine();
+                return null;
+            }
             _selectedTargets.RemoveAt(0);
             ChosenAlternatives++;
             return target.Index;
@@ -352,24 +372,20 @@ namespace YGOPortable.AI
             _prepared = prompt;
             if (_turn != live.TurnNumber)
             {
-                ClearsBattleLethal = false;
                 _turn = live.TurnNumber;
                 _searches = 0;
                 _lateLinkSearches = 0;
                 _interruptions = 0;
-                _next.Clear();
-                _selectedTargets.Clear();
+                ClearPreparedLine();
             }
 
             bool recovering = live.TurnPlayer == prompt.playerId && live.TurnInterruptions > 0;
             if (recovering && _interruptions != live.TurnInterruptions)
             {
-                ClearsBattleLethal = false;
                 // Reserve a fresh search after the first disruption, even if the opening search ran out.
                 if (_interruptions == 0) _searches = _lateLinkSearches = 0;
                 _interruptions = live.TurnInterruptions;
-                _next.Clear();
-                _selectedTargets.Clear();
+                ClearPreparedLine();
             }
             bool master = advisor.Difficulty == AIDifficulty.Master;
             var watch = new Stopwatch();
@@ -391,12 +407,7 @@ namespace YGOPortable.AI
             bool lateLinkTrade = _searches >= _searchLimit && _lateLinkSearches < MaxLateLinkSearches &&
                 prompt.spSummonable.Any(CouldTrade);
             if (cached && !lateLinkTrade) yield break;
-            if (!cached)
-            {
-                ClearsBattleLethal = false;
-                _next.Clear();
-                _selectedTargets.Clear();
-            }
+            if (!cached) ClearPreparedLine();
             if (!lateLinkTrade && _searches >= _searchLimit) yield break;
             int alternativesPerFork = master ? 5 : 3;
             var options = advisor.ComboMainOptions(live, prompt);
@@ -412,6 +423,10 @@ namespace YGOPortable.AI
                 lateOptions = trades.Take(alternativesPerFork).Select(option => option.action).ToArray();
             }
             if (lateLinkTrade ? lateOptions.Length == 0 : options.Length == 0) yield break;
+            bool mustSurviveBattle = master && !cached && !lateLinkTrade && prompt.canBp && !prompt.canEp &&
+                DuelCombat.HasCompulsoryReflectionLethal(live, prompt.playerId);
+            bool recoveryFinishPending = master && recovering && !cached && held.HasSetup && (prompt.canEp || prompt.canBp) &&
+                options.Any(action => (action & 0xffff) is 0 or 1 or 5);
             if (lateLinkTrade) _lateLinkSearches++;
             else _searches++;
 
@@ -422,9 +437,11 @@ namespace YGOPortable.AI
             bool Expired() => watch.ElapsedMilliseconds >= timeBudget;
             var queue = new Queue<Branch>();
             var alternateOpenings = new Queue<Branch>();
-            int plannedSelectionLimit = master ? MaxPlannedSelections : 1;
-            queue.Enqueue(new Branch(cached ? _next.TakeWhile(move => move.action != KeepSetup).Select(move => move.action).ToArray() : Array.Empty<int>(),
-                _selectedTargets.ToArray()));
+            int plannedSelectionLimit = mustSurviveBattle ? MaxPlannedSelections + 1 : master ? MaxPlannedSelections : 1;
+            int[] opening = cached ? _next.TakeWhile(move => move.action != KeepSetup).Select(move => move.action).ToArray() :
+                Array.Empty<int>();
+            if (mustSurviveBattle) opening = new[] { 6 };
+            queue.Enqueue(new Branch(opening, _selectedTargets.ToArray()));
             var seen = new HashSet<string>();
             bool Remember(Branch branch)
             {
@@ -433,7 +450,8 @@ namespace YGOPortable.AI
                 return seen.Add(key);
             }
             int branchBudget = lateLinkTrade ? LateLinkBranchMilliseconds : BranchMilliseconds;
-            if (needsDefense) branchBudget = RecoveryBranchMilliseconds;
+            if (mustSurviveBattle) branchBudget = CompulsoryBattleBranchMilliseconds;
+            else if (needsDefense) branchBudget = RecoveryBranchMilliseconds;
             else if (linkOpening && !lateLinkTrade) branchBudget = LinkOpeningBranchMilliseconds;
             int openingSuppression = 0;
             if (master && !cached && !lateLinkTrade)
@@ -467,21 +485,25 @@ namespace YGOPortable.AI
             bool reservedOpeningBranch = false;
             long sliceStart = 0;
             bool SliceDue() => master && watch.ElapsedMilliseconds - sliceStart >= PlanningSliceMilliseconds;
-            bool HasPendingBranches() => defensiveSet.HasValue || starterBeforeLink.HasValue ||
+            bool HasPendingBranches() => recoveryFinishPending || defensiveSet.HasValue || starterBeforeLink.HasValue ||
                 alternateOpenings.Count != 0 || queue.Count != 0;
             for (int attempt = 0; HasPendingBranches() && attempt < branchLimit && !Expired(); attempt++)
             {
-                bool comparingDefense = defensiveSet.HasValue;
-                bool comparingStarter = !comparingDefense && starterBeforeLink.HasValue;
-                bool comparingOpening = !comparingDefense && !comparingStarter && alternateOpenings.Count != 0;
-                Branch choices = defensiveSet ?? starterBeforeLink ??
+                // Compare the normal recovery first, then reserve the next branch for a legal finish.
+                bool comparingRecoveryFinish = attempt > 0 && recoveryFinishPending;
+                bool comparingDefense = !comparingRecoveryFinish && defensiveSet.HasValue;
+                bool comparingStarter = !comparingRecoveryFinish && !comparingDefense && starterBeforeLink.HasValue;
+                bool comparingOpening = !comparingRecoveryFinish && !comparingDefense && !comparingStarter && alternateOpenings.Count != 0;
+                Branch choices = comparingRecoveryFinish ? new Branch(Array.Empty<int>()) : defensiveSet ?? starterBeforeLink ??
                     (comparingOpening ? alternateOpenings.Dequeue() : queue.Dequeue());
+                if (comparingRecoveryFinish) recoveryFinishPending = false;
                 if (comparingDefense) defensiveSet = null;
                 if (comparingStarter) starterBeforeLink = null;
                 var line = new Line();
                 bool blocksResourceZone;
                 bool stoppedAtDeadline = false;
-                int currentBranchBudget = comparingStarter || comparingOpening ? OpeningDevelopmentBranchMilliseconds : branchBudget;
+                int currentBranchBudget = !mustSurviveBattle && (comparingStarter || comparingOpening)
+                    ? OpeningDevelopmentBranchMilliseconds : branchBudget;
                 if (openingSuppression != 0 && choices.MainActions.Length == 1 && choices.MainActions[0] == openingSuppression)
                 {
                     currentBranchBudget = OpeningDevelopmentBranchMilliseconds;
@@ -517,7 +539,7 @@ namespace YGOPortable.AI
                     SimulatedBranches++;
                     trial.BeginSpeculation(prompt.playerId, stopAfterTurn: true);
                     foreach (bool pause in Explore(trial, advisor.ForkForComboSearch(), prompt.playerId, choices,
-                        BranchExpired, SliceDue, recovering, plannedSelectionLimit, line))
+                        BranchExpired, SliceDue, recovering, comparingRecoveryFinish, mustSurviveBattle, plannedSelectionLimit, line))
                     {
                         yield return pause;
                         sliceStart = watch.ElapsedMilliseconds;
@@ -532,13 +554,21 @@ namespace YGOPortable.AI
                 }
                 if (stoppedAtDeadline) break;
                 baseline ??= line;
+                bool endangered = mustSurviveBattle && (baseline.lost || baseline.requiredBattleThreat);
                 if (master && attempt == 0 && !cached && !lateLinkTrade && openingSuppression == 0 && !line.won &&
-                    (!line.ending.HasSetup || recovering || line.unpaidAceTrade != int.MaxValue))
+                    (!line.ending.HasSetup || recovering || line.unpaidAceTrade != int.MaxValue || endangered))
                 {
                     int? original = line.moves.Count == 0 ? null : line.moves[0].action;
                     // Compare independent continuations before spending the budget on different targets of the same action.
-                    foreach (int action in options.Where(action => action != original && (action & 0xffff) is 0 or 1 or 5)
-                        .Take(AlternateOpeningLimit))
+                    var starts = options.Where(action => action != original && (action & 0xffff) is 0 or 1 or 5);
+                    if (endangered)
+                        starts = starts.OrderBy(action => (action & 0xffff) switch
+                        {
+                            5 => 0,
+                            1 when LinkComboPolicy.Rank(prompt.spSummonable[action >> 16].code) == 1 => 1,
+                            _ => 2,
+                        });
+                    foreach (int action in starts.Take(endangered ? options.Length : AlternateOpeningLimit))
                     {
                         if (seen.Add(action.ToString())) alternateOpenings.Enqueue(new Branch(new[] { action }));
                     }
@@ -557,8 +587,8 @@ namespace YGOPortable.AI
                 if (recovering)
                 {
                     double defenseValue = AdditionalDefense(line.ending);
-                    // A verified End on a stable board is the alternative to spending established resources.
-                    bool holdingSetup = held.HasSetup && line.moves.Count == 1 && line.moves[0].action == 7 &&
+                    // A measured finish can set backrow or reposition while retaining the established board.
+                    bool holdingSetup = held.HasSetup && (comparingRecoveryFinish || line.moves.Count == 1 && line.moves[0].action == 7) &&
                         line.measuredTurnEnd && !line.needsHiddenInformation && !line.ending.exposedToBattleLethal;
                     valid &= holdingSetup || (line.complete || line.verifiedDraw) && (line.won ||
                         (line.score + defenseValue > heldScore + .08 &&
@@ -569,8 +599,22 @@ namespace YGOPortable.AI
                     valid &= line.won || (line.complete && line.measuredTurnEnd && !line.needsHiddenInformation);
                 bool better = valid && (best == null || ((line.complete || line.verifiedDraw) &&
                     (!(best.complete || best.verifiedDraw) || Value(line) > Value(best) + .08)));
+                if (endangered && !line.won)
+                {
+                    // A native line that reaches Main Phase 2 alive can spend an ace to avoid a verified loss.
+                    if (line.survivedRequiredBattle && !line.lost && line.moves.Count > 0)
+                        better |= best == null || best.lost || !best.survivedRequiredBattle ||
+                            best.assumesPhantomPass && !line.assumesPhantomPass || Value(line) > Value(best) + .08;
+                    else if (line.targetedReflectionSource && !line.lost && line.moves.Count > 0)
+                        better = best == null || (!best.survivedRequiredBattle && !best.targetedReflectionSource);
+                    else if (line.lost || line.requiredBattleThreat || best?.survivedRequiredBattle == true)
+                        better = false;
+                }
+                if (line.assumesPhantomPass && (!endangered || !(line.won || line.survivedRequiredBattle || line.targetedReflectionSource) ||
+                    best is { survivedRequiredBattle: true, assumesPhantomPass: false }))
+                    better = false;
                 if (better) best = line;
-                if (master && best?.won == true) break;
+                if (master && best is { won: true, assumesPhantomPass: false }) break;
                 // Compare the legal Set while the original line is still the leading choice.
                 if (better && !comparedDefensiveSet && line.defensiveSetFork is { } sibling &&
                     Remember(sibling))
@@ -578,7 +622,7 @@ namespace YGOPortable.AI
                     comparedDefensiveSet = true;
                     defensiveSet = sibling;
                 }
-                if (better || attempt == 0 || (line.complete && line.unpaidAceTrade != int.MaxValue))
+                if (!comparingRecoveryFinish && (better || attempt == 0 || (line.complete && line.unpaidAceTrade != int.MaxValue)))
                 {
                     if (!comparedStarterBeforeLink && line.starterBeforeLink is { } starter &&
                         Remember(starter))
@@ -627,17 +671,20 @@ namespace YGOPortable.AI
             if (best == null || best.moves.Count == 0) yield break;
             if (best != baseline) ChangedLines++;
             _next.Clear();
-            ClearsBattleLethal = best.won || (best.measuredTurnEnd && !best.needsHiddenInformation &&
-                !best.ending.exposedToBattleLethal);
+            HasVerifiedWin = best.won && !best.assumesPhantomPass;
+            ClearsBattleLethal = !best.assumesPhantomPass && (best.won || (best.measuredTurnEnd &&
+                !best.needsHiddenInformation && !best.ending.exposedToBattleLethal));
             _selectedTargets.Clear();
             _selectedTargets.AddRange(best.selectedTargets.Select(target => new SelectionOverride(target.State, target.Index, 0)));
             foreach (var move in best.moves) _next.Enqueue(move);
         }
 
         private IEnumerable<bool> Explore(DuelSession trial, TacticalAI ai, byte player, Branch branch,
-            Func<bool> expired, Func<bool> sliceDue, bool recovering, int plannedSelectionLimit, Line line)
+            Func<bool> expired, Func<bool> sliceDue, bool recovering, bool finishRecovery, bool mustSurviveBattle,
+            int plannedSelectionLimit, Line line)
         {
             int settledMoves = 0;
+            int reflectionReliefPrefix = 0;
             (int Index, double Score)? ritualAceSpend = null;
             bool master = ai.Difficulty == AIDifficulty.Master;
             int startTurn = trial.TurnNumber;
@@ -649,6 +696,7 @@ namespace YGOPortable.AI
             double beforeLinkScore = 0;
             var trades = new List<(int index, int rank, double score, Position before, bool ace)>();
             (int Index, double Score)? firstAceCommitment = null;
+            int? masquerenaAceInvestment = null;
             bool canKeepSetup = false;
             HashSet<(uint Code, uint Sequence, ulong Description)> simulatedPublicResponses = null;
             bool checkDraw = false, drawBoardChanged = false, opponentDrew = false;
@@ -736,9 +784,14 @@ namespace YGOPortable.AI
                         DuelTactics.FindPublicPlanningNegate(trial, prompt, player, simulatedPublicResponses) is int negate && negate >= 0)
                     {
                         var answer = prompt.candidates[negate];
-                        (simulatedPublicResponses ??= new()).Add((answer.code, answer.sequence, answer.description));
-                        foreach (bool paused in trial.SubmitVisiblePlanningReaction(negate, sliceDue)) yield return paused;
-                        continue;
+                        if (mustSurviveBattle && DuelCombat.IsOptionalPhantomAgainstPainRemoval(trial, prompt, player, answer))
+                            line.assumesPhantomPass = true;
+                        else
+                        {
+                            (simulatedPublicResponses ??= new()).Add((answer.code, answer.sequence, answer.description));
+                            foreach (bool paused in trial.SubmitVisiblePlanningReaction(negate, sliceDue)) yield return paused;
+                            continue;
+                        }
                     }
                     if (OptionalOpponentPass(prompt) is not int pass) break;
                     foreach (bool paused in trial.SubmitPlanningResponse(BitConverter.GetBytes(pass), sliceDue,
@@ -753,7 +806,8 @@ namespace YGOPortable.AI
                         choiceResponse.Length == sizeof(int) &&
                         DddTurnPlan.PreferEntitiesPayoffOverDraw(trial, prompt, BitConverter.ToInt32(choiceResponse, 0)) is int payoff)
                         choiceResponse = BitConverter.GetBytes(payoff);
-                    if (TryTargetOptions(trial, prompt, choiceResponse, out ulong selectionState, out int[] targetAlternatives))
+                    if (TryTargetOptions(trial, prompt, choiceResponse, mustSurviveBattle,
+                        out ulong selectionState, out int[] targetAlternatives))
                     {
                         int nextSelection = line.selectedTargets.Count;
                         if (nextSelection < branch.Targets.Length && branch.Targets[nextSelection] is var target &&
@@ -768,8 +822,13 @@ namespace YGOPortable.AI
                             line.targets.Add((line.moves.Select(move => move.action).ToArray(), selectionState, targetAlternatives,
                                 line.selectedTargets.ToArray()));
                     }
+                    bool targetsReflectionSource = mustSurviveBattle &&
+                        DuelCombat.ChooseCompulsoryReflectionRemoval(trial, prompt) is int reflector &&
+                        choiceResponse.SequenceEqual(DuelSession.PackCardSelection(reflector));
                     foreach (bool paused in trial.SubmitPlanningResponse(choiceResponse, sliceDue))
                         yield return paused;
+                    if (targetsReflectionSource && trial.RetryCount == 0)
+                        reflectionReliefPrefix = line.moves.Count;
                     continue;
                 }
 
@@ -796,7 +855,7 @@ namespace YGOPortable.AI
                 if (settledMoves >= MaxMainActions) break;
                 var options = ai.ComboMainOptions(trial, prompt);
                 int? forced = settledMoves < branch.MainActions.Length ? branch.MainActions[settledMoves] : null;
-                byte[] response = ai.ComputeComboResponse(trial, prompt, forced);
+                byte[] response = ai.ComputeComboResponse(trial, prompt, finishRecovery ? KeepSetup : forced);
                 int move = BitConverter.ToInt32(response, 0);
                 bool defendedBeforePhaseChange = (forced is 6 or 7) && (move & 0xffff) == 2;
                 if (forced.HasValue && forced != move && !defendedBeforePhaseChange) break;
@@ -818,6 +877,10 @@ namespace YGOPortable.AI
                 {
                     int next = LinkComboPolicy.Rank(summon.code);
                     var field = trial.Players[player].mzone;
+                    if (master && trial.CurrentPhase == YgoConstants.PHASE_MAIN2 && IsMasquerena(summon.code) &&
+                        !line.ending.exposedToBattleLethal && field.Count(card => card is { IsFaceUp: true }) == 2 &&
+                        field.Any(card => card is { IsFaceUp: true } && DuelTactics.IsEstablishedFieldAce(card)))
+                        masquerenaAceInvestment = line.moves.Count;
                     if (checkEarlyStarter && next is >= 1 and <= 3 && line.starterBeforeLink == null &&
                         field.Count(card => card?.IsFaceUp == true) >= 2 &&
                         (startTurn == 1 || field.Any(card => card is { IsFaceUp: true } && LinkComboPolicy.Rank(card.code) > 0)))
@@ -872,11 +935,12 @@ namespace YGOPortable.AI
                             line.opposingCardsBeforeBattle = line.ending.opposingCards;
                             line.battleAttackers = new HashSet<uint>();
                         }
-                        foreach (bool pause in MeasureBattle(trial, ai, player, response, expired, sliceDue, line))
+                        foreach (bool pause in MeasureBattle(trial, ai, player, response, expired, sliceDue, line,
+                            finishRecovery, mustSurviveBattle))
                             yield return pause;
                     }
                     else
-                        foreach (bool pause in MeasureTurnEnd(trial, ai, player, response, expired, sliceDue, line))
+                        foreach (bool pause in MeasureTurnEnd(trial, ai, player, response, expired, sliceDue, line, finishRecovery))
                             yield return pause;
                     break;
                 }
@@ -887,11 +951,21 @@ namespace YGOPortable.AI
             if (!trial.SpeculationUncertain && trial.RetryCount == 0 && trial.IsFinished)
             {
                 line.won = trial.Winner == player;
+                line.lost = trial.Winner == 1 - player;
                 line.score = line.won ? 100 : trial.Winner == 2 ? 0 : -100;
                 settledMoves = line.moves.Count;
                 line.complete = true;
             }
+            if (mustSurviveBattle && line.measuredTurnEnd && !trial.IsFinished && trial.RetryCount == 0 &&
+                !trial.SpeculationUncertain && trial.Players[player].lp > 0)
+                line.survivedRequiredBattle = true;
             line.needsHiddenInformation = trial.SpeculationUncertain;
+            // Preserve the legal answer that targets the Spell even when the opponent's answer is unknown.
+            if (reflectionReliefPrefix > 0 && !line.lost && !line.survivedRequiredBattle && !line.won)
+            {
+                settledMoves = reflectionReliefPrefix;
+                line.targetedReflectionSource = true;
+            }
             var finalOwn = trial.Players[player];
             if (checkDraw && line.needsHiddenInformation && !drawBoardChanged && !opponentDrew &&
                 trial.TurnNumber == startTurn && trial.CurrentPhase == phaseBeforeDraw && !trial.IsFinished && trial.RetryCount == 0 &&
@@ -1009,7 +1083,7 @@ namespace YGOPortable.AI
                     break;
                 }
             }
-            if (stop is { } safe && !line.won)
+            if (stop is { } safe && !line.won && !(line.survivedRequiredBattle && !line.lost) && !line.targetedReflectionSource)
             {
                 // Return only the proven prefix. The live AI can attack or prepare defenses from this field.
                 line.moves.RemoveRange(safe.step, line.moves.Count - safe.step);
@@ -1032,6 +1106,10 @@ namespace YGOPortable.AI
             if (firstAceCommitment is { } spendAce && spendAce.Index < settledMoves &&
                 !PaidUpgrade(spendAce.Index, spendAce.Score))
                 line.unpaidAceTrade = Math.Min(line.unpaidAceTrade, spendAce.Index);
+            if (masquerenaAceInvestment is int investmentStep && investmentStep < line.moves.Count &&
+                (line.moves[investmentStep].action & 0xffff) == 1 && !line.won && line.ending.exposedToBattleLethal &&
+                LeavesUnprotectedMasquerena(trial, player))
+                line.unpaidAceTrade = Math.Min(line.unpaidAceTrade, investmentStep);
             if (trades.Count == 0) yield break;
 
             // Leaving more small bodies is insufficient. The projected line must recover the lost Link rating
@@ -1068,6 +1146,27 @@ namespace YGOPortable.AI
             }
         }
 
+        private static bool IsMasquerena(uint code) => code == DuelCombat.IpMasquerena ||
+            CardDatabase.Get(code)?.alias == DuelCombat.IpMasquerena;
+
+        private static bool LeavesUnprotectedMasquerena(DuelSession duel, byte player)
+        {
+            var own = duel.Players[player];
+            int attack = DuelTactics.StrongestAttacker(duel.Players[1 - player]);
+            if (!own.mzone.Any(card => card is { IsFaceUp: true, IsAttack: true } && IsMasquerena(card.code) &&
+                attack - card.attack >= own.lp)) return false;
+            if (duel.ActivePrompt is { messageType: YgoConstants.MSG_SELECT_CHAIN } chain && chain.playerId == player &&
+                chain.candidates.Any(card => card.location == YgoConstants.LOCATION_MZONE && IsMasquerena(card.code)))
+                return false;
+
+            // This is an upper bound. A close candidate can still require a specific name, type or cost.
+            int linkMaterials = own.mzone.Where(card => card is { IsFaceUp: true })
+                .Sum(card => Math.Max(1, LinkComboPolicy.Rank(card.code)));
+            const uint zeusRagnarok = 30998403; // Only D/D materials are legal, so I:P cannot make it.
+            return !own.extra.Any(card => card.code != zeusRagnarok && !IsMasquerena(card.code) &&
+                LinkComboPolicy.Rank(card.code) is int rank && rank > 0 && rank <= linkMaterials);
+        }
+
         internal static bool IsPaidAceUpgrade(double before, double after, bool finalPositionVerified, bool gainsLethal) =>
             finalPositionVerified && (gainsLethal || after > before + 1e-6);
 
@@ -1085,7 +1184,8 @@ namespace YGOPortable.AI
         private static bool HasPrivateOpponentChoices(DuelPrompt prompt) => prompt.candidates.Any(card => card.controller != prompt.playerId &&
             card.location is YgoConstants.LOCATION_HAND or YgoConstants.LOCATION_DECK or YgoConstants.LOCATION_EXTRA);
 
-        private static bool TryTargetOptions(DuelSession duel, DuelPrompt prompt, byte[] response, out ulong state, out int[] alternatives)
+        private static bool TryTargetOptions(DuelSession duel, DuelPrompt prompt, byte[] response, bool mustSurviveBattle,
+            out ulong state, out int[] alternatives)
         {
             state = 0;
             alternatives = Array.Empty<int>();
@@ -1115,7 +1215,9 @@ namespace YGOPortable.AI
                 state = Fingerprint(duel, prompt);
                 return true;
             }
-            if (prompt.candidates.Count < 2 || prompt.candidates.Count > 20) return false;
+            bool rescueMaterials = mustSurviveBattle && prompt.messageType == YgoConstants.MSG_SELECT_UNSELECT_CARD &&
+                prompt.SelectionHint == LinkComboPolicy.LinkMaterial;
+            if (prompt.candidates.Count < (rescueMaterials ? 1 : 2) || prompt.candidates.Count > 20) return false;
             int selected;
             if (prompt.messageType == YgoConstants.MSG_SELECT_CARD && prompt.min == 1 && prompt.max == 1 &&
                 response.Length == 12 && BitConverter.ToInt32(response, 0) == 0)
@@ -1123,20 +1225,27 @@ namespace YGOPortable.AI
             else if (prompt.messageType == YgoConstants.MSG_SELECT_UNSELECT_CARD && !prompt.finishable &&
                 response.Length == 8 && BitConverter.ToInt32(response, 0) == 1)
                 selected = BitConverter.ToInt32(response, 4);
+            else if (rescueMaterials && prompt.finishable && response.Length == sizeof(int) && BitConverter.ToInt32(response, 0) == -1)
+                selected = -1;
             else return false;
             if (prompt.SelectionHint is not (501 or 502 or 503 or 504 or 506 or 509 or 511 or 512 or 513 or 533)) return false;
-            alternatives = prompt.candidates.Select((card, index) => (card, index))
+            var options = prompt.candidates.Select((card, index) => (card, index))
                 .Where(entry => entry.index != selected && entry.card.code != 0 &&
-                    (prompt.SelectionHint != DuelTactics.Destroy || entry.card.controller != prompt.playerId))
-                .OrderByDescending(entry => DuelTactics.SelectionPriority(duel, prompt.playerId, entry.card, prompt.SelectionHint))
-                .Take(2).Select(entry => entry.index).ToArray();
+                    (prompt.SelectionHint != DuelTactics.Destroy || entry.card.controller != prompt.playerId));
+            int Priority(SelectableCardItem card) => DuelTactics.SelectionPriority(duel, prompt.playerId, card, prompt.SelectionHint);
+            var monsters = duel.Players[prompt.playerId].mzone;
+            var ranked = rescueMaterials ? options.OrderByDescending(entry => entry.card.location == YgoConstants.LOCATION_MZONE &&
+                    entry.card.sequence < monsters.Length && monsters[entry.card.sequence] is { IsFaceUp: true, IsAttack: true } material
+                        ? material.attack : 0).ThenByDescending(entry => Priority(entry.card)) :
+                options.OrderByDescending(entry => Priority(entry.card));
+            alternatives = ranked.Take(2).Select(entry => entry.index).ToArray();
             if (alternatives.Length == 0) return false;
             state = Fingerprint(duel, prompt);
             return true;
         }
 
         private static IEnumerable<bool> MeasureBattle(DuelSession trial, TacticalAI ai, byte player, byte[] enter,
-            Func<bool> expired, Func<bool> sliceDue, Line line)
+            Func<bool> expired, Func<bool> sliceDue, Line line, bool finishRecovery, bool mustSurviveBattle)
         {
             int lifeBefore = trial.Players[1 - player].lp;
             int ownLifeBefore = trial.Players[player].lp;
@@ -1145,7 +1254,9 @@ namespace YGOPortable.AI
             byte[] finishBattle = null;
             foreach (bool paused in trial.SubmitPlanningResponse(enter, sliceDue, preserveDeckSelection: false))
                 yield return paused;
-            for (int step = 0; step < 16 && !expired() && trial.RetryCount == 0 && !trial.SpeculationUncertain && !trial.IsFinished; step++)
+            int responseLimit = mustSurviveBattle ? 36 : 16;
+            for (int step = 0; step < responseLimit && !expired() && trial.RetryCount == 0 &&
+                !trial.SpeculationUncertain && !trial.IsFinished; step++)
             {
                 if (sliceDue()) yield return true;
                 if (expired()) break;
@@ -1153,6 +1264,11 @@ namespace YGOPortable.AI
                 if (prompt == null) break;
                 if (prompt.playerId != player)
                 {
+                    if (DuelCombat.ChoosePublicAttackNegation(trial, prompt, player) is int negation)
+                    {
+                        foreach (bool paused in trial.SubmitVisiblePlanningReaction(negation, sliceDue)) yield return paused;
+                        continue;
+                    }
                     if (OptionalOpponentPass(prompt) is not int pass) break;
                     foreach (bool paused in trial.SubmitPlanningResponse(BitConverter.GetBytes(pass), sliceDue,
                         preserveDeckSelection: false)) yield return paused;
@@ -1162,6 +1278,8 @@ namespace YGOPortable.AI
                 byte[] response = ai.ComputeResponse(trial, prompt);
                 if (prompt.messageType == YgoConstants.MSG_SELECT_BATTLECMD && response.Length >= 4)
                 {
+                    if (mustSurviveBattle && DuelCombat.IsLethalCompulsoryBattlePrompt(trial, prompt))
+                        line.requiredBattleThreat = true;
                     int command = BitConverter.ToInt32(response, 0);
                     if ((command & 0xffff) is 2 or 3)
                     {
@@ -1191,13 +1309,18 @@ namespace YGOPortable.AI
                 line.ending = after;
                 line.unverifiedArchfiendEndPhase = after.archfiendEndPhaseRisk;
                 if (finishBattle != null && !expired())
-                    foreach (bool pause in MeasureTurnEnd(trial, ai, player, finishBattle, expired, sliceDue, line))
+                {
+                    foreach (bool pause in MeasureTurnEnd(trial, ai, player, finishBattle, expired, sliceDue, line, finishRecovery))
                         yield return pause;
+                    line.survivedRequiredBattle = mustSurviveBattle && trial.RetryCount == 0 &&
+                        !trial.SpeculationUncertain && !trial.IsFinished && trial.Players[player].lp > 0 &&
+                        (trial.CurrentPhase == YgoConstants.PHASE_MAIN2 || line.measuredTurnEnd);
+                }
             }
         }
 
         private static IEnumerable<bool> MeasureTurnEnd(DuelSession trial, TacticalAI ai, byte player, byte[] end,
-            Func<bool> expired, Func<bool> sliceDue, Line line)
+            Func<bool> expired, Func<bool> sliceDue, Line line, bool finishRecovery)
         {
             int turn = trial.TurnNumber;
             line.unverifiedArchfiendEndPhase = line.ending.archfiendEndPhaseRisk;
@@ -1213,7 +1336,8 @@ namespace YGOPortable.AI
                 var prompt = trial.ActivePrompt;
                 if (prompt == null || HasPrivateOpponentChoices(prompt)) break;
                 bool currentPlayer = prompt.playerId == player;
-                byte[] response = currentPlayer ? ai.ComputeResponse(trial, prompt) :
+                byte[] response = currentPlayer ? ai.ComputeComboResponse(trial, prompt,
+                    finishRecovery && prompt.messageType == YgoConstants.MSG_SELECT_IDLECMD ? KeepSetup : null) :
                     OptionalOpponentPass(prompt) is int pass ? BitConverter.GetBytes(pass) : null;
                 if (response == null) break;
                 foreach (bool paused in trial.SubmitPlanningResponse(response, sliceDue, preserveDeckSelection: currentPlayer))

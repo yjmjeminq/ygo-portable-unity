@@ -9,9 +9,11 @@ namespace YGOPortable.AI
     internal static class DddTurnPlan
     {
         private const uint Gate = 46372010;
+        private const uint ContractLaundering = 46259438;
         private const uint SwampKing = 73360025;
         private const uint SpiritKing = 32665564;
         internal const uint Entities = 60168186;
+        private const uint DifferentDimensionContract = 54936778;
         private const uint ForbiddenSwampKing = 10833828;
         private const uint Kepler = 11609969;
         private const uint Copernicus = 46796664;
@@ -21,6 +23,8 @@ namespace YGOPortable.AI
         private const uint CountSurveyor = 5997110;
         private const uint ScaleSurveyor = 42382265;
         private const uint Lamia = 19580308;
+        private const uint Orthros = 72181263;
+        private const uint LanceSoldier = 67322708;
         private const uint Leonidas = 92536468;
         private const uint OracleKing = 82956492;
         private const uint Ragnarok = 74069667;
@@ -29,6 +33,8 @@ namespace YGOPortable.AI
         private const uint Gilgamesh = 9024198;
         private const uint Solomon = 32232538;
         private const uint Machinex = 46593546;
+        private const uint ZeusRagnarok = 30998403;
+        private const uint ZeroMachinex = 20715411;
         private const uint Siegfried = 44852429;
 
         private const uint DdSet = 0xaf;
@@ -38,6 +44,7 @@ namespace YGOPortable.AI
         private const int NormalSummon = 0;
         private const int SpecialSummon = 1;
         private const int Activate = 5;
+        private const ulong PlaceInSpellTrapZone = 527;
         private const ulong PlacePendulumScale = 1160;
         private const ulong DescriptionIndexMask = (1UL << 20) - 1;
         private const ulong SendToGrave = 504;
@@ -89,22 +96,141 @@ namespace YGOPortable.AI
             if (addedDamage == 0) return false;
             var own = duel.Players[prompt.playerId];
             if (!IsPlacingContract(own, effect)) return false;
+            // Gate's search is shared by all copies, but each face-up copy adds its own upkeep.
+            if (effect.code == Gate && own.szone.Any(card => card is { code: Gate, IsFaceUp: true, effectsDisabled: false }))
+                return true;
+            if (effect.code == Gate && ShouldDeferThirdContract(duel, prompt, addedDamage)) return true;
             if (effect.code == Entities && !CanUseEntitiesThisTurn(own, prompt)) return true;
+            if (effect.code == SpiritKing && !CanUseZeroKingContractNow(own, prompt)) return true;
 
-            return ScheduledUpkeep(own) + addedDamage + PublicAttackExposure(duel, prompt.playerId) >= own.lp &&
-                !HasActiveUpkeepPrevention(own) &&
+            return IsUnsafeUpkeep(duel, prompt.playerId, addedDamage) &&
                 !(duel.CurrentPhase == YgoConstants.PHASE_MAIN1 && prompt.canBp &&
                     DuelCombat.CanCloseBattleFromMain(duel, prompt.playerId));
+        }
+
+        private static bool ShouldDeferThirdContract(DuelSession duel, DuelPrompt prompt, int addedDamage)
+        {
+            byte player = prompt.playerId;
+            int rival = 1 - player;
+            var own = duel.Players[player];
+            if (!prompt.canBp && duel.CurrentPhase != YgoConstants.PHASE_MAIN2 ||
+                own.szone.Count(card => ActiveContractDamage(card) > 0) < 2 || HasActiveUpkeepPrevention(own) ||
+                duel.Players[rival].mzone.Any(card => card != null) || duel.PotentialReturningAttack(rival) <= 0 ||
+                !own.mzone.Any(card => card is { IsFaceUp: true, IsAttack: true } && DuelCombat.HasWorthwhileDirectAttack(card)))
+                return false;
+
+            int exposure = PublicAttackExposure(duel, player);
+            int lifeAfterUpkeep = own.lp - ScheduledUpkeep(own) - addedDamage - exposure;
+            if (exposure <= 0 || lifeAfterUpkeep >= addedDamage) return false;
+
+            // A returning monster leaves little margin for another fee, even after taking the open attack.
+            // Keep native-legal ways to spend a Contract available for planned development.
+            return !prompt.activatable.Any(item => item.controller == player && (item.code switch
+            {
+                Lamia => IsDescription(item.description, Lamia, 0),
+                LanceSoldier => item.location == YgoConstants.LOCATION_GRAVE && IsDescription(item.description, LanceSoldier, 1),
+                Orthros => item.location is YgoConstants.LOCATION_SZONE or YgoConstants.LOCATION_PZONE &&
+                    IsDescription(item.description, Orthros, 0),
+                ZeusRagnarok => item.location == YgoConstants.LOCATION_MZONE && IsDescription(item.description, ZeusRagnarok, 0),
+                ContractLaundering => item.location == YgoConstants.LOCATION_SZONE,
+                _ => false,
+            }));
+        }
+
+        internal static bool ShouldHoldLethalContractFlip(DuelSession duel, DuelPrompt prompt, SelectableCardItem effect)
+        {
+            byte player = prompt.playerId;
+            if (effect.code != DifferentDimensionContract || effect.controller != player ||
+                effect.location != YgoConstants.LOCATION_SZONE || prompt.messageType != YgoConstants.MSG_SELECT_CHAIN || prompt.forced ||
+                duel.TurnPlayer == player && duel.CurrentPhase is not (YgoConstants.PHASE_DRAW or YgoConstants.PHASE_STANDBY))
+                return false;
+
+            var own = duel.Players[player];
+            if (effect.sequence >= own.szone.Length ||
+                own.szone[effect.sequence] is not { code: DifferentDimensionContract, IsFaceUp: false } ||
+                ScheduledUpkeep(own) + StandbyDamage(DifferentDimensionContract) < own.lp || HasActiveUpkeepPrevention(own))
+                return false;
+
+            // Flipping without two Contracts in the graveyard cannot banish an immediate threat.
+            if (own.grave.Count(card => IsDarkContract(card.code)) < 2) return true;
+            // During our Draw and Standby Phases, battle pressure on the next turn can wait.
+            if (duel.TurnPlayer != player && PublicAttackExposure(duel, player) >= own.lp)
+                return false;
+
+            const uint immediateThreat = 0xf | (1u << 6) | (1u << 7) | (1u << 9) | (1u << 13) | (1u << 15) | (1u << 18);
+            return !duel.CurrentChain.Any(link => link.triggerPlayer != player && !link.negated && !link.Resolved &&
+                (link.PublicTargets?.Any(target => target.Controller == player && target.Location == YgoConstants.LOCATION_MZONE) == true ||
+                 CardDatabase.Get(link.code) is not { DeckEffectCategories: > 0 } info ||
+                 (info.DeckEffectCategories & immediateThreat) != 0));
+        }
+
+        private static bool CanUseZeroKingContractNow(PlayerFieldSnapshot own, DuelPrompt prompt)
+        {
+            bool CanDestroyForSummon(LiveCardState card) => card is { IsFaceUp: true } &&
+                card.code != SpiritKing && IsSet(card.code, DdSet);
+            var mainZones = own.mzone.Take(5);
+            // The ignition needs a face-up D/D card and a Main Monster Zone after that card is destroyed.
+            if (mainZones.Any(CanDestroyForSummon) || mainZones.Any(card => card == null) &&
+                own.mzone.Skip(5).Concat(own.szone).Any(CanDestroyForSummon)) return true;
+
+            // An already legal Laundering turns the new Contract into a draw and recovery this turn.
+            return own.deckCount > own.szone.Count(card => card is { IsFaceUp: true } && IsDarkContract(card.code)) &&
+                prompt.activatable.Any(card => card.controller == prompt.playerId &&
+                    card.code == ContractLaundering && card.location == YgoConstants.LOCATION_SZONE);
+        }
+
+        private static bool IsUnsafeUpkeep(DuelSession duel, byte player, int addedDamage)
+        {
+            var own = duel.Players[player];
+            return !HasActiveUpkeepPrevention(own) &&
+                ScheduledUpkeep(own) + addedDamage + PublicAttackExposure(duel, player) >= own.lp;
+        }
+
+        internal static bool HasZeroMachinexEntitiesFollowup(DuelSession duel, DuelPrompt prompt, SelectableCardItem effect)
+        {
+            if (effect.code != ZeroMachinex || !IsDescription(effect.description, ZeroMachinex, 0)) return false;
+            var rival = duel.Players[1 - prompt.playerId];
+            bool hasXyzPayoff = rival.mzone.Concat(rival.szone).Any(card => card != null);
+            return CanUseEntitiesThisTurn(duel.Players[prompt.playerId], prompt, hasXyzPayoff);
+        }
+
+        internal static int? ChooseZeroMachinexContractPlacement(DuelSession duel, DuelPrompt prompt, bool hasEntitiesFollowup)
+        {
+            if (prompt.messageType != YgoConstants.MSG_SELECT_CARD || prompt.SelectionHint != PlaceInSpellTrapZone ||
+                prompt.min != 1 || prompt.max != 1 || !IsOwnMainPhase(duel, prompt.playerId) ||
+                OwnChainSource(duel, prompt.playerId) is not { code: ZeroMachinex } source ||
+                !IsDescription(source.description, ZeroMachinex, 0) ||
+                !prompt.candidates.Any(card => card.code == Entities) ||
+                prompt.candidates.Any(card => card.controller != prompt.playerId ||
+                    card.location != YgoConstants.LOCATION_DECK || !IsDarkContract(card.code))) return null;
+
+            var own = duel.Players[prompt.playerId];
+            int entitiesDamage = StandbyDamage(Entities);
+            // Zero Machinex bypasses the idle-command check. Budget a second bill unless a known follow-up survived the chain.
+            bool canUseEntities = hasEntitiesFollowup && duel.CurrentChain.All(link => link.triggerPlayer == prompt.playerId);
+            if (!IsUnsafeUpkeep(duel, prompt.playerId, entitiesDamage) &&
+                (canUseEntities || HasActiveUpkeepPrevention(own) || (ScheduledUpkeep(own) + entitiesDamage) * 2 < own.lp))
+                return null;
+
+            bool HasActiveCopy(uint code) => own.szone.Any(card =>
+                card is { IsFaceUp: true, effectsDisabled: false } && card.code == code);
+            var alternatives = prompt.candidates.Select((card, index) => (card.code, index))
+                .Where(entry => StandbyDamage(entry.code) < entitiesDamage &&
+                    !IsUnsafeUpkeep(duel, prompt.playerId, StandbyDamage(entry.code)))
+                .OrderByDescending(entry => entry.code == Gate && !HasActiveCopy(Gate))
+                .ThenBy(entry => HasActiveCopy(entry.code))
+                .ThenBy(entry => StandbyDamage(entry.code));
+            return alternatives.Select(entry => (int?)entry.index).FirstOrDefault();
         }
 
         private static bool IsPlacingContract(PlayerFieldSnapshot own, SelectableCardItem effect) =>
             effect.location == YgoConstants.LOCATION_HAND || effect.location == YgoConstants.LOCATION_SZONE &&
                 effect.sequence < own.szone.Length && own.szone[effect.sequence]?.IsFaceUp == false;
 
-        private static bool CanUseEntitiesThisTurn(PlayerFieldSnapshot own, DuelPrompt prompt)
+        private static bool CanUseEntitiesThisTurn(PlayerFieldSnapshot own, DuelPrompt prompt, bool hasXyzPayoff = true)
         {
-            const uint eligibleTypes = YgoConstants.TYPE_FUSION | YgoConstants.TYPE_SYNCHRO |
-                YgoConstants.TYPE_XYZ | YgoConstants.TYPE_PENDULUM;
+            uint eligibleTypes = YgoConstants.TYPE_FUSION | YgoConstants.TYPE_SYNCHRO | YgoConstants.TYPE_PENDULUM;
+            if (hasXyzPayoff) eligibleTypes |= YgoConstants.TYPE_XYZ;
             var extraOptions = prompt.spSummonable.Where(item => item.controller == prompt.playerId &&
                 item.location == YgoConstants.LOCATION_EXTRA).ToArray();
             // An offered D/D/D alternative does not pay the upkeep if the line ends on another monster.
@@ -134,12 +260,70 @@ namespace YGOPortable.AI
 
         private static int ScheduledUpkeep(PlayerFieldSnapshot own) => own.szone.Sum(ActiveContractDamage);
 
+        internal static bool HasLethalUpkeepAfterLifeCost(PlayerFieldSnapshot own, int lifeCost)
+        {
+            int upkeep = ScheduledUpkeep(own);
+            return upkeep > 0 && own.lp - lifeCost <= upkeep && !HasActiveUpkeepPrevention(own);
+        }
+
+        internal static bool HasMachinexResponse(DuelPrompt prompt) =>
+            prompt.candidates.Any(item => item.controller == prompt.playerId && item.code == Machinex &&
+                item.location == YgoConstants.LOCATION_MZONE && IsDescription(item.description, Machinex, 2));
+
         private static bool HasActiveUpkeepPrevention(PlayerFieldSnapshot own) => own.mzone.Any(card =>
             card is { IsFaceUp: true, effectsDisabled: false } &&
             card.code is OracleKing or Leonidas or 12298909 or 9637706);
 
         private static int ActiveContractDamage(LiveCardState card) =>
             card is { IsFaceUp: true, effectsDisabled: false } ? StandbyDamage(card.code) : 0;
+
+        internal static int? ChooseMachinexBeforeEnd(DuelSession duel, DuelPrompt prompt,
+            Func<SelectableCardItem, bool> canSummon)
+        {
+            byte player = prompt.playerId;
+            if (!prompt.canEp || prompt.canBp || prompt.messageType != YgoConstants.MSG_SELECT_IDLECMD ||
+                duel.TurnPlayer != player || duel.CurrentPhase != YgoConstants.PHASE_MAIN2)
+                return null;
+
+            var own = duel.Players[player];
+            var rival = duel.Players[1 - player];
+            int index = prompt.spSummonable.FindIndex(item => item.controller == player && item.code == Machinex &&
+                item.location == YgoConstants.LOCATION_EXTRA &&
+                !own.extra.Any(card => card.sequence == item.sequence && card.IsFaceUp));
+            if (index < 0 || !ShouldSpendContractOnAvailableCost(duel, player) ||
+                !own.szone.Any(card => card is { IsFaceUp: true } && IsDarkContract(card.code)))
+                return null;
+
+            var publicMonsters = own.mzone.Where(card => card is { IsFaceUp: true }).ToArray();
+            // Require an unambiguous overlay. Leave other Xyz material combinations to the planner.
+            if (publicMonsters.Count(card => IsSet(card.code, DddSet)) != 1 ||
+                publicMonsters.Count(card => card.level == 10 && card.race == YgoConstants.RACE_FIEND) >= 2 ||
+                CardDatabase.Get(Machinex) is not { } stats)
+                return null;
+
+            int blocker = publicMonsters.Max(card => card.IsDefense ? card.defense : card.attack);
+            int threat = Math.Max(DuelTactics.StrongestAttacker(rival), duel.PotentialReturningAttack(1 - player));
+            if (threat <= blocker || threat > stats.def)
+                return null;
+
+            // An on-field Monster Card can give Machinex a chance to spend the Contract. Effect
+            // categories show whether interacting matters, without assuming an activation will occur.
+            const uint relevantEffects = (1u << 11) - 1 | (1u << 13) | (1u << 18);
+            bool usefulPublicSource = rival.mzone.Concat(rival.szone).Any(card =>
+                card is { IsFaceUp: true, effectsDisabled: false } &&
+                (card.location == YgoConstants.LOCATION_MZONE || card.IsPendulumScale) &&
+                CardDatabase.Get(card.code) is { IsMonster: true } info &&
+                (info.DeckEffectCategories & relevantEffects) != 0);
+            return usefulPublicSource && canSummon(prompt.spSummonable[index]) ? index : null;
+        }
+
+        private static bool ShouldSpendContractOnAvailableCost(DuelSession duel, byte player)
+        {
+            var own = duel.Players[player];
+            int upkeep = ScheduledUpkeep(own);
+            return upkeep > 0 && !HasActiveUpkeepPrevention(own) &&
+                (upkeep >= own.lp - upkeep || upkeep + PublicAttackExposure(duel, player) >= own.lp);
+        }
 
         private static bool NeedsUpkeepRescue(DuelSession duel, byte player)
         {
@@ -155,8 +339,13 @@ namespace YGOPortable.AI
         {
             int rival = 1 - player;
             var own = duel.Players[player];
-            int attack = Math.Max(DuelTactics.StrongestAttacker(duel.Players[rival]), duel.PotentialReturningAttack(rival));
-            if (attack <= 0 || own.mzone.All(card => card == null)) return attack;
+            var rivalField = duel.Players[rival];
+            int returningAttack = duel.PotentialReturningAttack(rival);
+            if (own.mzone.All(card => card == null))
+                return Math.Max(returningAttack, rivalField.mzone.Where(card => card is { IsFaceUp: true, IsAttack: true })
+                    .Sum(card => Math.Max(0, card.attack)));
+            int attack = Math.Max(DuelTactics.StrongestAttacker(rivalField), returningAttack);
+            if (attack <= 0) return attack;
 
             // Budget one attack with public information. Do not predict that defenders are removed.
             bool pain = DuelCombat.HasNightmarePain(own);
@@ -177,22 +366,57 @@ namespace YGOPortable.AI
                 return null;
 
             var own = session.Players[prompt.playerId];
-            if (!NeedsUpkeepRescue(session, prompt.playerId) || !own.mzone.Take(5).Any(card => card == null))
-                return null;
+            if (!NeedsUpkeepRescue(session, prompt.playerId)) return null;
 
-            int index = prompt.activatable.FindIndex(item => item.controller == prompt.playerId && item.code == Lamia &&
-                item.location is YgoConstants.LOCATION_HAND or YgoConstants.LOCATION_GRAVE &&
-                IsDescription(item.description, Lamia, 0) && canUse(Activate, item));
-            if (index < 0) return null;
+            if (own.mzone.Take(5).Any(card => card == null))
+            {
+                int lamia = prompt.activatable.FindIndex(item => item.controller == prompt.playerId && item.code == Lamia &&
+                    item.location is YgoConstants.LOCATION_HAND or YgoConstants.LOCATION_GRAVE &&
+                    IsDescription(item.description, Lamia, 0) && canUse(Activate, item));
+                if (lamia >= 0)
+                {
+                    // The cost prompt arrives before CHAINING names Lamia as its source.
+                    UpkeepRescues.Add(session, new UpkeepRescue
+                        { native = session.NativePtr, turn = session.TurnNumber, player = prompt.playerId });
+                    return (lamia << 16) | Activate;
+                }
+                if (ScheduledUpkeep(own) >= own.lp)
+                {
+                    int lance = prompt.activatable.FindIndex(item => item.controller == prompt.playerId &&
+                        item.code == LanceSoldier && item.location == YgoConstants.LOCATION_GRAVE &&
+                        IsDescription(item.description, LanceSoldier, 1) && canUse(Activate, item));
+                    if (lance >= 0) return (lance << 16) | Activate;
+                }
+            }
 
-            // Lamia pays before CHAINING identifies its source. Remember only this duel's
-            // proposed rescue, then require the corresponding native own-card cost prompt.
-            UpkeepRescues.Add(session, new UpkeepRescue
-                { native = session.NativePtr, turn = session.TurnNumber, player = prompt.playerId });
-            return (index << 16) | Activate;
+            if (!CanTradeOrthrosForContract(session, prompt.playerId)) return null;
+            int orthros = prompt.activatable.FindIndex(item => item.controller == prompt.playerId && item.code == Orthros &&
+                item.location is YgoConstants.LOCATION_SZONE or YgoConstants.LOCATION_PZONE &&
+                IsDescription(item.description, Orthros, 0) && canUse(Activate, item));
+            if (orthros < 0)
+                orthros = prompt.activatable.FindIndex(item => item.controller == prompt.playerId && item.code == Orthros &&
+                    item.location == YgoConstants.LOCATION_HAND && item.description == PlacePendulumScale && canUse(Activate, item));
+            return orthros < 0 ? null : (orthros << 16) | Activate;
         }
 
-        private static int? ChooseUpkeepRescueCost(DuelSession session, DuelPrompt prompt)
+        private static bool CanTradeOrthrosForContract(DuelSession session, byte player) =>
+            ScheduledUpkeep(session.Players[player]) >= session.Players[player].lp ||
+            session.Players[1 - player].szone.Any(card => card != null);
+
+        internal static int? ChooseOrthrosRescueTarget(DuelSession session, DuelPrompt prompt, uint announcedEffect)
+        {
+            if (announcedEffect != Orthros || prompt.SelectionHint != DuelTactics.Destroy ||
+                !IsOwnMainPhase(session, prompt.playerId) || !NeedsUpkeepRescue(session, prompt.playerId))
+                return null;
+
+            var own = session.Players[prompt.playerId];
+            int selectedRelief = prompt.unselectCandidates.Sum(item => ContractDamage(own, prompt.playerId, item));
+            if (selectedRelief > 0 && ScheduledUpkeep(own) - selectedRelief < own.lp)
+                return null;
+            return FindUpkeepPayment(own, prompt);
+        }
+
+        private static int? ChooseUpkeepRescueCost(DuelSession session, DuelPrompt prompt, uint announcedEffect)
         {
             bool pending = UpkeepRescues.TryGetValue(session, out var rescue) &&
                 rescue.native == session.NativePtr && rescue.turn == session.TurnNumber && rescue.player == prompt.playerId;
@@ -200,25 +424,41 @@ namespace YGOPortable.AI
             var source = session.SelectionChainLink;
             bool knownLamia = source is { code: Lamia, negated: false } && source.triggerPlayer == prompt.playerId &&
                 source.triggerLoc is YgoConstants.LOCATION_HAND or YgoConstants.LOCATION_GRAVE;
-            if ((!knownLamia && (!pending || source != null || session.CurrentChain.Count != 0)) ||
+            bool beforeChain = (pending || announcedEffect == Lamia) && source == null && session.CurrentChain.Count == 0;
+            if ((!knownLamia && !beforeChain) ||
                 prompt.SelectionHint != SendToGrave || !IsOwnMainPhase(session, prompt.playerId) ||
                 prompt.candidates.Any(item => item.controller != prompt.playerId ||
                     item.location is not (YgoConstants.LOCATION_HAND or YgoConstants.LOCATION_MZONE or YgoConstants.LOCATION_SZONE)))
                 return null;
 
             var own = session.Players[prompt.playerId];
-            if (!NeedsUpkeepRescue(session, prompt.playerId)) return null;
-            return Enumerable.Range(0, prompt.candidates.Count).Select(index => (index, item: prompt.candidates[index]))
-                .Where(entry => entry.item.location == YgoConstants.LOCATION_SZONE && entry.item.sequence < own.szone.Length &&
-                    own.szone[entry.item.sequence]?.code == entry.item.code && ActiveContractDamage(own.szone[entry.item.sequence]) > 0)
-                .OrderByDescending(entry => ActiveContractDamage(own.szone[entry.item.sequence]))
-                .ThenBy(entry => entry.item.code == Gate)
-                .Select(entry => (int?)entry.index).FirstOrDefault();
+            if (ShouldSpendContractOnAvailableCost(session, prompt.playerId)) return FindUpkeepPayment(own, prompt);
+
+            int upkeep = ScheduledUpkeep(own);
+            int exposure = PublicAttackExposure(session, prompt.playerId);
+            if (upkeep <= StandbyDamage(DifferentDimensionContract) || exposure <= 0 ||
+                upkeep * 2 + exposure < own.lp || HasActiveUpkeepPrevention(own) ||
+                own.grave.Any(card => IsDarkContract(card.code)))
+                return null;
+
+            // Sending one Contract from hand still cannot fund the two-card banish effect from an empty Contract graveyard.
+            return FindIndex(prompt.candidates, item => item.code == DifferentDimensionContract &&
+                ContractDamage(own, prompt.playerId, item) > 0);
         }
+
+        private static int ContractDamage(PlayerFieldSnapshot own, byte player, SelectableCardItem item) =>
+            item.controller == player && item.location == YgoConstants.LOCATION_SZONE &&
+            item.sequence < own.szone.Length && own.szone[item.sequence]?.code == item.code
+                ? ActiveContractDamage(own.szone[item.sequence]) : 0;
+
+        private static int? FindUpkeepPayment(PlayerFieldSnapshot own, DuelPrompt prompt) =>
+            prompt.candidates.Select((item, index) => (item, index, damage: ContractDamage(own, prompt.playerId, item)))
+                .Where(entry => entry.damage > 0).OrderByDescending(entry => entry.damage)
+                .ThenBy(entry => entry.item.code == Gate).Select(entry => (int?)entry.index).FirstOrDefault();
 
         private static int StandbyDamage(uint code) => code switch
         {
-            Gate or SwampKing or SpiritKing or 37209439 or 45974017 or 54936778 or 9030160 or 9765723 => 1000,
+            Gate or SwampKing or SpiritKing or 37209439 or 45974017 or DifferentDimensionContract or 9030160 or 9765723 => 1000,
             ForbiddenSwampKing or Entities => 2000,
             _ => 0,
         };
@@ -402,17 +642,55 @@ namespace YGOPortable.AI
             return null;
         }
 
+        internal static int? ChooseContractRescueCard(DuelSession session, DuelPrompt prompt, uint announcedEffect)
+        {
+            if (prompt.messageType != YgoConstants.MSG_SELECT_CARD || prompt.min != 1 || prompt.max != 1 ||
+                prompt.candidates.Count == 0)
+                return null;
+
+            if (ChooseUpkeepRescueCost(session, prompt, announcedEffect) is int rescue) return rescue;
+            var source = OwnChainSource(session, prompt.playerId);
+            if (!IsOwnMainPhase(session, prompt.playerId) || !NeedsUpkeepRescue(session, prompt.playerId))
+                return null;
+
+            var own = session.Players[prompt.playerId];
+            if (prompt.SelectionHint == DuelTactics.Destroy && (source?.code ?? announcedEffect) == LanceSoldier)
+                return FindUpkeepPayment(own, prompt);
+            if (source == null ||
+                prompt.candidates.Any(card => card.controller != prompt.playerId || card.location != YgoConstants.LOCATION_DECK))
+                return null;
+
+            bool hasSummonSpace = own.mzone.Take(5).Any(card => card == null);
+            if (prompt.SelectionHint == DuelTactics.AddToHand && source.code is Gate or Solomon or CountSurveyor)
+            {
+                if (hasSummonSpace && own.hand.Concat(own.grave).Any(card => card.code == Lamia)) return null;
+                if (hasSummonSpace &&
+                    FindIndex(prompt.candidates, card => card.code == Lamia) is int lamia)
+                    return lamia;
+                if (CanTradeOrthrosForContract(session, prompt.playerId) && (own.szone[0] == null || own.szone[4] == null) &&
+                    !own.hand.Concat(own.szone).Any(card => card?.code == Orthros))
+                    return FindIndex(prompt.candidates, card => card.code == Orthros);
+            }
+            if (prompt.SelectionHint == SendToGrave && source.code == Copernicus && hasSummonSpace && ScheduledUpkeep(own) >= own.lp &&
+                !own.grave.Any(card => card.code == LanceSoldier))
+                return FindIndex(prompt.candidates, card => card.code == LanceSoldier);
+            return null;
+        }
+
         internal static int? ChooseCard(DuelSession session, DuelPrompt prompt)
         {
             if (prompt.messageType != YgoConstants.MSG_SELECT_CARD || prompt.min != 1 || prompt.max != 1 ||
                 prompt.candidates.Count == 0)
                 return null;
 
-            if (ChooseUpkeepRescueCost(session, prompt) is int rescue) return rescue;
-            if (!IsDddDeck(session.Players[prompt.playerId])) return null;
             var source = OwnChainSource(session, prompt.playerId);
             if (source == null) return null;
             var own = session.Players[prompt.playerId];
+            if (source.code == Machinex && IsDescription(source.description, Machinex, 2) &&
+                prompt.SelectionHint == DuelTactics.Destroy && ShouldSpendContractOnAvailableCost(session, prompt.playerId) &&
+                FindUpkeepPayment(own, prompt) is int destroyContract)
+                return destroyContract;
+            if (!IsDddDeck(own)) return null;
             bool OnlyFrom(uint location) => prompt.candidates.All(card =>
                 card.controller == prompt.playerId && (card.location & ~YgoConstants.LOCATION_OVERLAY) == location);
             bool HasInHand(uint code) => own.hand.Any(card => card.code == code);
@@ -421,10 +699,6 @@ namespace YGOPortable.AI
 
             if (source.code is Gate or Solomon or CountSurveyor && OnlyFrom(YgoConstants.LOCATION_DECK))
             {
-                if (IsOwnMainPhase(session, prompt.playerId) && NeedsUpkeepRescue(session, prompt.playerId) &&
-                    own.mzone.Take(5).Any(card => card == null) &&
-                    !HasInHand(Lamia) && !own.grave.Any(card => card.code == Lamia) && Find(Lamia) is int rescueSearch)
-                    return rescueSearch;
                 bool hasDddBody = own.mzone.Any(card => card != null && card.IsFaceUp && IsSet(card.code, DdSet));
                 bool hasPendulum = own.mzone.Concat(own.szone).Any(card =>
                     card?.IsFaceUp == true && CardDatabase.Get(card.code)?.IsPendulum == true && IsSet(card.code, DdSet));
@@ -495,6 +769,11 @@ namespace YGOPortable.AI
         {
             if (prompt.messageType != YgoConstants.MSG_SELECT_OPTION || prompt.options.Count != 2)
                 return null;
+            int destroyContract = prompt.options.FindIndex(description => IsDescription(description, Machinex, 5));
+            if (destroyContract >= 0 && IsDescription(prompt.options[1 - destroyContract], Machinex, 4) &&
+                OwnChainSource(session, prompt.playerId) is { code: Machinex } source &&
+                IsDescription(source.description, Machinex, 2) && ShouldSpendContractOnAvailableCost(session, prompt.playerId))
+                return destroyContract;
             int search = prompt.options.FindIndex(description => IsDescription(description, Kepler, 3));
             if (search < 0 || !IsDescription(prompt.options[1 - search], Kepler, 2))
                 return null;

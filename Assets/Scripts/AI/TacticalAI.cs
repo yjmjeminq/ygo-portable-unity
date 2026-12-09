@@ -56,6 +56,7 @@ namespace YGOPortable.AI
         private uint _linkSummon;
         private uint? _crossoutDeclaration;
         private uint _lastAnnouncedEffect, _calledByTarget;
+        private bool _zeroMachinexEntitiesFollowup;
         private uint _accesscodeSpentAttributes;
         private bool? _linkDeck;
         private Dictionary<string, int> _effectCounts = new Dictionary<string, int>();
@@ -76,12 +77,17 @@ namespace YGOPortable.AI
         private bool _verifiedBattleTarget;
         private DuelPrompt _effectWinPrompt;
         private bool _verifiedEffectWin;
+        private int _flambergeBattleTurn = -1;
+        private int _accesscodeBattleTurn = -1;
+        private bool _accesscodeBattleRemovalUsed;
         private bool _usedBait;
         private DuelPrompt _baitPrompt;
         private int? _baitAction;
         private DuelPrompt _extensionPrompt;
         private DuelTactics.ExtensionRisk _extensionRisk;
         private bool _skipSpeculation;
+        private DuelPrompt _preparedFieldInvestmentPrompt;
+        private List<int> _verifiedFieldInvestments;
 
         public TacticalAI() { }
 
@@ -115,6 +121,9 @@ namespace YGOPortable.AI
                 _plannedAttackTargetSequence = uint.MaxValue;
                 _linkSummon = 0;
                 _lastAnnouncedEffect = _calledByTarget = 0;
+                _zeroMachinexEntitiesFollowup = false;
+                _flambergeBattleTurn = _accesscodeBattleTurn = -1;
+                _accesscodeBattleRemovalUsed = false;
                 _accesscodeSpentAttributes = 0;
                 _effectCounts.Clear();
                 _repositionedSeqs.Clear();
@@ -138,6 +147,44 @@ namespace YGOPortable.AI
             if (UsesTacticalRules && prompt.messageType == YgoConstants.MSG_SELECT_CARD && prompt.SelectionHint == 551 &&
                 prompt.min == 1 && prompt.max == 1 && DuelTactics.ChooseWidowAnchorTarget(session, prompt) is int anchorTarget)
                 return PackIndexList(new[] { anchorTarget });
+            if (UsesTacticalRules && (DddTurnPlan.ChooseZeroMachinexContractPlacement(session, prompt, _zeroMachinexEntitiesFollowup) ??
+                DddTurnPlan.ChooseContractRescueCard(session, prompt, _lastAnnouncedEffect)) is int contractChoice)
+            {
+                _comboSearch?.TakePlannedSelection(session, prompt, contractChoice);
+                return PackIndexList(new[] { contractChoice });
+            }
+            if (UsesTacticalRules && DuelAiPolicy.ChooseBrandedRedChimera(session, prompt) is int chimera)
+            {
+                _comboSearch?.TakePlannedSelection(session, prompt, chimera);
+                return PackIndexList(new[] { chimera });
+            }
+            if (UsesTacticalRules && DuelTactics.ChooseAruruBurnRescueTarget(session, prompt) is int aruruTarget)
+            {
+                _comboSearch?.TakePlannedSelection(session, prompt, aruruTarget);
+                return PackIndexList(new[] { aruruTarget });
+            }
+            if (UsesTacticalRules && DuelAiPolicy.ChooseLacrimosaRecycle(session, prompt) is int recycle)
+            {
+                _comboSearch?.TakePlannedSelection(session, prompt, recycle);
+                return PackIndexList(new[] { recycle });
+            }
+            if (UsesTacticalRules && Difficulty == AIDifficulty.Master && DuelCombat.ChooseFlambergeBattleTarget(session, prompt) is int blocker)
+            {
+                _comboSearch?.TakePlannedSelection(session, prompt, blocker);
+                return PackIndexList(new[] { blocker });
+            }
+            if (UsesTacticalRules && _comboSearch?.HasVerifiedWin != true &&
+                DuelCombat.ChooseCompulsoryReflectionRemoval(session, prompt) is int pain)
+            {
+                _comboSearch?.TakePlannedSelection(session, prompt, pain);
+                return PackIndexList(new[] { pain });
+            }
+            if (UsesPositioningRules && _comboSearch?.ClearsBattleLethal != true &&
+                DuelTactics.ChooseCompulsoryReflectionPosition(session, prompt) is int position)
+            {
+                _comboSearch?.TakePlannedSelection(session, prompt, position);
+                return BitConverter.GetBytes(position);
+            }
             if (_comboSearch?.TakePlannedSelection(session, prompt) is int selected)
             {
                 if (prompt.messageType == YgoConstants.MSG_SELECT_UNSELECT_CARD) _unselectCount++;
@@ -175,6 +222,9 @@ namespace YGOPortable.AI
                     return BitConverter.GetBytes(accept);
 
                 case YgoConstants.MSG_SELECT_YESNO:
+                    if (IsBrandedInRedFusion(prompt) && session.SelectionChainLink is { code: DuelCombat.BrandedInRed } branded &&
+                        branded.triggerPlayer == prompt.playerId && !CanApproveFieldInvestment(session, prompt, 1, DuelCombat.BrandedInRed))
+                        return BitConverter.GetBytes(0);
                     if (UsesTacticalRules && session.SelectionChainLink is { } source && source.triggerPlayer == prompt.playerId &&
                         ((source.code is 98338152 or 98338153 && prompt.promptDesc == (((ulong)source.code << 20) | 1)) ||
                         (source.code == 51227866 && prompt.promptDesc == ((ulong)source.code << 20))) &&
@@ -418,8 +468,25 @@ namespace YGOPortable.AI
                 (card.IsTrap || (card.type & YgoConstants.TYPE_QUICKPLAY) != 0));
         }
 
+        private static bool IsBrandedInRedFusion(DuelPrompt prompt) => prompt.messageType == YgoConstants.MSG_SELECT_YESNO &&
+            prompt.promptDesc == (((ulong)DuelCombat.BrandedInRed << 20) | 1);
+
+        private static bool IsIpMasquerena(uint code) => code == DuelCombat.IpMasquerena ||
+            CardDatabase.Get(code)?.alias == DuelCombat.IpMasquerena;
+
+        private static bool IsOptionalFieldInvestment(uint code) => code == DuelCombat.FlashFusion || IsIpMasquerena(code);
+
+        private static bool IsFieldInvestmentPrompt(DuelPrompt prompt) => IsBrandedInRedFusion(prompt) ||
+            prompt.messageType == YgoConstants.MSG_SELECT_CHAIN && !prompt.forced && !prompt.IsTriggerChain &&
+                prompt.candidates.Any(card => IsOptionalFieldInvestment(card.code));
+
+        private bool NeedsFieldInvestmentProof(DuelSession session, DuelPrompt prompt, uint code) =>
+            UsesTacticalRules && Difficulty == AIDifficulty.Master && !_comboProjection &&
+            session.Players[prompt.playerId].mzone.Any(card => card?.IsFaceUp == true && DuelTactics.IsEstablishedFieldAce(card) &&
+                (!IsIpMasquerena(code) || LinkComboPolicy.Rank(card.code) >= 3));
+
         internal bool UsesDetachedPlanning(DuelPrompt prompt) => Difficulty == AIDifficulty.Master && _comboSearch != null &&
-            prompt.messageType is YgoConstants.MSG_SELECT_IDLECMD or YgoConstants.MSG_SELECT_BATTLECMD;
+            (prompt.messageType is YgoConstants.MSG_SELECT_IDLECMD or YgoConstants.MSG_SELECT_BATTLECMD || IsFieldInvestmentPrompt(prompt));
 
         internal TacticalAI ForkForDetachedPlanning()
         {
@@ -435,6 +502,7 @@ namespace YGOPortable.AI
         {
             if (ReferenceEquals(_preparingCombo, replica)) _preparingCombo = live;
             if (ReferenceEquals(_preparedBattlePrompt, replica)) _preparedBattlePrompt = live;
+            if (ReferenceEquals(_preparedFieldInvestmentPrompt, replica)) _preparedFieldInvestmentPrompt = live;
             if (ReferenceEquals(_effectWinPrompt, replica)) _effectWinPrompt = live;
             if (ReferenceEquals(_baitPrompt, replica)) _baitPrompt = live;
             if (ReferenceEquals(_extensionPrompt, replica)) _extensionPrompt = live;
@@ -456,6 +524,8 @@ namespace YGOPortable.AI
                 else if (prompt.messageType == YgoConstants.MSG_SELECT_BATTLECMD && _comboSearch != null &&
                     Difficulty == AIDifficulty.Master && UsesTacticalRules)
                     _comboPreparation = PrepareBattleDecision(session, prompt).GetEnumerator();
+                else if (_comboSearch != null && IsFieldInvestmentPrompt(prompt))
+                    _comboPreparation = PrepareFieldInvestment(session, prompt).GetEnumerator();
             }
             if (_comboPreparation == null) return true;
             if (_comboPreparation.MoveNext()) return false;
@@ -469,12 +539,48 @@ namespace YGOPortable.AI
             ReleaseDetachedIterator();
             _preparingCombo = null;
             _preparedBattlePrompt = null;
+            _preparedFieldInvestmentPrompt = null;
+            _verifiedFieldInvestments = null;
         }
 
         internal void ReleaseDetachedIterator()
         {
             _comboPreparation?.Dispose();
             _comboPreparation = null;
+        }
+
+        private IEnumerable<bool> PrepareFieldInvestment(DuelSession session, DuelPrompt prompt)
+        {
+            _preparedFieldInvestmentPrompt = prompt;
+            _verifiedFieldInvestments = new List<int>();
+            var options = IsBrandedInRedFusion(prompt) ? new[] { (action: 1, code: DuelCombat.BrandedInRed) } :
+                prompt.candidates.Select((card, action) => (card, action))
+                    .Where(choice => IsOptionalFieldInvestment(choice.card.code) && CanActivate(session, prompt, choice.card))
+                    .Select(choice => (choice.action, choice.card.code)).ToArray();
+
+            var clock = Stopwatch.StartNew();
+            long sliceStarted = 0;
+            bool SliceDue() => clock.ElapsedMilliseconds - sliceStarted >= ComboSearch.PlanningSliceMilliseconds;
+            foreach (var (action, code) in options)
+            {
+                if (!NeedsFieldInvestmentProof(session, prompt, code)) continue;
+                foreach (bool verified in DuelCombat.VerifyFieldInvestment(session, prompt, action, this, SliceDue,
+                    temporaryFusion: code == DuelCombat.FlashFusion, defensiveLink: IsIpMasquerena(code)))
+                {
+                    if (verified) { _verifiedFieldInvestments.Add(action); break; }
+                    yield return true;
+                    sliceStarted = clock.ElapsedMilliseconds;
+                }
+            }
+        }
+
+        private bool CanApproveFieldInvestment(DuelSession session, DuelPrompt prompt, int action, uint code)
+        {
+            if (!NeedsFieldInvestmentProof(session, prompt, code)) return true;
+            if (ReferenceEquals(_preparedFieldInvestmentPrompt, prompt)) return _verifiedFieldInvestments?.Contains(action) == true;
+            return !_skipSpeculation && _comboSearch != null && DuelCombat.VerifyFieldInvestment(session, prompt,
+                action, this, () => false, temporaryFusion: code == DuelCombat.FlashFusion,
+                defensiveLink: IsIpMasquerena(code)).Any(verified => verified);
         }
 
         private IEnumerable<bool> PrepareBattleDecision(DuelSession session, DuelPrompt prompt)
@@ -526,9 +632,11 @@ namespace YGOPortable.AI
 
         private IEnumerable<bool> PrepareMainDecision(DuelSession session, DuelPrompt prompt, int masterBudget)
         {
+            if (HasVerifiedFlambergeBattle(session, prompt)) yield break;
+            bool planLinks = PlanLinks(session, prompt);
+            if (ChooseAccesscodeBattleContinuation(session, prompt, planLinks).HasValue) yield break;
             bool master = Difficulty == AIDifficulty.Master;
             var clock = master ? Stopwatch.StartNew() : null;
-            bool planLinks = PlanLinks(session, prompt);
             if (master && !ReferenceEquals(_effectWinPrompt, prompt) && !HasVisibleBattleWin(session, prompt) &&
                 FindPotentialEffectWin(session, prompt, planLinks) is { } effect)
             {
@@ -536,8 +644,9 @@ namespace YGOPortable.AI
                 _verifiedEffectWin = false;
                 long sliceStarted = 0;
                 bool SliceDue() => clock.ElapsedMilliseconds - sliceStarted >= ComboSearch.PlanningSliceMilliseconds;
+                int proofBudget = (int)Math.Max(0, masterBudget - clock.ElapsedMilliseconds);
                 foreach (bool? verified in DuelCombat.VerifyEffectWinInSlices(session, prompt, effect.Command,
-                    this, effect.AllowBattle, SliceDue))
+                    this, effect.AllowBattle, SliceDue, proofBudget))
                 {
                     if (verified.HasValue)
                     {
@@ -577,11 +686,47 @@ namespace YGOPortable.AI
             prompt.canBp && session.Players[1 - prompt.playerId].szone.All(card => card == null) &&
             DuelCombat.CanCloseBattleFromMain(session, prompt.playerId);
 
+        private bool HasVerifiedFlambergeBattle(DuelSession session, DuelPrompt prompt) =>
+            _flambergeBattleTurn == session.TurnNumber && prompt.canBp && DuelCombat.CanCloseBattleFromMain(session, prompt.playerId);
+
+        internal void MarkAccesscodeBattlePlan(int turn)
+        {
+            ResetTurnState(turn);
+            _accesscodeBattleTurn = turn;
+            _accesscodeBattleRemovalUsed = false;
+        }
+
+        private int? ChooseAccesscodeBattleContinuation(DuelSession session, DuelPrompt prompt, bool planLinks)
+        {
+            if (_accesscodeBattleTurn != session.TurnNumber || !prompt.canBp) return null;
+            if (DuelCombat.CanCloseBattleFromMain(session, prompt.playerId)) return 6;
+            if (!_accesscodeBattleRemovalUsed && DuelCombat.ChooseAccesscodeBattleRemoval(session, prompt) is int removal &&
+                CanUseMainAction(session, prompt, planLinks, 5, prompt.activatable[removal]))
+                return (removal << 16) | 5;
+            return null;
+        }
+
         private byte[] BuildIdleCmd(DuelSession s, DuelPrompt p, bool fallback, int? plannedMainAction)
         {
             _lastAnnouncedEffect = _calledByTarget = 0;
+            _zeroMachinexEntitiesFollowup = false;
+            bool finishFlambergeBattle = HasVerifiedFlambergeBattle(s, p);
+            _flambergeBattleTurn = -1;
+            if (!fallback && finishFlambergeBattle) return BitConverter.GetBytes(6);
             if (UsesTacticalRules && !fallback && HasVisibleBattleWin(s, p)) return BitConverter.GetBytes(6);
             bool planLinks = PlanLinks(s, p);
+            if (!fallback && ChooseAccesscodeBattleContinuation(s, p, planLinks) is int accesscodeAction)
+            {
+                if (accesscodeAction == 6)
+                {
+                    _accesscodeBattleTurn = -1;
+                    return BitConverter.GetBytes(6);
+                }
+                _accesscodeBattleRemovalUsed = true;
+                _actionsThisTurn++;
+                return EncodeIdleAction(s, p, 5, accesscodeAction >> 16);
+            }
+            _accesscodeBattleTurn = -1;
             int? preparation = plannedMainAction == null && UsesTacticalRules && !fallback && _actionsThisTurn < 48
                 ? ChoosePriorityMainAction(s, p, planLinks) : null;
             if (preparation == null && plannedMainAction == null && CanSearchCombo(s, p, planLinks))
@@ -595,12 +740,19 @@ namespace YGOPortable.AI
             if (preparation is int ready)
             {
                 if (ReferenceEquals(_baitPrompt, p) && _baitAction == ready) _usedBait = true;
+                if (_verifiedEffectWin && ReferenceEquals(_effectWinPrompt, p))
+                {
+                    if ((ready & 0xffff) == 5 && DuelCombat.IsFlambergePlacement(p.activatable[ready >> 16]))
+                        _flambergeBattleTurn = s.TurnNumber;
+                    if ((ready & 0xffff) == 1 && p.spSummonable[ready >> 16].code == DuelTactics.Accesscode)
+                        MarkAccesscodeBattlePlan(s.TurnNumber);
+                }
                 return EncodeIdleAction(s, p, ready & 0xffff, ready >> 16);
             }
             if (fallback || _actionsThisTurn > 56)
             {
                 if (p.canBp && HasWorthwhileAttack(s, p.playerId)) return StartBattle(s, p);
-                if (p.canEp) return EndMainPhase(s, p);
+                if (p.canEp) return EndMainPhase(s, p, allowStabilization: false);
             }
             else if (plannedMainAction is int action && UsePlannedMainAction(s, p, action,
                 (command, item) => CanUseMainAction(s, p, planLinks, command, item, projected: true)) is byte[] response)
@@ -663,9 +815,27 @@ namespace YGOPortable.AI
             int? gift = DuelTactics.FindGiftCardWin(session, prompt,
                 (command, item) => CanUseMainAction(session, prompt, planLinks, command, item));
             if (gift.HasValue) return (gift.Value, false);
-            if (!_comboProjection && prompt.canBp &&
-                session.Players[1 - prompt.playerId].szone.All(card => card == null))
+            if (!_comboProjection && Difficulty == AIDifficulty.Master &&
+                DuelCombat.ChooseFlambergeBattleWin(session, prompt) is int flamberge)
+                return (flamberge << 16 | 5, true);
+            var rival = session.Players[1 - prompt.playerId];
+            if (!_comboProjection && Difficulty == AIDifficulty.Master && prompt.canBp && rival.lp is > 0 and <= 2300 &&
+                rival.mzone.Count(card => card != null) == 1)
             {
+                var own = session.Players[prompt.playerId];
+                if (own.grave.Concat(own.mzone).Any(card => card != null && LinkComboPolicy.Rank(card.code) > 0))
+                {
+                    int accesscode = prompt.spSummonable.FindIndex(item => item.controller == prompt.playerId &&
+                        item.location == YgoConstants.LOCATION_EXTRA && item.code == DuelTactics.Accesscode &&
+                        CanUseMainAction(session, prompt, planLinks, 1, item, projected: true));
+                    if (accesscode >= 0) return ((accesscode << 16) | 1, true);
+                }
+            }
+            if (!_comboProjection && prompt.canBp && rival.szone.All(card => card == null))
+            {
+                if (Difficulty == AIDifficulty.Master && rival.hand.Count == 0 &&
+                    session.HasGrantedDirectAttackLethal(prompt.playerId))
+                    return (6, true);
                 int bond = prompt.activatable.FindIndex(item => item.code == DuelAiPolicy.PowerBond);
                 if (bond >= 0 && !DuelAiPolicy.CanRiskPowerBond(session, prompt))
                     return ((bond << 16) | 5, true);
@@ -830,7 +1000,8 @@ namespace YGOPortable.AI
                     var live = s.Players[p.playerId].mzone[rep.sequence];
                     if (live == null) continue;
                     int oppMax = MaxOpponentAtk(s, p.playerId);
-                    if (live.IsDefense && live.attack >= oppMax && live.attack >= 1400 && p.canBp)
+                    if (live.IsDefense && live.attack >= oppMax && live.attack >= 1400 && p.canBp &&
+                        (p.canEp || !live.IsFaceUp || !DuelCombat.HasCompulsoryReflectionLethal(s, p.playerId, live.attack)))
                         return EncodeIdleAction(s, p, 2, i);
                     if (!UsesPositioningRules && !live.IsDefense && live.attack < oppMax && live.defense > live.attack + 400)
                         return EncodeIdleAction(s, p, 2, i);
@@ -876,7 +1047,7 @@ namespace YGOPortable.AI
             return BitConverter.GetBytes(7);
         }
 
-        private byte[] EndMainPhase(DuelSession session, DuelPrompt prompt)
+        private byte[] EndMainPhase(DuelSession session, DuelPrompt prompt, bool allowStabilization = true)
         {
             if (UsesTacticalRules && !_comboProjection && prompt.canBp &&
                 DuelCombat.CanCloseBattleFromMain(session, prompt.playerId))
@@ -886,6 +1057,14 @@ namespace YGOPortable.AI
             if (UsesPositioningRules &&
                 DuelTactics.ChooseDefensiveReposition(session, prompt) is int index)
                 return EncodeIdleAction(session, prompt, 2, index);
+
+            if (allowStabilization && UsesTacticalRules && Difficulty == AIDifficulty.Master && !_comboProjection &&
+                DddTurnPlan.ChooseMachinexBeforeEnd(session, prompt,
+                    item => CanUseMainAction(session, prompt, PlanLinks(session, prompt), 1, item, projected: true)) is int machinex)
+            {
+                _comboSearch?.ClearPreparedLine();
+                return EncodeIdleAction(session, prompt, 1, machinex);
+            }
             return BitConverter.GetBytes(7);
         }
 
@@ -922,7 +1101,8 @@ namespace YGOPortable.AI
                 DuelTactics.ChooseDefensiveSet(session, prompt, options[index], followupUnproven: true, lethalOnly: true) is int defender &&
                 canUse(3, prompt.mSetable[defender]))
                 return EncodeIdleAction(session, prompt, 3, defender);
-            return EncodeIdleAction(session, prompt, command, index);
+            return EncodeIdleAction(session, prompt, command, index,
+                preservePlannedAction: _comboProjection || _comboSearch?.HasVerifiedWin == true);
         }
 
         private static int? ChooseRuleMainAction(DuelSession session, DuelPrompt prompt, bool preserveBoard,
@@ -1063,13 +1243,24 @@ namespace YGOPortable.AI
             (command != 1 && command != 5) ||
             !_effectCounts.TryGetValue(IdleActionKey(session, command, item), out int count) || count < (command == 1 ? 2 : 1);
 
-        private byte[] EncodeIdleAction(DuelSession session, DuelPrompt prompt, int command, int index)
+        private byte[] EncodeIdleAction(DuelSession session, DuelPrompt prompt, int command, int index, bool preservePlannedAction = false)
         {
+            if (command == 5 && UsesTacticalRules && !preservePlannedAction &&
+                DuelDeckStrategy.ChooseShieldBeforeMillenniumPayment(session, prompt, prompt.activatable[index]) is int shield &&
+                CanUseMainAction(session, prompt, PlanLinks(session, prompt), 5, prompt.activatable[shield]))
+            {
+                _comboSearch?.ClearPreparedLine();
+                index = shield;
+            }
             if (command == 2) _repositionedSeqs.Add(prompt.repositionable[index].sequence);
             if (command == 1 || command == 5)
             {
                 var item = command == 1 ? prompt.spSummonable[index] : prompt.activatable[index];
-                if (command == 5 && UsesTacticalRules) _lastAnnouncedEffect = item.code;
+                if (command == 5 && UsesTacticalRules)
+                {
+                    _lastAnnouncedEffect = item.code;
+                    _zeroMachinexEntitiesFollowup = DddTurnPlan.HasZeroMachinexEntitiesFollowup(session, prompt, item);
+                }
                 if (UsesTacticalRules && (_linkDeck == true || UsesComboPlanning) && command == 1 &&
                     item.location == YgoConstants.LOCATION_EXTRA && LinkComboPolicy.Rank(item.code) > 0)
                     _linkSummon = item.code;
@@ -1292,6 +1483,7 @@ namespace YGOPortable.AI
                 var c = p.candidates[i];
                 if (ownLastLink && !c.isTriggeredEffect) continue;
                 if (!CanActivate(s, p, c)) continue;
+                if (IsOptionalFieldInvestment(c.code) && !CanApproveFieldInvestment(s, p, i, c.code)) continue;
                 string key = ChainKey(c);
                 if (_effectCounts.ContainsKey(key)) continue;
                 if (policy?.UsesChains != true || p.IsTriggerChain || c.isTriggeredEffect)
@@ -1357,6 +1549,34 @@ namespace YGOPortable.AI
                 DuelTactics.ChooseBattleTrickTarget(s, p) is int combatTarget && combatTarget >= 0)
                 return PackIndexList(new[] { combatTarget });
             uint effect = SelectionEffect(s, p);
+            if (UsesTacticalRules && effect == DuelTactics.MeklordAssembly && p.candidates.Count > 0 && p.min == 1 && p.max == 1)
+            {
+                var own = s.Players[p.playerId];
+                var indices = Enumerable.Range(0, p.candidates.Count);
+                if (hint == DuelTactics.Destroy && p.candidates.All(card => card.controller == p.playerId &&
+                    card.location == YgoConstants.LOCATION_MZONE && card.sequence < own.mzone.Length))
+                {
+                    int target = indices.OrderByDescending(index => DuelTactics.MeklordDestructionPriority(
+                        s, p.playerId, own.mzone[p.candidates[index].sequence], beforeDiscard: false))
+                        .ThenByDescending(index => DuelTactics.SelectionPriority(s, p.playerId, p.candidates[index], hint))
+                        .First();
+                    return PackIndexList(new[] { target });
+                }
+                if (hint == DuelTactics.Discard && p.candidates.Any(card => DuelTactics.IsDestructionSummonedEmperor(card.code)))
+                {
+                    int discard = indices.OrderBy(index => DuelTactics.IsDestructionSummonedEmperor(p.candidates[index].code))
+                        .ThenByDescending(index => DuelTactics.SelectionPriority(s, p.playerId, p.candidates[index], hint))
+                        .First();
+                    return PackIndexList(new[] { discard });
+                }
+            }
+            if (UsesTacticalRules && effect == DuelTactics.RedEyesBurn && DuelTactics.ChooseRedEyesBurnTarget(s, p) is int burnTarget)
+                return PackIndexList(new[] { burnTarget });
+            if (UsesTacticalRules && effect == DuelTactics.AquaDolphin && DuelTactics.ChooseAquaDolphinTarget(s, p) is int dolphinTarget)
+                return PackIndexList(new[] { dolphinTarget });
+            if (_accesscodeBattleTurn == s.TurnNumber && effect == DuelTactics.Accesscode &&
+                DuelCombat.ChooseAccesscodeBattleTarget(s, p) is int accesscodeTarget)
+                return PackIndexList(new[] { accesscodeTarget });
             if (UsesTacticalRules && effect == DuelTactics.Accesscode && hint == DuelTactics.Banish &&
                 p.min == 1 && p.max == 1 && p.candidates.Count != 0 && p.candidates.All(card => card.controller == p.playerId))
             {
@@ -1399,6 +1619,10 @@ namespace YGOPortable.AI
             }
             if (p.min == 1 && p.max == 1 && p.SelectionHint == DuelTactics.Negate)
             {
+                if (effect == DuelTactics.BetrayalSilvia && s.TurnPlayer == p.playerId &&
+                    s.CurrentPhase is >= YgoConstants.PHASE_BATTLE_START and <= YgoConstants.PHASE_BATTLE &&
+                    DuelTactics.ChooseSilviaBattleTarget(s, p) is int battleTarget)
+                    return PackIndexList(new[] { battleTarget });
                 int target = DuelTactics.ChooseHandtrapTarget(s, p);
                 if (target >= 0) return PackIndexList(new[] { target });
             }
@@ -1544,6 +1768,9 @@ namespace YGOPortable.AI
                 int target = p.candidates.FindIndex(item => item.code is 98416533 or 20003027 or 93018428);
                 return PackTwoInts(1, target >= 0 ? target : 0);
             }
+            if (UsesComboPlanning && _comboSearch?.ClearsBattleLethal != true &&
+                ChooseReflectionLinkMaterial(s, p) is int saferMaterial)
+                return PackTwoInts(1, saferMaterial);
             if (p.finishable && (p.unselectCandidates.Count > 0 || p.candidates.Count == 0 || _unselectCount >= p.candidates.Count + 2))
             {
                 _unselectCount = 0;
@@ -1560,6 +1787,8 @@ namespace YGOPortable.AI
                     DuelTactics.ChooseBattleTrickTarget(s, p) is int combatTarget && combatTarget >= 0)
                     return PackTwoInts(1, combatTarget);
                 uint effect = SelectionEffect(s, p);
+                if (UsesTacticalRules && DddTurnPlan.ChooseOrthrosRescueTarget(s, p, effect) is int contract)
+                    return PackTwoInts(1, contract);
                 if (ShouldRankThemedMaterials(effect, p.SelectionHint) ||
                     (UsesTacticalRules && p.SelectionHint == DuelTactics.SendToGrave && effect == DuelTactics.ForbiddenDroplet))
                 {
@@ -1584,6 +1813,28 @@ namespace YGOPortable.AI
                 return PackTwoInts(1, bestIdx);
             }
             return p.finishable ? BitConverter.GetBytes(-1) : PackTwoInts(1, 0);
+        }
+
+        private int? ChooseReflectionLinkMaterial(DuelSession duel, DuelPrompt prompt)
+        {
+            if (!duel.MainPhaseRequiresBattle || prompt.SelectionHint != LinkComboPolicy.LinkMaterial ||
+                CardDatabase.Get(_linkSummon) is not { IsLink: true, atk: > 0 } summon ||
+                !DuelCombat.HasCompulsoryReflectionLethal(duel, prompt.playerId)) return null;
+
+            var field = duel.Players[prompt.playerId].mzone;
+            int AttackRemoved(SelectableCardItem card) => card.controller == prompt.playerId &&
+                card.location == YgoConstants.LOCATION_MZONE && card.sequence < field.Length &&
+                field[card.sequence] is { IsFaceUp: true, IsAttack: true, attack: > 0 } monster &&
+                !DuelCombat.HasBulletTrainAttackCost(monster) ? monster.attack : 0;
+
+            int attackChange = summon.atk - prompt.unselectCandidates.Sum(AttackRemoved);
+            if (!DuelCombat.HasCompulsoryReflectionLethal(duel, prompt.playerId, attackChange)) return null;
+
+            // The engine restricts this list to materials that can still complete the Link Summon.
+            return prompt.candidates.Select((card, index) => (index, attack: AttackRemoved(card)))
+                .Where(candidate => candidate.attack > 0 && (!prompt.finishable ||
+                    !DuelCombat.HasCompulsoryReflectionLethal(duel, prompt.playerId, attackChange - candidate.attack)))
+                .OrderByDescending(candidate => candidate.attack).Select(candidate => (int?)candidate.index).FirstOrDefault();
         }
 
         private byte[] BuildSelectTribute(DuelSession s, DuelPrompt p)

@@ -1,3 +1,5 @@
+using System;
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
@@ -72,6 +74,46 @@ namespace YGOPortable.UI
             if (kind == DuelEffectKind.Synchro) portal.SummonUnits = SummonTunerLevels(moves);
             if (kind == DuelEffectKind.Link) portal.DirectionMask = linkMarkers;
             return portal;
+        }
+
+        private IEnumerator PlaySummonCutIn(DuelCutInCinematic cinematic, CardFlight flight, CardMotion motion,
+            LiveCardState live, Action<float> land = null, Transform movingCard = null)
+        {
+            var (kind, accent, _) = SummonEffect(flight.Code, motion);
+            bool signature = DuelEffectGraphic.HasSummonSignature(kind);
+            var clip = signature ? DuelAudio.GetSummonImpactClip(kind) : null;
+            cinematic.transform.SetAsLastSibling();
+
+            DuelEffectGraphic impact = null;
+            if (signature && DuelVisualAssets.SummonTexture(kind) != null)
+            {
+                Vector2 view = _layer.rect.size;
+                float height = Mathf.Min(view.y * .36f, 330f);
+                impact = CreateSignatureEffect(kind, SummonShowcaseCenter(view),
+                    new Vector2(height * 2.18f, height * 1.55f), accent, finale: true);
+                if (kind == DuelEffectKind.Link) impact.DirectionMask = SummonedLinkMarkers(flight.Code, live);
+                if (kind == DuelEffectKind.Xyz) impact.SummonUnits = LimitSummonUnits(live?.overlayCodes.Count ?? 0);
+                movingCard?.SetAsLastSibling();
+            }
+
+            float peak = Mathf.InverseLerp(DuelCutInCinematic.LandingStart, DuelCutInCinematic.Duration, DuelCutInCinematic.ImpactPeak);
+            yield return cinematic.Play(() => Paused, progress =>
+            {
+                if (impact != null)
+                {
+                    float time = progress < peak
+                        ? DuelEffectGraphic.SummonImpactTime * Mathf.InverseLerp(0f, peak, progress)
+                        : Mathf.Lerp(DuelEffectGraphic.SummonImpactTime, 1f, Mathf.InverseLerp(peak, 1f, progress));
+                    impact.Seek(time);
+                }
+                land?.Invoke(progress);
+            }, () =>
+            {
+                if (signature) DuelAudio.PlaySummonImpact(clip);
+                else DuelAudio.PlaySummon(motion);
+            }, signature ? DuelCutInCinematic.ImpactPeak : DuelCutInCinematic.SlideStart);
+            if (impact != null) RemoveTransient(impact.gameObject);
+            RemoveTransient(cinematic.gameObject);
         }
 
         private DuelEffectGraphic CreateMaterialOrb(SummonMaterialFlight move, DuelEffectKind kind, Color accent)

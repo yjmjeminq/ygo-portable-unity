@@ -213,7 +213,7 @@ namespace YGOPortable.UI
         private void OpenDialogue(OpponentCharacter opponent, string title, StoryDialogueLine[] lines, Action onFinish)
         {
             _browser.blocksRaycasts = _browser.interactable = false;
-            _dialogue.Open(title, "차원 대항전 참가자", DuelUiKit.LoadOpponentPortrait(opponent), lines, onFinish);
+            _dialogue.Open(title, "차원 대항전 참가자", opponent, lines, onFinish);
         }
 
         private void CloseDialogue()

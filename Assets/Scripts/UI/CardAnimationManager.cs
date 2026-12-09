@@ -725,27 +725,39 @@ namespace YGOPortable.UI
             foreach (var move in moves) move.Depart?.Invoke();
             if (returning) refresh();
             bool printedFaces = returning;
+            var cinematicArrivals = new HashSet<FieldArrival>();
             foreach (var move in moves)
             {
                 printedFaces |= move.WideCutIn;
                 if (!move.WideCutIn || !SupportsWideCutIn(move.Motion) || !HasSummonPortrait(move.Flight)) continue;
                 var cinematic = CreateWideCutIn(move.Flight, move.Motion, move.Readout?.DestinationCard);
                 if (cinematic == null) continue;
-                yield return cinematic.Play(() => Paused);
-                RemoveTransient(cinematic.gameObject);
+                cinematicArrivals.Add(move);
+                yield return PlaySummonCutIn(cinematic, move.Flight, move.Motion, move.Readout?.DestinationCard);
             }
             var showcase = printedFaces ? null : GroupSummonPoses(moves);
             var effects = new DuelEffectGraphic[moves.Count];
             var views = new CompositeCardView[moves.Count];
             var opacity = new CanvasGroup[moves.Count];
             var readouts = new DuelMovingReadout[moves.Count];
+            var impactClips = new AudioClip[moves.Count];
             for (int i = 0; i < moves.Count; i++)
             {
                 var move = moves[i];
                 var (kind, tint, _) = returning ? (DuelEffectKind.BanishTransit, BanishTint, "") : SummonEffect(move.Flight.Code, move.Motion);
-                effects[i] = CreateEffect(kind, move.Flight.To, 1.65f, tint);
-                effects[i].Seek(0f);
+                if (DuelEffectGraphic.HasSummonSignature(kind))
+                {
+                    var pose = move.Flight.To.AtLayout();
+                    var impact = CreateSignatureEffect(kind, pose.Position, pose.Size * 1.65f, tint, finale: true);
+                    if (kind == DuelEffectKind.Xyz) impact.SummonUnits = LimitSummonUnits(move.SignatureUnits);
+                    if (kind == DuelEffectKind.Link)
+                        impact.DirectionMask = SummonedLinkMarkers(move.Flight.Code, move.Readout?.DestinationCard);
+                    effects[i] = impact;
+                    if (!cinematicArrivals.Contains(move)) impactClips[i] = DuelAudio.GetSummonImpactClip(kind);
+                }
+                else effects[i] = CreateEffect(kind, move.Flight.To, 1.65f, tint);
             }
+            bool playGeneric = !effects[0].SummonSignature;
 
             for (int i = 0; i < moves.Count; i++)
             {
@@ -759,7 +771,7 @@ namespace YGOPortable.UI
                 opacity[i] = fade;
                 if (showcase != null) ApplyPose(view, flight.From.AtLayout(), layoutHeight: showcase[i].Size.y);
             }
-            if (showcase != null) yield return RevealSummonGroup(moves, showcase, views, opacity);
+            if (showcase != null) yield return RevealSummonGroup(moves, showcase, views, opacity, playGeneric);
 
             for (int i = 0; i < moves.Count; i++)
                 readouts[i] = CreateMovingReadout(GroupLandingFlight(moves[i].Flight, showcase, i),
@@ -767,7 +779,7 @@ namespace YGOPortable.UI
 
             float stagger = returning ? 0f : .026f;
             float travel = returning ? .34f : .37f + (moves.Count - 1) * stagger;
-            if (!returning && showcase == null) DuelAudio.PlaySummon(moves[0].Motion);
+            if (!returning && showcase == null && playGeneric) DuelAudio.PlaySummon(moves[0].Motion);
             bool revealedReturn = false;
             yield return Animate(travel, progress =>
             {
@@ -785,6 +797,11 @@ namespace YGOPortable.UI
                         opacity[i].alpha = Mathf.SmoothStep(0f, 1f, time / (move.Motion == CardMotion.TokenSummon ? .75f : .22f));
                     readouts[i]?.Follow(views[i], time);
                     TrackCardEffect(effects[i], move.Flight.To, 1.65f, time);
+                    if (impactClips[i] != null && time >= DuelEffectGraphic.SummonImpactTime)
+                    {
+                        DuelAudio.PlaySummonImpact(impactClips[i]);
+                        impactClips[i] = null;
+                    }
                 }
                 if (!returning || revealedReturn || progress < FieldReturnHandoff) return;
                 revealedReturn = true;
@@ -807,7 +824,7 @@ namespace YGOPortable.UI
                 foreach (var move in moves)
                     if (IsSummonMotion(move.Motion) && IsSpecialEditionLanding(move.Flight))
                         (slots ??= new List<(CardPose, Action<float>)>(moves.Count)).Add((move.Flight.To, move.LandingImpact));
-                if (slots != null) yield return PlayOverframeLanding(slots, moves[0].Motion);
+                if (slots != null) yield return PlayOverframeLanding(slots, moves[0].Motion, playSound: playGeneric);
             }
         }
 
@@ -837,7 +854,7 @@ namespace YGOPortable.UI
         }
 
         private IEnumerator RevealSummonGroup(IReadOnlyList<FieldArrival> moves, CardPose[] poses, CompositeCardView[] views,
-            CanvasGroup[] opacity)
+            CanvasGroup[] opacity, bool playSound)
         {
             var shade = DuelUiKit.AddImage(DuelUiKit.FillRect("GroupSummonShade", _layer).gameObject,
                 DuelUiKit.WhiteSprite, Color.clear, false, false);
@@ -870,7 +887,7 @@ namespace YGOPortable.UI
                 views[i].transform.SetAsLastSibling();
             }
 
-            DuelAudio.PlaySummon(moves[0].Motion);
+            if (playSound) DuelAudio.PlaySummon(moves[0].Motion);
             yield return Animate(.27f, t =>
             {
                 shade.color = new Color(.009f, .013f, .02f, Mathf.SmoothStep(0f, .64f, t));
@@ -1339,7 +1356,8 @@ namespace YGOPortable.UI
             else RecycleCard(proxy);
             onArrive?.Invoke();
             if (summons && IsSpecialEditionLanding(flight))
-                yield return PlayOverframeLanding(new[] { (flight.To, landingImpact) }, motion);
+                yield return PlayOverframeLanding(new[] { (flight.To, landingImpact) }, motion,
+                    playSound: !reveal || !DuelEffectGraphic.HasSummonSignature(SummonEffect(flight.Code, motion).kind));
             else if (summons && !reveal)
             {
                 DuelAudio.PlaySummon(motion);
@@ -1372,25 +1390,24 @@ namespace YGOPortable.UI
 
         private IEnumerator PlayWideCutIn(DuelCutInCinematic cinematic, CompositeCardView proxy, CardFlight flight, CardMotion motion, LiveCardState live)
         {
-            cinematic.transform.SetAsLastSibling();
             proxy.UsePrintedFaceOnly();
             proxy.gameObject.SetActive(false);
             Vector2 area = _layer.rect.size;
             float height = Mathf.Min(area.y * .36f, 330f);
             var start = new CardPose(SummonShowcaseCenter(area), new Vector2(height * DuelUiKit.CardAspectRatio, height));
             var landing = new CardFlight(flight.Code, start, flight.To, false, false, flight.Appearance);
-            yield return cinematic.Play(() => Paused, progress =>
+            return PlaySummonCutIn(cinematic, flight, motion, live, progress =>
             {
                 if (!proxy.gameObject.activeSelf) proxy.gameObject.SetActive(true);
                 ApplyFlight(proxy, landing, progress, 20f, live);
-            }, () => DuelAudio.PlaySummon(motion));
-            RemoveTransient(cinematic.gameObject);
+            }, proxy.transform);
         }
 
         private static bool IsSpecialEditionLanding(CardFlight flight) =>
             !flight.EndsFaceDown && flight.Appearance?.overframe == true;
 
-        private IEnumerator PlayOverframeLanding(IReadOnlyList<(CardPose Slot, Action<float> Impact)> slots, CardMotion motion)
+        private IEnumerator PlayOverframeLanding(IReadOnlyList<(CardPose Slot, Action<float> Impact)> slots, CardMotion motion,
+            bool playSound = true)
         {
             const float scale = 2.04f;
             var waves = new DuelEffectGraphic[slots.Count];
@@ -1407,7 +1424,7 @@ namespace YGOPortable.UI
             {
                 foreach (var slot in slots) slot.Impact?.Invoke(progress);
             };
-            DuelAudio.PlaySummon(motion);
+            if (playSound) DuelAudio.PlaySummon(motion);
             yield return Animate(.18f, t =>
             {
                 _activeLandingImpact?.Invoke(t);
@@ -1534,19 +1551,21 @@ namespace YGOPortable.UI
             Vector2 statsEntrance = Vector2.right * Mathf.Min(62f, view.x * .045f);
             statsRect.anchoredPosition = statsCenter + statsEntrance;
 
+            var impactClip = signature ? DuelAudio.GetSummonImpactClip(kind) : null;
             bool playedImpact = !signature;
             if (playedImpact) DuelAudio.PlaySummon(motion);
             if (signature) ApplyFlight(proxy, first, 0f, 0f, live, layoutHeight: layoutHeight);
             yield return Animate(compact ? .26f : signature ? .36f : .28f, t =>
             {
-                if (!playedImpact && t >= .88f)
-                {
-                    playedImpact = true;
-                    DuelAudio.PlaySummon(motion);
-                }
                 float arrival = signature ? Mathf.InverseLerp(.08f, .96f, t) : t;
                 ApplySummonEntrance(proxy, first, kind, arrival, live, layoutHeight);
-                effect.Seek(t * .54f);
+                float effectTime = t * .54f;
+                effect.Seek(effectTime);
+                if (!playedImpact && effectTime >= DuelEffectGraphic.SummonImpactTime)
+                {
+                    playedImpact = true;
+                    DuelAudio.PlaySummonImpact(impactClip);
+                }
                 background.color = new Color(.009f, .013f, .02f, Mathf.SmoothStep(0f, shadeOpacity, t));
                 name.alpha = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(portrait != null ? .74f : .47f, 1f, t));
                 nameRect.anchoredPosition = nameCenter + Vector2.left * (42f * (1f - name.alpha));

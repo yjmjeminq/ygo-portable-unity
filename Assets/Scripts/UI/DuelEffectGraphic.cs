@@ -34,9 +34,13 @@ namespace YGOPortable.UI
             _progress = progress;
             if (_texture != null)
             {
-                float opacity = Mathf.Clamp01(Mathf.Min(progress * 7f, (1f - progress) * 3.2f));
-                _texture.color = new Color(1f, 1f, 1f, opacity * .84f);
-                _texture.rectTransform.localScale = Vector3.one * Mathf.Lerp(.66f, 1.22f, progress);
+                if (SummonSignature) PoseSummonTexture(progress);
+                else
+                {
+                    float opacity = Mathf.Clamp01(Mathf.Min(progress * 7f, (1f - progress) * 3.2f));
+                    _texture.color = new Color(1f, 1f, 1f, opacity * .84f);
+                    _texture.rectTransform.localScale = Vector3.one * Mathf.Lerp(.66f, 1.22f, progress);
+                }
             }
             SetVerticesDirty();
         }

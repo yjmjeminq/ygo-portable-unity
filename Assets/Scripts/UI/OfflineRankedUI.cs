@@ -115,7 +115,7 @@ namespace YGOPortable.UI
             var playerMark = Slot(mine, "Profile", .22f, .38f, .78f, .84f);
             DuelStyle.AddHexPlate(playerMark, Mint, new Color(.077f, .148f, .185f));
             var profile = Slot(playerMark, "Portrait", .10f, .10f, .90f, .90f);
-            DuelUiKit.AddImage(profile.gameObject, DuelProfileArt.Player, Color.white, true, false);
+            DuelUiKit.SetPlayerPortrait(DuelUiKit.AddImage(profile.gameObject, DuelProfileArt.Player, Color.white, true, false));
             var portrait = Slot(opponent, "Portrait", .06f, .31f, .94f, .96f);
             _opponentPortrait = DuelUiKit.AddImage(portrait.gameObject, null, Color.white, true, false);
             _vsOpponent = Label(opponent, "Name", .045f, .175f, .955f, .315f, 31);
@@ -267,7 +267,7 @@ namespace YGOPortable.UI
             _vsOpponent.text = opponent.Character.name;
             _vsDeck.text = $"{(state.rank == OfflineRanked.Champion ? $"AI 레이팅 {opponent.Rating}" : $"Lv.{opponent.Level}  ·  {OfflineRanked.Label(state.rank)}")}\n{opponent.Deck.title}";
             ShowStakes(_vsNotice, _versusStakes, state);
-            _opponentPortrait.sprite = DuelUiKit.LoadOpponentPortrait(opponent.Character);
+            DuelUiKit.SetOpponentPortrait(_opponentPortrait, opponent.Character);
             _toss.text = "코인 토스";
             _coin.Show(0f, _match.PlayerWonToss);
             _first.gameObject.SetActive(false);

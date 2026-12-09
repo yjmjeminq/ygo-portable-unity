@@ -12,8 +12,27 @@ namespace YGOPortable.AI
         private const uint DarkHole = 53129443, TorrentialTribute = 53582587, HotRed = 39765958, BlackRose = 73580471;
         private const uint TornadoDragon = 6983839, Perlereino = 77103950, MysticalSpaceTyphoon = 5318639;
         private const uint TributeToTheDoomed = 79759861, Conquistador = 20590515, SkyIris = 27813661;
+        private const uint MaleficParadigmShift = 5125629;
+        private const uint OddEyesPendulumgraph = 66425726;
+        internal const uint MeklordAssembly = 39109382;
+        private const uint InfinityCore = 77710579, MeklordGranel = 4545683;
+        private const ushort MeklordSet = 0x13, MeklordEmperorSet = 0x3013;
         private const uint Baronne = 84815190, CipherBlade = 2530830, DiamondBell = 73667937, Hornet = 69207766;
         private const uint Farewelcome = 32785578, DarkTimeWizard = 40235813;
+        internal const uint RedEyesBurn = 71782404;
+        private const int RedEyesBurnReplayMilliseconds = 45;
+        private const ulong SelectEffectTarget = 551;
+        internal const uint AquaDolphin = 17955766;
+        internal const uint SamsaraLotus = 5592689;
+        private const int SamsaraLotusUpkeep = 1000;
+        internal const uint ChickenGame = 67616300;
+        internal const ulong ChickenGamePaidEffect = (ulong)ChickenGame << 20;
+        private const int ChickenGamePayment = 1000;
+        internal const uint EternalFavorite = 87532344, TrickstarCandina = 61283655, TrickstarLightStage = 35371948;
+        internal const uint WitchcrafterAruru = 71074418, TrickstarNarkissus = 91505214;
+        private const int TrickstarActivationDamage = 200;
+        private const int AquaDolphinBurn = 500;
+        private const ulong OpposingHandChoice = 530;
         private const uint PendulumScale = 17885118;
         private const uint SalamangreatOfFire = 11962031, Achichi = 15808381, CynetRefresh = 36368606;
         private const uint SalamangreatSanctuary = 1295111;
@@ -23,7 +42,8 @@ namespace YGOPortable.AI
         private const uint GiftCard = 39526584, DarkCure = 3701074, NurseReficule = 67316075, BadReaction = 40633297;
         private const uint DestroyerPhoenix = 60461804, Deadnader = 34909328;
         internal const uint AncientGearAdvance = 4064925, NightmarePain = 65261141, CyberdarkInferno = 44352516;
-        private const uint GraveSquirmer = 24215921, EternalSoul = 48680970, BetrayalSilvia = 38511382;
+        private const uint GraveSquirmer = 24215921, EternalSoul = 48680970;
+        internal const uint BetrayalSilvia = 38511382;
         internal const uint VolcanicEmperor = 46412900, MiracleExcluder = 30875635;
         private const uint VanityEmptiness = 5851097, TourGuide = 10802915;
         internal const ulong ExoddBlazeEquipEffect = ((ulong)402416 << 20) | 2;
@@ -44,6 +64,8 @@ namespace YGOPortable.AI
         private const uint AshBlossom = 14558127, UpstartGoblin = 70368879, OriginalSinfulSpoils = 89023486;
         internal const uint MaxxC = 23434538, CalledBy = 24224830, ForbiddenDroplet = 24299458;
         internal const uint SolemnStrike = 40605147;
+        private const int SolemnStrikeLifeCost = 1500;
+        private const uint DragoRemora = 9000988;
         internal const uint Predaprimitive = 89176044;
         private const uint Nibiru = 27204311, Apollousa = 4280258, Blazar = 21123811,
             Dragoon = 37818794, CyberInfinity = 10443957, Dragonlord = 19652159, Quasar = 35952884,
@@ -162,8 +184,24 @@ namespace YGOPortable.AI
 
         internal static bool CanActivate(DuelSession duel, DuelPrompt prompt, SelectableCardItem effect)
         {
-            if (DddTurnPlan.ShouldAvoidContractPlacement(duel, prompt, effect)) return false;
+            if (DddTurnPlan.ShouldAvoidContractPlacement(duel, prompt, effect) ||
+                DddTurnPlan.ShouldHoldLethalContractFlip(duel, prompt, effect)) return false;
             if (HasLethalSpecialSummonBurn(duel, prompt.playerId) && SpecialSummonsOnResolution(effect)) return false;
+            // Either player may pay for the ignition on a face-up Chicken Game before choosing its effect.
+            if (effect.code == ChickenGame && effect.location == YgoConstants.LOCATION_SZONE &&
+                effect.description == ChickenGamePaidEffect && duel.Players[prompt.playerId].lp <= ChickenGamePayment)
+                return false;
+            if (effect.code == EternalFavorite && FlippingFavoriteIsLethal(duel, prompt.playerId, effect)) return false;
+            if (effect.code == SamsaraLotus && effect.location == YgoConstants.LOCATION_GRAVE &&
+                !CanReviveSamsaraLotus(duel, prompt.playerId)) return false;
+            if (effect.code == RedEyesBurn && !CanSpendRedEyesBurn(duel, prompt, effect)) return false;
+            if (effect.code == AquaDolphin && effect.controller == prompt.playerId &&
+                effect.location == YgoConstants.LOCATION_MZONE && duel.Players[prompt.playerId].lp <= AquaDolphinBurn)
+            {
+                int attack = AquaDolphinThreshold(duel.Players[prompt.playerId]);
+                if (!duel.HasKnownOpposingHandCard(prompt.playerId, code => CanDestroyWithAquaDolphin(code, attack)))
+                    return false;
+            }
             var last = duel.CurrentChain.LastOrDefault();
             if (effect.code == WingedKuribohLevel6 && ChooseWingedKuribohTiming(duel, prompt, effect) is bool useWinged)
                 return useWinged;
@@ -173,6 +211,7 @@ namespace YGOPortable.AI
                 return false;
             if (effect.code == SolemnStrike && last == null &&
                 !duel.HasPendingSpecialSummon((byte)(1 - prompt.playerId))) return false;
+            if (effect.code == SolemnStrike && ShouldSaveStrikeLife(duel, prompt, last)) return false;
             if (effect.code == Predaprimitive && effect.location == YgoConstants.LOCATION_GRAVE)
                 return false; // The optional GY trigger destroys one of our own Fusion monsters.
             if (effect.code == CalledBy)
@@ -262,9 +301,7 @@ namespace YGOPortable.AI
             bool summonTrigger = effect.isTriggeredEffect || prompt.IsTriggerActivationConfirmation;
             if (effect.code == BetrayalSilvia && effect.location == YgoConstants.LOCATION_SZONE &&
                 (firstEffect || !cardEffect) && prompt.messageType == YgoConstants.MSG_SELECT_BATTLECMD)
-                return rival.mzone.Any(card => card is { IsFaceUp: true, effectsDisabled: false } &&
-                        (card.type & YgoConstants.TYPE_EFFECT) != 0) ||
-                    rival.szone.Any(card => card is { IsFaceUp: true, effectsDisabled: false });
+                return rival.mzone.Concat(rival.szone).Any(card => DuelCombat.IsSupportedSilviaBattleTarget(duel, prompt.playerId, card));
             if (effect.description == ExoddBlazeEquipEffect && effect.location == YgoConstants.LOCATION_MZONE)
             {
                 int opposingTraps = rival.szone.Take(5).Count(card => card != null);
@@ -312,7 +349,9 @@ namespace YGOPortable.AI
             if (firstEffect && effect.code == DarkTimeWizard && rival.mzone.All(card => card == null))
                 return duel.HasCardInDeck(prompt.playerId, IsDarkTimeWizardSearchTarget);
             if (firstEffect && effect.code == SkyIris)
-                return own.mzone.Any(CanSpendForSkyIris) || own.szone.Any(CanSpendForSkyIris);
+                return own.mzone.Concat(own.szone).Any(card => CanSpendForSkyIris(duel, prompt.playerId, card));
+            if (cardEffect && effectIndex == 1 && effect.code == MeklordAssembly)
+                return own.mzone.Any(card => MeklordDestructionPriority(duel, prompt.playerId, card, beforeDiscard: true) > 0);
             if (effect.code == ForbiddenDroplet && last?.code == RisingSunUtopia && last.triggerPlayer != prompt.playerId &&
                 last.description == ((ulong)RisingSunUtopia << 20) && !duel.HasActiveAttack && duel.TurnPlayer == prompt.playerId &&
                 StrongestAttacker(own) < StrongestAttacker(rival) / 2)
@@ -387,6 +426,198 @@ namespace YGOPortable.AI
                         if (card != null) loss += .85;
                 return loss;
             }
+        }
+
+        private static bool ShouldSaveStrikeLife(DuelSession duel, DuelPrompt prompt, ChainLinkInfo source)
+        {
+            byte player = prompt.playerId;
+            var own = duel.Players[player];
+            if (prompt.messageType != YgoConstants.MSG_SELECT_CHAIN || prompt.forced || duel.TurnPlayer == player ||
+                duel.CurrentPhase is not (YgoConstants.PHASE_MAIN1 or YgoConstants.PHASE_MAIN2) ||
+                !DddTurnPlan.HasLethalUpkeepAfterLifeCost(own, SolemnStrikeLifeCost)) return false;
+
+            if (source == null)
+            {
+                byte rival = (byte)(1 - player);
+                var summoned = duel.GetSingleVisiblePendingSummon(rival);
+                // Remora's monster effect only protects and boosts other Dragons.
+                return summoned is { IsDefense: true } &&
+                    (summoned.code == DragoRemora || (summoned.type & YgoConstants.TYPE_NORMAL) != 0) &&
+                    duel.Players[rival].mzone.Count(card => card != null) == 1 &&
+                    own.mzone.Any(card => card is { IsFaceUp: true, IsAttack: true } &&
+                        card.attack > Math.Max(summoned.attack, summoned.defense));
+            }
+
+            if (duel.CurrentChain.Count != 1 ||
+                source is not { negated: false, Resolved: false, triggerLoc: YgoConstants.LOCATION_MZONE } ||
+                source.triggerPlayer == prompt.playerId)
+                return false;
+
+            const uint drawOrSearch = (1u << 4) | (1u << 5);
+            uint categories = CardDatabase.Get(source.code)?.DeckEffectCategories ?? 0;
+            // Keep the only direct negate for a dangerous effect. Against a search, attaching
+            // its source can answer the board without spending the LP owed next Standby.
+            return categories != 0 && (categories & ~drawOrSearch) == 0 &&
+                DddTurnPlan.HasMachinexResponse(prompt);
+        }
+
+        internal static int? ChooseAruruBurnRescueTarget(DuelSession duel, DuelPrompt prompt)
+        {
+            if (prompt.messageType != YgoConstants.MSG_SELECT_CARD || prompt.SelectionHint != ReturnToHand ||
+                prompt.min != 1 || prompt.max != 1 ||
+                duel.SelectionChainLink is not { code: WitchcrafterAruru, triggerLoc: YgoConstants.LOCATION_HAND,
+                    negated: false } link || link.triggerPlayer != prompt.playerId)
+                return null;
+
+            byte rival = (byte)(1 - prompt.playerId);
+            var opposing = duel.Players[rival];
+            int life = duel.Players[prompt.playerId].lp;
+            int sources = opposing.mzone.Count(card => IsActive(card, TrickstarNarkissus));
+            var stage = opposing.szone[YgoConstants.FIELD_ZONE_SEQUENCE];
+            int perSource = IsActive(stage, TrickstarLightStage) ? 2 * TrickstarActivationDamage : TrickstarActivationDamage;
+            if (sources == 0 || life > sources * perSource) return null;
+
+            // Aruru returns its target before the surviving Narkissus copies apply their damage.
+            int? removeSource = null, removeStage = null;
+            for (int index = 0; index < prompt.candidates.Count; index++)
+            {
+                var target = prompt.candidates[index];
+                if (target.controller != rival) continue;
+                if (target.location == YgoConstants.LOCATION_MZONE && target.code == TrickstarNarkissus &&
+                    target.sequence < opposing.mzone.Length && IsActive(opposing.mzone[target.sequence], TrickstarNarkissus) &&
+                    (sources - 1) * perSource < life)
+                {
+                    if (duel.HasActiveAttack && duel.AttackerCon == rival && duel.AttackerLoc == target.location &&
+                        duel.AttackerSeq == target.sequence) return index;
+                    removeSource ??= index;
+                }
+                else if (target.location == YgoConstants.LOCATION_SZONE && target.code == TrickstarLightStage &&
+                    target.sequence == YgoConstants.FIELD_ZONE_SEQUENCE && IsActive(stage, TrickstarLightStage) &&
+                    sources * TrickstarActivationDamage < life)
+                    removeStage ??= index;
+            }
+            return removeSource ?? removeStage;
+        }
+
+        private static bool FlippingFavoriteIsLethal(DuelSession duel, byte player, SelectableCardItem effect)
+        {
+            var own = duel.Players[player];
+            if (effect.controller != player || effect.location != YgoConstants.LOCATION_SZONE || effect.description != 0 ||
+                effect.sequence >= own.szone.Length || own.szone[effect.sequence] is not { IsFaceUp: false })
+                return false;
+
+            // The printed Trap starts a chain without an operation when flipped. Its separate
+            // face-up effects do not count as Spell/Trap Card activations for Candina.
+            var rival = duel.Players[1 - player];
+            int damage = TrickstarActivationDamage * rival.mzone.Count(card => IsActive(card, TrickstarCandina));
+            if (IsActive(rival.szone[YgoConstants.FIELD_ZONE_SEQUENCE], TrickstarLightStage)) damage *= 2;
+            return damage > 0 && own.lp <= damage;
+        }
+
+        private static bool CanReviveSamsaraLotus(DuelSession duel, byte player)
+        {
+            var own = duel.Players[player];
+            int lotus = own.mzone.Count(card => card is { code: SamsaraLotus, IsFaceUp: true });
+            lotus += duel.CurrentChain.Count(link => link.code == SamsaraLotus && link.triggerPlayer == player &&
+                link.triggerLoc == YgoConstants.LOCATION_GRAVE && !link.negated && !link.Resolved);
+            int upkeep = (lotus + 1) * SamsaraLotusUpkeep;
+            if (own.lp <= upkeep) return false;
+            if (lotus == 0 || own.lp > 2 * upkeep) return true;
+
+            // One body is already available as Tribute or material. Keep a second short-lived
+            // body for a sparse field, but avoid doubling upkeep on a developed board.
+            return own.mzone.Count(card => card is { IsFaceUp: true, code: not SamsaraLotus }) < 2;
+        }
+
+        private static bool CanSpendRedEyesBurn(DuelSession duel, DuelPrompt prompt, SelectableCardItem effect)
+        {
+            int ownLife = duel.Players[prompt.playerId].lp;
+            int rivalLife = duel.Players[1 - prompt.playerId].lp;
+            if (ownLife >= rivalLife) return true;
+
+            // A public Graveyard card could belong to an earlier destruction; only use that
+            // superset directly when every possible target has the same survival outcome.
+            var visible = duel.Players.SelectMany(side => side.grave.Concat(side.banished.Where(card => card.IsFaceUp)))
+                .Where(card => card.baseAttack > 0).ToArray();
+            bool unknown = duel.Players.Any(side => side.banished.Any(card => !card.IsFaceUp));
+            if (!unknown && visible.Length > 0)
+            {
+                if (visible.All(card => BurnOutcome(card.baseAttack, ownLife, rivalLife) != 0)) return true;
+                if (visible.All(card => BurnOutcome(card.baseAttack, ownLife, rivalLife) == 0)) return false;
+            }
+
+            int answer = prompt.messageType == YgoConstants.MSG_SELECT_EFFECTYN
+                ? 1 : prompt.candidates.IndexOf(effect);
+            if (answer < 0) return false;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            bool Expired() => clock.ElapsedMilliseconds >= RedEyesBurnReplayMilliseconds;
+            using var trial = duel.ReplayForPlanning(Expired);
+            if (trial == null || Expired() || trial.ActivePrompt is not { } start ||
+                start.messageType != prompt.messageType || start.playerId != prompt.playerId) return false;
+            if (start.messageType == YgoConstants.MSG_SELECT_CHAIN &&
+                (answer >= start.candidates.Count || start.candidates[answer].code != RedEyesBurn)) return false;
+            trial.BeginSpeculation(prompt.playerId, stopAfterTurn: true);
+            // Activation asks for the destroyed target before either player can add a response.
+            trial.SubmitPlanningResponse(BitConverter.GetBytes(answer));
+            return !Expired() && !trial.SpeculationUncertain && trial.RetryCount == 0 &&
+                trial.ActivePrompt is { } target && target.playerId == prompt.playerId &&
+                ChooseRedEyesBurnTarget(trial, target, avoidLoss: true).HasValue;
+        }
+
+        // Both damage events resolve together. Reaching zero on both sides is a draw.
+        private static int BurnOutcome(int damage, int ownLife, int rivalLife) =>
+            damage >= ownLife ? (damage >= rivalLife ? 1 : 0) : (damage >= rivalLife ? 3 : 2);
+
+        internal static int? ChooseRedEyesBurnTarget(DuelSession duel, DuelPrompt prompt, bool avoidLoss = false)
+        {
+            if (prompt.messageType != YgoConstants.MSG_SELECT_CARD || prompt.SelectionHint != SelectEffectTarget ||
+                prompt.min != 1 || prompt.max != 1) return null;
+            int ownLife = duel.Players[prompt.playerId].lp;
+            int rivalLife = duel.Players[1 - prompt.playerId].lp;
+            int best = -1, bestOutcome = -1, bestDamage = 0;
+            for (int index = 0; index < prompt.candidates.Count; index++)
+            {
+                var option = prompt.candidates[index];
+                if (option.controller >= duel.Players.Length) continue;
+                var side = duel.Players[option.controller];
+                var zone = option.location == YgoConstants.LOCATION_GRAVE ? side.grave :
+                    option.location == YgoConstants.LOCATION_REMOVED ? side.banished : null;
+                if (zone == null) continue;
+                var card = zone.FirstOrDefault(entry => entry.sequence == option.sequence &&
+                    (option.location == YgoConstants.LOCATION_GRAVE || entry.IsFaceUp));
+                if (card == null || card.code != option.code || card.baseAttack <= 0) continue;
+                int outcome = BurnOutcome(card.baseAttack, ownLife, rivalLife);
+                if ((avoidLoss && outcome == 0) || outcome < bestOutcome ||
+                    outcome == bestOutcome && card.baseAttack <= bestDamage) continue;
+                best = index;
+                bestOutcome = outcome;
+                bestDamage = card.baseAttack;
+            }
+            return best >= 0 ? best : null;
+        }
+
+        private static int AquaDolphinThreshold(PlayerFieldSnapshot own) =>
+            own.mzone.Where(card => card is { IsFaceUp: true }).Select(card => card.attack).DefaultIfEmpty(-1).Max();
+
+        private static bool CanDestroyWithAquaDolphin(uint code, int attack) =>
+            CardDatabase.Get(code) is { IsMonster: true, atk: >= 0 } monster && monster.atk <= attack;
+
+        internal static int? ChooseAquaDolphinTarget(DuelSession duel, DuelPrompt prompt)
+        {
+            var own = duel.Players[prompt.playerId];
+            if (own.lp > AquaDolphinBurn || prompt.SelectionHint != OpposingHandChoice ||
+                prompt.min != 1 || prompt.max != 1) return null;
+
+            int attack = AquaDolphinThreshold(own);
+            return Enumerable.Range(0, prompt.candidates.Count)
+                .Where(index =>
+                {
+                    var card = prompt.candidates[index];
+                    return card.controller != prompt.playerId && card.location == YgoConstants.LOCATION_HAND &&
+                        duel.IsKnownInOpposingHand(prompt.playerId, card.code) && CanDestroyWithAquaDolphin(card.code, attack);
+                })
+                .OrderByDescending(index => SelectionPriority(duel, prompt.playerId, prompt.candidates[index], Destroy))
+                .Select(index => (int?)index).FirstOrDefault();
         }
 
         internal static bool IsOpponentSummoningEffect(ChainLinkInfo source, byte player) =>
@@ -628,6 +859,14 @@ namespace YGOPortable.AI
             card is { IsFaceUp: true, effectsDisabled: false } && (card.type & YgoConstants.TYPE_EFFECT) != 0 &&
             !OffFieldOnly(card.code) && (negate != InfiniteImpermanence || card.code != BlueEyesTyrant);
 
+        internal static int? ChooseSilviaBattleTarget(DuelSession duel, DuelPrompt prompt)
+        {
+            int index = prompt.candidates.FindIndex(card => card.controller != prompt.playerId &&
+                DuelCombat.IsSupportedSilviaBattleTarget(duel, prompt.playerId,
+                    duel.GetVisibleFieldCard(card.code, card.controller, card.location, card.sequence)));
+            return index >= 0 ? index : null;
+        }
+
         internal static int ChooseHandtrapTarget(DuelSession duel, DuelPrompt prompt)
         {
             int count = duel.CurrentChain.Count;
@@ -695,12 +934,47 @@ namespace YGOPortable.AI
             (card.alias != 0 ? card.alias : card.code) is 2606417 or 3129527 or 4881365 or 17242022 or 40275470 or
                 65118318 or 76630812 or 76660178 or 77482666 or 101403017 or 101403036;
 
-        private static bool CanSpendForSkyIris(LiveCardState card)
+        private static bool CanSpendForSkyIris(DuelSession duel, byte player, LiveCardState card)
         {
             if (card?.IsFaceUp != true || card.code == SkyIris) return false;
+            // Keep the opening scale when its End Phase effect can add a Ritual Spell and return it to hand.
+            if (duel.TurnNumber == 1 && card is { code: OddEyesPendulumgraph, IsPendulumScale: true, effectsDisabled: false } &&
+                (duel.Players[player].grave.Any(item => IsRitualSpell(CardDatabase.Get(item.code))) ||
+                    duel.HasCardInDeck(player, IsRitualSpell))) return false;
             // Keep the established interaction when the only gain would be a card in hand.
             return card.effectsDisabled || CardDatabase.Get(card.code) is not { IsExtra: true } monster ||
                 !LinkComboPolicy.IsInteractive(monster);
+
+            static bool IsRitualSpell(CardInfo info) => info is { IsSpell: true } && (info.type & YgoConstants.TYPE_RITUAL) != 0;
+        }
+
+        internal static bool IsDestructionSummonedEmperor(uint code) => code is MeklordGranel or 31930787 or 68140974;
+
+        internal static int MeklordDestructionPriority(DuelSession duel, byte player, LiveCardState target, bool beforeDiscard)
+        {
+            if (target is not { IsFaceUp: true } || IsEstablishedFieldAce(target)) return 0;
+            var own = duel.Players[player];
+            var rival = duel.Players[1 - player];
+
+            if (target.code == InfinityCore)
+            {
+                bool FreeAttribute(CardInfo emperor) => emperor.IsMonster &&
+                    CardDatabase.ExtractSetcodes(emperor.setcode).Contains(MeklordEmperorSet) &&
+                    !own.mzone.Any(card => card != null && card != target && card.IsFaceUp && card.attribute == emperor.attr);
+                bool handReplacement = (!beforeDiscard || own.hand.Count > 1) && own.hand.Any(card =>
+                    CardDatabase.Get(card.code) is { } info && FreeAttribute(info));
+                if (duel.HasCardInDeck(player, FreeAttribute) || handReplacement)
+                    return 2;
+            }
+
+            if ((!beforeDiscard || own.hand.Count > 1) && (target.type & (YgoConstants.TYPE_TOKEN | YgoConstants.TYPE_PENDULUM)) == 0 &&
+                own.hand.Any(card => IsDestructionSummonedEmperor(card.code) &&
+                    (card.code == MeklordGranel ? own.lp / 2 : CardDatabase.Get(card.code)?.atk ?? 0) > target.attack))
+                return 1;
+
+            return CardDatabase.Get(target.code) is { } monster &&
+                CardDatabase.ExtractSetcodes(monster.setcode).Any(set => (set & 0xfff) == MeklordSet) &&
+                rival.szone.Any(card => card?.IsFaceUp == true) ? 1 : 0;
         }
 
         internal static int? ChooseWidowAnchorTarget(DuelSession duel, DuelPrompt prompt)
@@ -1184,6 +1458,11 @@ namespace YGOPortable.AI
             var rival = duel.Players[1 - prompt.playerId];
             int Option(uint code, int effect) => prompt.options.IndexOf(((ulong)code << 20) | (uint)effect);
 
+            int placeMaleficWorld = Option(MaleficParadigmShift, 3);
+            // Paradigm Shift summons immediately. A World still in hand cannot sustain the monster.
+            if (placeMaleficWorld >= 0 && duel.Players.All(side =>
+                side.szone[YgoConstants.FIELD_ZONE_SEQUENCE]?.IsFaceUp != true)) return placeMaleficWorld;
+
             int searchHero = Option(Stratos, 2);
             if (searchHero >= 0 && rival.szone.All(card => card == null)) return searchHero;
 
@@ -1255,7 +1534,7 @@ namespace YGOPortable.AI
             if (live != null && duel.SelectionChainLink is { code: Conquistador } conquistador && conquistador.triggerPlayer == player)
                 return own ? -5000 - value : 10000 + value;
             if (own && live != null && hint == Destroy && duel.SelectionChainLink is { code: SkyIris } iris &&
-                iris.triggerPlayer == player && !CanSpendForSkyIris(live))
+                iris.triggerPlayer == player && !CanSpendForSkyIris(duel, player, live))
                 return -10000 - value;
             if (hint == ApplyTo && duel.SelectionChainLink is { code: ForbiddenCrown, chainNumber: 1 } suppress &&
                 suppress.triggerPlayer == player && duel.TurnPlayer == player)
@@ -1443,6 +1722,19 @@ namespace YGOPortable.AI
         private static bool CanPresentNewBattleThreat(PlayerFieldSnapshot field) =>
             field.hand.Count > 0 || field.deckCount > 0 || field.szone.Any(card => card != null);
 
+        internal static int? ChooseCompulsoryReflectionPosition(DuelSession duel, DuelPrompt prompt)
+        {
+            const uint both = YgoConstants.POS_FACEUP_ATTACK | YgoConstants.POS_FACEUP_DEFENSE;
+            if (prompt.messageType != YgoConstants.MSG_SELECT_POSITION || (prompt.allowedPositions & both) != both ||
+                duel.CurrentPhase != YgoConstants.PHASE_MAIN1 || duel.TurnPlayer != prompt.playerId ||
+                !duel.MainPhaseRequiresBattle || CardDatabase.Get(prompt.promptCardCode) is not { atk: > 0 } card)
+                return null;
+            if (!DuelCombat.AddsCompulsoryReflectionLethal(duel, prompt.playerId, card.atk) ||
+                DuelCombat.CanAddVisibleLethalAttacker(duel, prompt.playerId, card))
+                return null;
+            return (int)YgoConstants.POS_FACEUP_DEFENSE;
+        }
+
         internal static int? ChoosePosition(DuelSession duel, DuelPrompt prompt)
         {
             const uint both = YgoConstants.POS_FACEUP_ATTACK | YgoConstants.POS_FACEUP_DEFENSE;
@@ -1477,15 +1769,28 @@ namespace YGOPortable.AI
             bool followupUnproven = false, bool compareWithBattle = false, bool lethalOnly = false)
         {
             var card = CardDatabase.Get(summon.code);
-            if (!followupUnproven && ComboSearch.CanDevelopFromCard(card)) return null;
             if (card == null || card.level > 4 || summon.location != YgoConstants.LOCATION_HAND) return null;
+            if (prompt.canBp && !prompt.canEp && duel.CurrentPhase == YgoConstants.PHASE_MAIN1 &&
+                duel.TurnPlayer == prompt.playerId &&
+                DuelCombat.AddsCompulsoryReflectionLethal(duel, prompt.playerId, card.atk) &&
+                !DuelCombat.CanAddVisibleLethalAttacker(duel, prompt.playerId, card) &&
+                (followupUnproven || !ComboSearch.CanDevelopFromCard(card)))
+                return FindSettableIndex(prompt, summon);
 
+            if (!followupUnproven && ComboSearch.CanDevelopFromCard(card)) return null;
             var rival = duel.Players[1 - prompt.playerId];
             int rivalStrongest = StrongestAttacker(rival);
             var own = duel.Players[prompt.playerId];
             bool knownBurst = RisksRevealedBattleLethal(duel, prompt.playerId, card.atk, card.atk);
             if (knownBurst && (compareWithBattle || !prompt.canBp ||
                 !DuelCombat.CanAddVisibleLethalAttacker(duel, prompt.playerId, card)))
+                return FindSettableIndex(prompt, summon);
+
+            // With no attack worth taking or follow-up to develop, keep the Flip effect available for defense.
+            if (prompt.canEp && (card.type & YgoConstants.TYPE_FLIP) != 0 &&
+                card.atk <= DuelCombat.EstimatedSetMonsterDefense && own.mzone.All(monster => monster == null) &&
+                rival.mzone.Count(monster => monster != null) == 1 && rival.mzone.Any(monster => monster is { IsFaceUp: false }) &&
+                own.extra.Count == 0 && !ComboSearch.CanDevelop(prompt))
                 return FindSettableIndex(prompt, summon);
 
             // A Normal Summon cannot be manually repositioned on the turn it is summoned.

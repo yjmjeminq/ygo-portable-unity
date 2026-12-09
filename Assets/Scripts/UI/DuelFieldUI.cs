@@ -357,8 +357,7 @@ namespace YGOPortable.UI
             bool champion = CollectionProgress.IsRankedChampion;
             _rankedChampionBadge.SetActive(champion);
             _rankedAvatarRim.color = champion ? DuelUiKit.GoldAccent : _normalAvatarRim;
-            _oppBustImg.sprite = DuelUiKit.LoadOpponentPortrait(opponent);
-            _oppBustImg.enabled = _oppBustImg.sprite != null;
+            DuelUiKit.SetOpponentPortrait(_oppBustImg, opponent);
             SetTurnCaption(Mathf.Max(session.TurnNumber, 1), session.TurnPlayer != session.HumanPlayerIndex);
             SetPhasePlate(session.TurnNumber == 0 ? YgoConstants.PHASE_DRAW : session.CurrentPhase,
                 session.TurnPlayer != session.HumanPlayerIndex);
@@ -1324,8 +1323,7 @@ namespace YGOPortable.UI
             _myLpFeedbackAnchor = (RectTransform)name.transform.parent;
             _myLpText = lp;
             _myLpFill = fill;
-            portrait.sprite = DuelProfileArt.Player;
-            portrait.enabled = portrait.sprite != null;
+            DuelUiKit.SetPlayerPortrait(portrait);
             _rankedChampionBadge = OfflineRankedUI.AddChampionBadge(player, new Vector2(.23f, 1.01f), new Vector2(1f, 1.32f));
             _rankedChampionBadge.SetActive(false);
             _rankedAvatarRim = portrait.transform.parent.GetComponent<Image>();

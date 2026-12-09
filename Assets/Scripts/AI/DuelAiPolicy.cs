@@ -26,8 +26,12 @@ namespace YGOPortable.AI
         internal const uint MeteoroaDrytron = 24166324;
         private const uint DrytronDad = 56863746, DrytronDra = 69815951, DrytronQua = 95209656, DrytronMuBeta = 1174075;
         private const uint FallenOfAlbaz = 68468459, Granguignol = 24915933, Sanctifire = 38811586;
+        private const uint GuardianChimera = 11321089, KashtiraBirth = 69540484;
         private const uint Masquerade = 6855503, Quaeritis = 72272462;
         private const ushort CyberAngelSet = 0x2093;
+        private const uint FiendsmithLacrimosa = 46640168, FiendsmithSequence = 49867899;
+        private const uint FiendsmithRextremende = 11464648, FiendsmithParadisum = 99989863;
+        private const ushort FiendsmithSet = 0x1a8;
         private const uint PhantomOfYubel = 80453041;
         private const uint Garura = 11765832, Mudragon = 54757758, StarvingVenom = 41209827, LovingDefender = 47172959;
         private const uint CyberTwin = 74157028, ChimeratechRampage = 84058253, ChimeratechOverdragon = 64599569,
@@ -615,6 +619,100 @@ namespace YGOPortable.AI
             };
             if (facing.Any(first => facing.Any(second => first != second && Match(first, second)))) return 2;
             return facing.Any(first => board.Any(second => first != second && Match(first, second))) ? 1 : 0;
+        }
+
+        internal static int? ChooseBrandedRedChimera(DuelSession duel, DuelPrompt prompt)
+        {
+            if (prompt.messageType != YgoConstants.MSG_SELECT_CARD || prompt.SelectionHint != 509 ||
+                prompt.min != 1 || prompt.max != 1 || duel.SelectionChainLink is not { code: DuelCombat.BrandedInRed } red ||
+                red.triggerPlayer != prompt.playerId || red.negated ||
+                prompt.candidates.Any(card => card.controller != prompt.playerId || card.location != YgoConstants.LOCATION_EXTRA))
+                return null;
+            int chimera = prompt.candidates.FindIndex(card => card.code == GuardianChimera);
+            if (chimera < 0 || !prompt.candidates.Any(card => card.code == Mirrorjade)) return null;
+
+            var pending = duel.CurrentChain.Where(link => link.chainNumber < red.chainNumber && !link.Resolved && !link.negated);
+            var albion = pending.FirstOrDefault(link => link.code == Albion && link.triggerPlayer == prompt.playerId &&
+                link.triggerLoc == YgoConstants.LOCATION_MZONE && link.description == (ulong)Albion << 20);
+            if (albion == null) return null;
+
+            var own = duel.Players[prompt.playerId];
+            var materials = own.mzone.Where(card => card != null).ToArray();
+            if (materials.Length != 2 || materials.Any(card => !card.IsFaceUp || !CanUseAsFusionMaterial(card) ||
+                DuelTactics.IsEstablishedFieldAce(card))) return null;
+            var body = materials.FirstOrDefault(card => card.code == Albion && card.sequence == albion.triggerSeq);
+            if (body == null || !own.extra.Any(card => card.code == Mudragon)) return null;
+            var spare = materials.First(card => card != body);
+            if (spare.attribute != YgoConstants.ATTRIBUTE_DARK || spare.race == YgoConstants.RACE_WYRM) return null;
+
+            // The offered Chimera must consume both field cards for two removals, and the sole hand monster is Albaz.
+            var handMaterials = own.hand.Where(card => (card.type & YgoConstants.TYPE_MONSTER) != 0).ToArray();
+            if (handMaterials.Length != 1 || handMaterials[0].code != FallenOfAlbaz) return null;
+
+            // A pending Birth can strip Albion's spare GY materials. With an intact pool, keep the option to fuse without Mirrorjade.
+            int graveMaterials = own.grave.Count(card => (card.type & YgoConstants.TYPE_MONSTER) != 0 && CanUseAsFusionMaterial(card));
+            if (graveMaterials > 0 && (graveMaterials > 3 || !pending.Any(link => link.code == KashtiraBirth &&
+                link.triggerPlayer != prompt.playerId && link.triggerLoc == YgoConstants.LOCATION_SZONE &&
+                link.description == (((ulong)KashtiraBirth << 20) | 2)))) return null;
+
+            var rival = duel.Players[1 - prompt.playerId];
+            var attackers = rival.mzone.Where(card => card is { IsFaceUp: true, IsAttack: true, attack: > 0 }).ToArray();
+            if (attackers.Length < 2 || attackers.Sum(card => card.attack) < own.lp ||
+                rival.mzone.Concat(rival.szone).Any(card => card is { IsFaceUp: true, effectsDisabled: false } &&
+                    ((CardDatabase.Get(card.code)?.DeckEffectCategories ?? 0) & Negation) != 0)) return null;
+            return chimera;
+        }
+
+        internal static int? ChooseLacrimosaRecycle(DuelSession duel, DuelPrompt prompt)
+        {
+            byte player = prompt.playerId;
+            const ulong recycleForBurn = ((ulong)FiendsmithLacrimosa << 20) | 1;
+            const ulong equipSequence = ((ulong)FiendsmithSequence << 20) | 1;
+            if (prompt.messageType != YgoConstants.MSG_SELECT_CARD || prompt.SelectionHint != DuelTactics.ReturnToDeck ||
+                prompt.min != 1 || prompt.max != 1 || duel.TurnPlayer != player ||
+                duel.SelectionChainLink is not { code: FiendsmithLacrimosa, triggerLoc: YgoConstants.LOCATION_GRAVE,
+                    description: recycleForBurn, negated: false } burn || burn.triggerPlayer != player ||
+                duel.HasActivatedMonsterEffect(player, equipSequence)) return null;
+
+            var own = duel.Players[player];
+            if (!prompt.candidates.Any(card => card.controller == player && card.location == YgoConstants.LOCATION_GRAVE &&
+                card.code == FiendsmithSequence) || own.grave.Count(card => card.code == FiendsmithSequence) != 1 ||
+                !Enumerable.Range(0, 5).Any(slot => own.szone[slot] == null &&
+                    (duel.FieldDisabledMask & (1u << (16 * player + 8 + slot))) == 0)) return null;
+
+            var boss = own.mzone.FirstOrDefault(card => card is { code: FiendsmithRextremende,
+                IsFaceUp: true, effectsDisabled: false });
+            if (boss == null) return null;
+            var equipment = own.szone.Where(card => card is { IsFaceUp: true, effectsDisabled: false } &&
+                CardDatabase.Get(card.code) is { } info && CardDatabase.ExtractSetcodes(info.setcode).Contains(FiendsmithSet));
+            if (equipment.Any(card => !card.EquipTarget.HasValue)) duel.RefreshVisibleEquipTargets(player);
+            if (equipment.Any(card => card.EquipTarget == (player, boss.sequence))) return null;
+
+            var rival = duel.Players[1 - player];
+            // Nasateiya can steal the unequipped boss after Paradisum sends her to the Graveyard.
+            int nasateiyaInGrave = rival.grave.Count(card => card.code == Nasateiya);
+            bool liveSteal = nasateiyaInGrave > 0 ||
+                (own.szone.Any(card => card is { code: FiendsmithParadisum, effectsDisabled: false }) &&
+                 rival.mzone.Any(card => card is { code: Nasateiya, IsFaceUp: true }));
+            bool canPayStealCost = nasateiyaInGrave > 1 || rival.grave.Any(card => card.code != Nasateiya &&
+                CardDatabase.Get(card.code) is { } info && CardDatabase.ExtractSetcodes(info.setcode).Contains(CyberAngelSet));
+            if (!liveSteal || !canPayStealCost) return null;
+
+            int alternative = -1;
+            int bestScore = int.MinValue;
+            for (int i = 0; i < prompt.candidates.Count; i++)
+            {
+                var card = prompt.candidates[i];
+                if (card.controller != player || card.location != YgoConstants.LOCATION_GRAVE || card.code == FiendsmithSequence)
+                    continue;
+                // Another Lacrimosa shares the spent burn effect, so recycle it before live follow-up.
+                if (card.code == FiendsmithLacrimosa) return i;
+                int score = DuelTactics.SelectionPriority(duel, player, card, prompt.SelectionHint);
+                if (score <= bestScore) continue;
+                alternative = i;
+                bestScore = score;
+            }
+            return alternative >= 0 ? alternative : null;
         }
 
         internal static int? ChooseSummonTarget(DuelSession duel, DuelPrompt prompt, uint source)

@@ -632,6 +632,26 @@ def build_script_pack(all_codes: set):
             newline = b"\r\n" if b"\r\n" in rainbow else b"\n"
             scripts["c79407975.lua"] = rainbow.replace(search, guard + newline + search, 1)
 
+    patch_red_eyes_exceed(scripts)
+    out = encode_script_pack(scripts)
+    (STREAMING / "cardscripts.pack").write_bytes(out)
+    print(f"  cardscripts.pack: {len(scripts)} scripts ({len(out)/1024/1024:.2f} MB)")
+
+
+def patch_red_eyes_exceed(scripts):
+    name = "c17242022.lua"
+    script = scripts.get(name)
+    if script is None:
+        return
+    # EVENT_DESTROYED can carry REASON_EFFECT without a reason effect or card handler.
+    original = b"if r&REASON_EFFECT>0 and re:GetHandler():IsCode(CARD_DARK_TIME_WIZARD) then"
+    newline = b"\r\n" if b"\r\n" in script else b"\n"
+    guarded = (b"local source=re and re:GetHandler()" + newline +
+              b"\t\t\tif r&REASON_EFFECT>0 and source and source:IsCode(CARD_DARK_TIME_WIZARD) then")
+    scripts[name] = script.replace(original, guarded, 1)
+
+
+def encode_script_pack(scripts):
     # Pack binary: YGOS + ver(1) + count + entries(16B each) + name_table + data_blob
     items = sorted(scripts.items(), key=lambda kv: kv[0])
     count = len(items)
@@ -652,9 +672,7 @@ def build_script_pack(all_codes: set):
         data_blob += data
         dir_bytes += struct.pack("<IIII", noff, nlen, doff, len(data))
 
-    out = struct.pack("<4sII", b"YGOS", 1, count) + dir_bytes + name_blob + data_blob
-    (STREAMING / "cardscripts.pack").write_bytes(out)
-    print(f"  cardscripts.pack: {count} scripts ({len(out)/1024/1024:.2f} MB)")
+    return struct.pack("<4sII", b"YGOS", 1, count) + dir_bytes + name_blob + data_blob
 
 
 def compress_card_art(raw_bytes: bytes) -> bytes:

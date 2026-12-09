@@ -359,9 +359,11 @@ namespace YGOPortable.Core
         public int TurnNumber { get; private set; }
         public int TurnPlayer { get; private set; }
         internal int TurnInterruptions { get; private set; }
+        internal bool HasResolvedDrollThisTurn { get; private set; }
         internal IReadOnlyList<uint> StartingMainDeck(byte player) => _startingMainDecks?[player] ?? Array.Empty<uint>();
         internal int StartingExtraCount(byte player) => _startingExtraCounts?[player] ?? 0;
         public int CurrentPhase { get; private set; }
+        internal bool MainPhaseRequiresBattle { get; private set; }
         public uint FieldDisabledMask { get; private set; }
         public bool IsFinished { get; private set; }
         public int Winner { get; private set; } = -1; // 0=P0, 1=P1, 2=Draw
@@ -390,13 +392,22 @@ namespace YGOPortable.Core
             return effect != null && effect.Contains("이 카드명의 효과는 1턴에 1번밖에 사용할 수 없다");
         }
         internal const uint InfiniteImpermanenceCode = 10045474;
+        private const uint DrollAndLockBird = 94145021;
         private const uint BaronneCode = 84815190;
         private const ulong BaronneNegation = ((ulong)BaronneCode << 20) | 1;
+        private const uint IronWolf = 49121795;
+        private (byte Player, uint Sequence)? _directAttackGrant;
         private readonly HashSet<(byte Controller, uint Sequence)> _spentBaronneNegates = new();
         private readonly int[] _summonedMonsters = new int[2];
         private readonly HashSet<(byte Controller, uint Sequence)> _pendingSpecialSummons = new();
         internal int SummonedMonstersThisTurn(byte player) => _summonedMonsters[player];
         internal bool HasSpentBaronneNegate(LiveCardState card) => _spentBaronneNegates.Contains((card.controller, card.sequence));
+        internal bool HasGrantedDirectAttackLethal(byte player)
+        {
+            int rivalLife = Players[1 - player].lp;
+            return rivalLife > 0 && _directAttackGrant is { } grant && grant.Player == player &&
+                Players[player].mzone[grant.Sequence] is { IsFaceUp: true, IsAttack: true } attacker && attacker.attack >= rivalLife;
+        }
         private HashSet<(byte FieldController, byte BanishController, uint Code, uint? CardId)> _temporaryAttackers;
         internal bool HasActivatedMonsterEffect(byte player, ulong description) =>
             _activatedMonsterEffects?.Contains((player, description)) == true;
@@ -500,7 +511,9 @@ namespace YGOPortable.Core
             Winner = -1;
             TurnNumber = 0;
             TurnInterruptions = 0;
+            HasResolvedDrollThisTurn = false;
             CurrentPhase = YgoConstants.PHASE_DRAW;
+            MainPhaseRequiresBattle = false;
             RetryCount = 0;
             _automaticReplayResponse = 0;
             LastHintMsg = 0;
@@ -512,6 +525,7 @@ namespace YGOPortable.Core
             _usedSharedTurnEffects?.Clear();
             _usedSharedTurnActivations?.Clear();
             _spentBaronneNegates.Clear();
+            _directAttackGrant = null;
             ResetSummonTracking();
             _temporaryAttackers?.Clear();
             _resolvingChainLink = null;
@@ -770,12 +784,23 @@ namespace YGOPortable.Core
             ClearDeckSelection();
         }
 
-        internal IEnumerable<bool> SubmitVisiblePlanningReaction(int index, Func<bool> sliceDue)
+        internal IEnumerable<bool> SubmitVisiblePlanningReaction(int response, Func<bool> sliceDue)
         {
-            if (ActivePrompt is not { messageType: YgoConstants.MSG_SELECT_CHAIN } prompt || _speculatingPlayer < 0 ||
-                prompt.playerId == _speculatingPlayer || (uint)index >= prompt.candidates.Count)
+            if (ActivePrompt is not { } prompt || _speculatingPlayer < 0 || prompt.playerId == _speculatingPlayer)
                 yield break;
-            var effect = prompt.candidates[index];
+
+            SelectableCardItem effect;
+            if (prompt.messageType == YgoConstants.MSG_SELECT_CHAIN && (uint)response < prompt.candidates.Count)
+                effect = prompt.candidates[response];
+            else if (prompt.messageType == YgoConstants.MSG_SELECT_EFFECTYN && response == 1 && !prompt.IsAttackDecision)
+                effect = new SelectableCardItem
+                {
+                    code = prompt.promptCardCode, controller = prompt.promptCon, location = prompt.promptLoc,
+                    sequence = prompt.promptSeq,
+                    description = prompt.promptEffectDesc != 0 ? prompt.promptEffectDesc : prompt.promptDesc,
+                };
+            else yield break;
+
             var monsters = Players[prompt.playerId].mzone;
             if (effect.controller != prompt.playerId || effect.location != YgoConstants.LOCATION_MZONE ||
                 effect.sequence >= monsters.Length || monsters[effect.sequence] is not { IsFaceUp: true, effectsDisabled: false } card ||
@@ -784,7 +809,7 @@ namespace YGOPortable.Core
             _expectedPlanningReaction = (prompt.playerId, effect.code, effect.location, effect.sequence, effect.description);
             try
             {
-                foreach (bool paused in SubmitPlanningResponse(BitConverter.GetBytes(index), sliceDue, preserveDeckSelection: false))
+                foreach (bool paused in SubmitPlanningResponse(BitConverter.GetBytes(response), sliceDue, preserveDeckSelection: false))
                     yield return paused;
             }
             finally { _expectedPlanningReaction = null; }
@@ -1283,6 +1308,10 @@ namespace YGOPortable.Core
         internal bool IsKnownInOpposingHand(byte observer, uint code) =>
             observer < _knownOpponentHands.Length && _knownOpponentHands[observer]?.ContainsKey(code) == true;
 
+        internal bool HasKnownOpposingHandCard(byte observer, Predicate<uint> matches) =>
+            observer < _knownOpponentHands.Length && _knownOpponentHands[observer] is { } known &&
+            known.Keys.Any(code => matches(code));
+
         internal uint GetObservedOwnDeckTop(byte observer) => observer < _observedDeckTop.Length &&
             _observedDeckTop[observer].DeckCount == Players[observer].deckCount ? _observedDeckTop[observer].Code : 0;
 
@@ -1387,6 +1416,12 @@ namespace YGOPortable.Core
 
         private void NotifyCardMoved(CardMoveEvent move, CardMoveEvent swapPartner = null)
         {
+            if (_directAttackGrant is { } granted)
+            {
+                var target = (granted.Player, YgoConstants.LOCATION_MZONE, granted.Sequence);
+                if (EndsDirectAttackGrant(move, target) || swapPartner != null && EndsDirectAttackGrant(swapPartner, target))
+                    _directAttackGrant = null;
+            }
             if (_resolvingChainLink != null && (move.reason & YgoConstants.REASON_DESTROY) != 0)
                 _resolvingChainLink.DestroyedCard = true;
             TrackNegatedGraveMovement(move);
@@ -1449,6 +1484,10 @@ namespace YGOPortable.Core
             var to = (move.toCon, move.toLoc, move.toSeq);
             return from != to && (slot == from || slot == to);
         }
+
+        private static bool EndsDirectAttackGrant(CardMoveEvent move, (byte Player, uint Location, uint Sequence) target) =>
+            AffectsSlot(move, target) || (move.toCon, move.toLoc, move.toSeq) == target &&
+            (move.toPos & YgoConstants.POS_FACEUP) == 0;
 
         private void TrackNegatedGraveMovement(CardMoveEvent move)
         {
@@ -1625,10 +1664,13 @@ namespace YGOPortable.Core
                     _usedSharedTurnEffects?.Clear();
                     _usedSharedTurnActivations?.Clear();
                     ResetSummonTracking();
+                    _directAttackGrant = null;
                     _temporaryAttackers?.Clear();
                     TurnPlayer = br.ReadByte();
                     TurnNumber++;
                     TurnInterruptions = 0;
+                    MainPhaseRequiresBattle = false;
+                    HasResolvedDrollThisTurn = false;
                     ClearAttack();
                     string who = TurnPlayer == HumanPlayerIndex ? "내 턴" : "상대 턴";
                     AddLog($"=== 턴 {TurnNumber}: {who} ===");
@@ -2091,6 +2133,13 @@ namespace YGOPortable.Core
                     {
                         var link = _resolvingChainLink;
                         link.Resolved = true;
+                        if (link.code == DrollAndLockBird && link.description == (ulong)DrollAndLockBird << 20 && !link.negated)
+                            HasResolvedDrollThisTurn = true;
+                        if (link.code == IronWolf && link.description == (ulong)IronWolf << 20 && !link.negated &&
+                            link.PublicTargets is { Count: 1 } targets && targets[0] is var target &&
+                            target.Controller == link.triggerPlayer && target.Location == YgoConstants.LOCATION_MZONE &&
+                            target.Sequence < Players[target.Controller].mzone.Length)
+                            _directAttackGrant = (target.Controller, target.Sequence);
                         if (link.HasOncePerTurnActivationLimit && !link.ActivationNegated &&
                             CardDatabase.Get(link.code)?.desc?.Contains("이 카드명의 카드는 1턴에 1장밖에 발동할 수 없") == true)
                             (_usedSharedTurnActivations ??= new()).Add((link.triggerPlayer, CardDatabase.GetDeckPrintingKey(link.code)));
@@ -2248,6 +2297,8 @@ namespace YGOPortable.Core
                     p.canBp = br.ReadByte() != 0;
                     p.canEp = br.ReadByte() != 0;
                     p.canShuffle = br.ReadByte() != 0;
+                    MainPhaseRequiresBattle = CurrentPhase == YgoConstants.PHASE_MAIN1 && p.playerId == TurnPlayer &&
+                        p.canBp && !p.canEp;
                     ActivePrompt = p;
                     break;
                 }
@@ -2749,6 +2800,14 @@ namespace YGOPortable.Core
                 .Count(card => card.code == code);
 
         internal bool HasPendingSpecialSummon(byte player) => _pendingSpecialSummons.Any(summon => summon.Item1 == player);
+
+        internal LiveCardState GetSingleVisiblePendingSummon(byte player)
+        {
+            if (_pendingSpecialSummons.Count != 1) return null;
+            var (controller, sequence) = _pendingSpecialSummons.First();
+            return controller == player && sequence < Players[player].mzone.Length &&
+                Players[player].mzone[sequence] is { IsFaceUp: true } summoned ? summoned : null;
+        }
 
         internal void RefreshVisibleEquipTargets(byte playerId)
         {

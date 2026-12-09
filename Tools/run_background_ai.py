@@ -122,17 +122,40 @@ def build_runtime(unity, bee_response, work, previous_sources):
     return runner, source_hashes
 
 
-def run_worker(index, jobs, fixtures, command, output):
+def run_worker(index, jobs, fixtures, command, output, worker_env):
     worker_fixtures = output / f"fixtures-{index}.jsonl"
     worker_fixtures.write_text("\n".join(fixtures[index::jobs]) + "\n", encoding="utf-8")
     path = output / f"matches-{index}.jsonl"
     with path.open("wb") as matches, path.with_suffix(".stderr").open("wb") as errors:
         worker = subprocess.Popen([*command[:-1], str(worker_fixtures), command[-1]], cwd=output,
-                                  stdout=matches, stderr=errors, creationflags=subprocess.CREATE_NO_WINDOW)
+                                  stdout=matches, stderr=errors, env=worker_env, creationflags=subprocess.CREATE_NO_WINDOW)
         print(f"Worker {index}: PID {worker.pid}, {path}", flush=True)
         if worker.wait() != 0:
             raise RuntimeError(f"Worker {index} exited {worker.returncode}; see {errors.name}")
     return [json.loads(line) for line in path.read_bytes().splitlines()]
+
+
+def describe_invalid_match(row, rival):
+    candidate = row["candidate"]
+    replay = row.get("replay") or []
+    detail = {
+        "matchup": row["matchup"], "seed": row["seed"], "candidate": candidate, "rival": rival,
+        "turns": row.get("turns"), "responses": len(replay), "capped": bool(row.get("capped")),
+        "nativeErrors": row.get("nativeErrors", 0), "error": row.get("error"),
+        "retries": [side["retries"] for side in row.get("sides") or []],
+    }
+    if detail["capped"]:
+        fields = ("player", "turn", "phase", "message", "hint", "answer")
+        tail = [tuple(move.get(field) for field in fields) for move in replay[-32:]]
+        for period in range(1, len(tail) // 4 + 1):
+            cycle = tail[-period:]
+            if tail[-4 * period:] != cycle * 4:
+                continue
+            seats = sorted({move[0] for move in cycle})
+            detail["repeatedTail"] = {"period": period, "seats": seats,
+                                      "messages": [move[3] for move in cycle]}
+            break
+    return detail
 
 
 def main():
@@ -142,7 +165,11 @@ def main():
     parser.add_argument("--baseline", default="HEAD", help="Git revision of the previous Master AI")
     parser.add_argument("--jobs", type=int, choices=range(1, 9), default=3)
     parser.add_argument("--unity-data", type=Path, help="Unity Editor Data directory")
+    parser.add_argument("--assets", type=Path, default=ROOT / "Assets/StreamingAssets",
+                        help="StreamingAssets snapshot with its sibling Resources policy directory")
     parser.add_argument("--bee-response", type=Path, help="Existing current Unity Assembly-CSharp.rsp template")
+    parser.add_argument("--detached-candidate", action="store_true",
+                        help="Use the gameplay planning worker for the candidate with 60 Hz polling")
     args = parser.parse_args()
     output = args.output.resolve()
     fixture_path = args.fixtures.resolve(strict=True)
@@ -164,19 +191,26 @@ def main():
     runner, current = build_runtime(unity, response, output, sources)
     print(f"Compiled Windows runtime and benchmark runner in {output}", flush=True)
     native = ROOT / "Assets/Plugins/x86_64/ygoengine.dll"
-    assets = ROOT / "Assets/StreamingAssets"
-    inputs = [native, *(assets / name for name in CARD_INPUTS), *(ROOT / "Assets/Resources" / name for name in POLICIES)]
+    assets = args.assets.resolve(strict=True)
+    worker_env = os.environ.copy()
+    worker_env["YGO_BENCH_DETACHED_PLANNING"] = "1" if args.detached_candidate else "0"
+    if args.detached_candidate:
+        worker_env["YGO_BENCH_FRAME_RATE"] = "60"
+    inputs = [native, *(assets / name for name in CARD_INPUTS), *(assets.parent / "Resources" / name for name in POLICIES)]
     (output / "manifest.json").write_text(json.dumps({
         "baselineCommit": commit, "unityVersion": version, "fixtureSha256": sha256(fixture_path),
         "fixtures": len(fixtures), "engine": "project OCGCore", "sources": current,
-        "inputs": {path.relative_to(ROOT).as_posix(): sha256(path) for path in inputs},
+        "candidatePlanning": "detached" if args.detached_candidate else "synchronous",
+        "planningPollRate": int(worker_env.get("YGO_BENCH_FRAME_RATE", "0") or "0"),
+        "inputs": {(path.relative_to(ROOT) if path.is_relative_to(ROOT) else path).as_posix():
+                   sha256(path) for path in inputs},
         "runtimeSha256": sha256(output / "Assembly-CSharp.dll"), "runnerSha256": sha256(runner),
     }, indent=2), encoding="utf-8")
     command = [str(unity / "NetCoreRuntime/dotnet.exe"), str(runner), str(assets), str(unity / "Managed"),
                str(native), str(previous)]
     jobs = min(args.jobs, len(fixtures))
     with ThreadPoolExecutor(max_workers=jobs) as pool:
-        tasks = [pool.submit(run_worker, index, jobs, fixtures, command, output) for index in range(jobs)]
+        tasks = [pool.submit(run_worker, index, jobs, fixtures, command, output, worker_env) for index in range(jobs)]
         matches = [row for task in tasks for row in task.result()]
     actual = {(row["matchup"], row["seed"], row["candidate"]) for row in matches}
     if actual != expected.keys() or len(actual) != len(matches):
@@ -191,16 +225,20 @@ def main():
             raise RuntimeError(f"A policy swap changed the ordered decks or opening hands for {key}.")
     compared = defaultdict(list)
     invalid = []
+    invalid_details = []
     for row in matches:
         key = row["matchup"], row["seed"], row["candidate"]
         if (row.get("error") or row.get("capped") or row.get("nativeErrors") or row.get("winner", -1) < 0 or
                 any(side["retries"] for side in row.get("sides", []))):
             invalid.append(key)
+            invalid_details.append(describe_invalid_match(row, expected[key]))
         else:
             compared[expected[key]].append(row)
     (output / "summary.json").write_text(json.dumps({
         "scheduled": len(expected), "finishedCleanly": len(matches) - len(invalid),
-        "invalidMatches": sorted(invalid), "byOpponent": {rival: summarize(rows) for rival, rows in compared.items()},
+        "invalidMatches": sorted(invalid),
+        "invalidDetails": sorted(invalid_details, key=lambda entry: (entry["matchup"], entry["seed"], entry["candidate"])),
+        "byOpponent": {rival: summarize(rows) for rival, rows in compared.items()},
     }, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"{len(matches) - len(invalid)}/{len(matches)} finished without native errors or retries.", flush=True)
     return bool(invalid)

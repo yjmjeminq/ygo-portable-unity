@@ -57,7 +57,8 @@ namespace YGOPortable.Editor
         {
             kind = null;
             code = 0;
-            if (answer == null || answer.Length < sizeof(int)) return false;
+            if (answer == null || answer.Length < sizeof(int) ||
+                prompt.messageType == YgoConstants.MSG_SELECT_CHAIN && prompt.forced) return false;
             int response = BitConverter.ToInt32(answer, 0);
             var activation = ChosenActivation(prompt, response);
             if (activation == null) return false;
@@ -65,7 +66,7 @@ namespace YGOPortable.Editor
             if (DuelTactics.TryGetTemporaryBattleTrick(code, activation.description, out _) &&
                 !DuelTactics.CanSpendBattleTrick(duel, prompt, activation))
                 kind = "temporary_combat_waste";
-            else if (prompt.messageType == YgoConstants.MSG_SELECT_CHAIN && !prompt.forced && !prompt.IsTriggerChain &&
+            else if (prompt.messageType == YgoConstants.MSG_SELECT_CHAIN && !prompt.IsTriggerChain &&
                 !activation.isTriggeredEffect && DuelTactics.IsResponseNegate(code) &&
                 duel.CurrentChain.LastOrDefault() is { } source &&
                 (source.triggerPlayer == prompt.playerId || source.negated))

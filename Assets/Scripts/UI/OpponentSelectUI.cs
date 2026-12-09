@@ -407,7 +407,7 @@ namespace YGOPortable.UI
                 var c = _filteredChars[idx];
                 bool isSel = _selectedChar != null && _selectedChar.id == c.id;
                 slot.GetComponent<Image>().sprite = isSel ? DuelUiChrome.Focus : DuelUiChrome.Control;
-                slot.transform.Find("Portrait").GetComponent<Image>().sprite = DuelUiKit.LoadOpponentPortrait(c);
+                DuelUiKit.SetOpponentPortrait(slot.transform.Find("Portrait").GetComponent<Image>(), c);
                 slot.transform.Find("NameBg/Nm").GetComponent<Text>().text = c.name;
                 slot.transform.Find("Cleared").gameObject.SetActive(CollectionProgress.Initialized &&
                     CollectionProgress.IsOpponentCleared(c.id));
@@ -469,8 +469,7 @@ namespace YGOPortable.UI
             _selectedCharDeckIdx = deckQuery.Length == 0
                 ? Mathf.Max(0, _charDecks.FindIndex(d => d.id == previousDeckId))
                 : Mathf.Max(0, _charDecks.FindIndex(d => MatchesSearch(d.title, deckQuery)));
-            _detailBust.sprite = DuelUiKit.LoadOpponentPortrait(c);
-            _detailBust.enabled = c != null;
+            DuelUiKit.SetOpponentPortrait(_detailBust, c);
             if (changed && IsDeckSetupOpen && c != null) UiEntranceMotion.Play(_detailBust.gameObject, .5f, .18f);
             _detailName.text = c?.name ?? "";
             SetDeckArrows(_previousOppDeckButton, _nextOppDeckButton, _charDecks.Count > 1);

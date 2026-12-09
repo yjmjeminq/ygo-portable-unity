@@ -17,6 +17,8 @@ namespace YGOPortable.AI
         private const uint Damage = 1u << 9, Draw = 1u << 4, DeckOut = 1u << 15;
         private const uint DestinyBoard = 94212438, DarkSanctuary = 16625614;
         internal const uint MillenniumAnkh = 37613663;
+        private const uint MillenniumShield = 1164211, MillenniumSengenjin = 38775407, MillenniumGolem = 74169516;
+        private const uint Mistake = 59305593, DeckLockdown = 1149109, ThunderDragonColossus = 15291624;
         private static readonly uint[] SpiritMessages = { 31893528, 67287533, 94772232, 30170981 };
         private static readonly HashSet<uint> WinConditions = new()
         {
@@ -168,12 +170,34 @@ namespace YGOPortable.AI
         internal static bool IsExodiaPiece(uint code) => CardDatabase.Get(code) is CardInfo card &&
             CardDatabase.GetArchetypeCollectionKey(card) is 33396948 or 7902349 or 8124921 or 44519536 or 70903634;
 
-        internal static bool IsMillenniumMonster(uint code) => code is 1164211 or 38775407 or 74169516;
+        internal static bool IsMillenniumMonster(uint code) => code is MillenniumShield or MillenniumSengenjin or MillenniumGolem;
+
+        private static bool IsMillenniumZoneSummon(SelectableCardItem effect) =>
+            effect.location == YgoConstants.LOCATION_SZONE && effect.description == (((ulong)effect.code << 20) | 1);
 
         internal static bool CanRevealAnkhForSummon(PlayerFieldSnapshot own, SelectableCardItem effect) =>
-            effect.location == YgoConstants.LOCATION_SZONE && IsMillenniumMonster(effect.code) &&
-            effect.description == (((ulong)effect.code << 20) | 1) &&
+            IsMillenniumMonster(effect.code) && IsMillenniumZoneSummon(effect) &&
             own.hand.Any(card => card.code == MillenniumAnkh);
+
+        internal static int? ChooseShieldBeforeMillenniumPayment(DuelSession duel, DuelPrompt prompt, SelectableCardItem selected)
+        {
+            if (selected.code is not (MillenniumSengenjin or MillenniumGolem) || !IsMillenniumZoneSummon(selected) ||
+                selected.controller != prompt.playerId || duel.HasResolvedDrollThisTurn) return null;
+
+            var own = duel.Players[prompt.playerId];
+            if (own.lp <= 2000 || own.hand.Any(card => card.code == MillenniumAnkh)) return null;
+            int shield = prompt.activatable.FindIndex(effect => effect.code == MillenniumShield &&
+                effect.controller == prompt.playerId && IsMillenniumZoneSummon(effect));
+            if (shield < 0) return null;
+
+            var rival = duel.Players[1 - prompt.playerId];
+            if (rival.mzone.Any(card => card is { code: ThunderDragonColossus, IsFaceUp: true, effectsDisabled: false }) ||
+                own.szone.Concat(rival.szone).Any(card => card is { IsFaceUp: true, effectsDisabled: false } &&
+                    card.code is Mistake or DeckLockdown)) return null;
+
+            // Shield finds the same Ankh that the other two monsters can reveal instead of paying 2000 LP each.
+            return duel.CountOwnDeckCopies(prompt.playerId, MillenniumAnkh) > 0 ? shield : null;
+        }
 
         internal static bool CanSetBackrow(DuelSession duel, byte player, uint code)
         {

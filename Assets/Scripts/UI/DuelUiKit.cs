@@ -67,6 +67,18 @@ namespace YGOPortable.UI
 
         public static Sprite LoadOpponentPortrait(OpponentCharacter opponent) => DuelProfileArt.Opponent(opponent);
 
+        public static void SetOpponentPortrait(Image image, OpponentCharacter opponent) =>
+            SetProfilePortrait(image, DuelProfileArt.Opponent(opponent));
+
+        public static void SetPlayerPortrait(Image image) => SetProfilePortrait(image, DuelProfileArt.Player);
+
+        private static void SetProfilePortrait(Image image, Sprite sprite)
+        {
+            image.sprite = sprite;
+            image.preserveAspect = true;
+            image.enabled = sprite != null;
+        }
+
         public static Sprite GetRaceSprite(ulong race)
         {
             return YgoConstants.RaceSpriteNames.TryGetValue(race, out var key) ? DuelUiIcons.FindCardIdentity(key) : null;

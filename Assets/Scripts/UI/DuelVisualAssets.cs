@@ -265,6 +265,17 @@ namespace YGOPortable.UI
         internal static AudioClip LoadSound(string name)
         {
             string file = name + ".wav";
+            if (name is "Fusion" or "Synchro" or "Xyz" or "Link")
+            {
+                string packaged = CardArtLoader.PackagedDuelVisualsPath;
+                string streaming = Path.GetDirectoryName(packaged);
+                return ReadSound(Path.Combine(CardArtLoader.ActiveDuelVisualsPath, "Audio", file), name) ??
+                    ReadSound(Path.Combine(CardArtLoader.ActiveDuelVisualsPath, "Effects", file), name) ??
+                    ReadSound(Path.Combine(packaged, "Audio", file), name) ??
+                    ReadSound(Path.Combine(packaged, "Effects", file), name) ??
+                    ReadSound(Path.Combine(streaming, "Effects", file), name) ??
+                    ReadSound(Path.Combine(streaming, "TagForce", "Audio", file), name);
+            }
             return ReadSound(Path.Combine(Application.streamingAssetsPath, "TagForce", "Audio", file), name) ??
                 ReadSound(Path.Combine(CardArtLoader.ActiveDuelVisualsPath, "Audio", file), name) ??
                 ReadSound(Path.Combine(CardArtLoader.PackagedDuelVisualsPath, "Audio", file), name);
@@ -316,20 +327,41 @@ namespace YGOPortable.UI
             try
             {
                 using var reader = new BinaryReader(File.OpenRead(path));
-                if (reader.BaseStream.Length < 44 || reader.ReadUInt32() != 0x46464952) return null; // RIFF
-                reader.ReadUInt32();
-                if (reader.ReadUInt32() != 0x45564157 || reader.ReadUInt32() != 0x20746D66 ||
-                    reader.ReadUInt32() != 16 || reader.ReadUInt16() != 1) return null; // WAVE, PCM
-                int channels = reader.ReadUInt16();
-                int rate = reader.ReadInt32();
-                reader.ReadUInt32();
-                int frameBytes = reader.ReadUInt16();
-                if (channels is < 1 or > 2 || rate is < 8000 or > 48000 || frameBytes != channels * 2 ||
-                    reader.ReadUInt16() != 16 || reader.ReadUInt32() != 0x61746164) return null; // data
-                int length = reader.ReadInt32();
-                if (length <= 0 || length > reader.BaseStream.Length - 44 || length % frameBytes != 0) return null;
+                var stream = reader.BaseStream;
+                if (stream.Length < 12 || reader.ReadUInt32() != 0x46464952) return null; // RIFF
+                long end = 8L + reader.ReadUInt32();
+                if (end < 12 || end > stream.Length || reader.ReadUInt32() != 0x45564157) return null; // WAVE
 
+                int channels = 0, rate = 0, frameBytes = 0, length = 0;
+                long dataOffset = 0;
+                while (stream.Position <= end - 8 && (frameBytes == 0 || dataOffset == 0))
+                {
+                    uint chunk = reader.ReadUInt32();
+                    uint size = reader.ReadUInt32();
+                    long next = stream.Position + size;
+                    if (next > end) return null;
+                    if (chunk == 0x20746D66) // format
+                    {
+                        if (size < 16 || reader.ReadUInt16() != 1) return null; // PCM
+                        channels = reader.ReadUInt16();
+                        rate = reader.ReadInt32();
+                        reader.ReadUInt32(); // byte rate
+                        frameBytes = reader.ReadUInt16();
+                        if (channels is < 1 or > 2 || rate is < 8000 or > 48000 ||
+                            frameBytes != channels * 2 || reader.ReadUInt16() != 16) return null;
+                    }
+                    else if (chunk == 0x61746164) // data
+                    {
+                        if (size == 0 || size > int.MaxValue) return null;
+                        dataOffset = stream.Position;
+                        length = (int)size;
+                    }
+                    stream.Position = next + (size & 1);
+                }
+                if (frameBytes == 0 || dataOffset == 0 || length % frameBytes != 0) return null;
+                stream.Position = dataOffset;
                 var bytes = reader.ReadBytes(length);
+                if (bytes.Length != length) return null;
                 var samples = new float[length / 2];
                 for (int i = 0; i < samples.Length; i++)
                     samples[i] = (short)(bytes[i * 2] | bytes[i * 2 + 1] << 8) / 32768f;

@@ -12,6 +12,9 @@ namespace YGOPortable.UI
         internal const float SlideStart = .20f;
         internal const float LandingStart = .80f;
         internal const float Duration = 1.36f;
+        private const float ImpactStart = .77f;
+        private const float ImpactEnd = .99f;
+        internal const float ImpactPeak = (ImpactStart + ImpactEnd) / 2f;
         private Image _dim;
         private Image _flash;
         private RectTransform _stage;
@@ -84,21 +87,22 @@ namespace YGOPortable.UI
             Pose(0f);
         }
 
-        internal IEnumerator Play(Func<bool> paused, Action<float> land = null, Action playSound = null)
+        internal IEnumerator Play(Func<bool> paused, Action<float> land = null, Action playSound = null,
+            float soundAt = SlideStart)
         {
             float elapsed = 0f;
             bool played = false;
             while (!_skip && elapsed < Duration)
             {
                 Pose(elapsed);
-                if (!played && elapsed >= SlideStart)
+                if (elapsed >= LandingStart)
+                    land?.Invoke(Mathf.InverseLerp(LandingStart, Duration, elapsed));
+                if (!played && elapsed >= soundAt)
                 {
                     played = true;
                     if (playSound != null) playSound();
                     else DuelAudio.PlaySummon();
                 }
-                if (elapsed >= LandingStart)
-                    land?.Invoke(Mathf.InverseLerp(LandingStart, Duration, elapsed));
                 yield return null;
                 if (!paused()) elapsed += Time.unscaledDeltaTime;
             }
@@ -118,7 +122,7 @@ namespace YGOPortable.UI
             _subject.anchoredPosition = Vector2.Scale(_stage.rect.size, new Vector2(.23f, .071f)) * (1f - enter);
             _subject.localScale = Vector3.one * Mathf.Lerp(.96f, 1.04f, enter);
             _caption.alpha = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.37f, .67f, elapsed)) * (1f - leave);
-            float flash = Mathf.Sin(Mathf.PI * Mathf.InverseLerp(.77f, .99f, elapsed)) * .24f;
+            float flash = Mathf.Sin(Mathf.PI * Mathf.InverseLerp(ImpactStart, ImpactEnd, elapsed)) * .24f;
             _flash.color = new Color(.86f, .95f, 1f, flash);
         }
 

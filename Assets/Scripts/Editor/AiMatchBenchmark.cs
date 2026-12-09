@@ -102,6 +102,32 @@ namespace YGOPortable.Editor
             }
         }
 
+        internal static Pilot DetachedMasterPilot(TacticalAI ai)
+        {
+            DetachedAiPlanning pending = null;
+            int requested = 0, accepted = 0;
+            return TimedPilot((duel, prompt) => ai.UsesDetachedPlanning(prompt)
+                    ? ai.ComputeWithoutSpeculation(duel, prompt) : ai.ComputeResponse(duel, prompt),
+                (duel, prompt) =>
+                {
+                    if (!ai.UsesDetachedPlanning(prompt)) return ai.AdvanceComboPlanning(duel, prompt);
+                    if (pending == null)
+                    {
+                        pending = new DetachedAiPlanning(ai, duel, prompt);
+                        requested++;
+                    }
+                    if (!pending.TryTake(prompt, out var prepared, out string error)) return false;
+                    pending = null;
+                    if (error != null) throw new InvalidOperationException(error);
+                    if (prepared != null)
+                    {
+                        ai = prepared;
+                        accepted++;
+                    }
+                    return true;
+                }, () => ai.SimulatedComboBranches, () => ai.ChosenComboAlternatives, () => (requested, accepted));
+        }
+
         internal static Pilot TimedPilot(Func<DuelSession, DuelPrompt, byte[]> choose,
             Func<DuelSession, DuelPrompt, bool> prepare, Func<int> branches, Func<int> chosenAlternatives,
             Func<(int Requested, int Accepted)> detachedPreparation = null)
@@ -395,31 +421,7 @@ namespace YGOPortable.Editor
                 {
                     if (referenceOnly) return baseline(level);
                     var ai = TacticalAI.CreateMasterOpponent(general, links);
-                    if (detachedPlanning && ai.Difficulty == AIDifficulty.Master)
-                    {
-                        DetachedAiPlanning pending = null;
-                        int requested = 0, accepted = 0;
-                        return TimedPilot((duel, prompt) => ai.UsesDetachedPlanning(prompt)
-                                ? ai.ComputeWithoutSpeculation(duel, prompt) : ai.ComputeResponse(duel, prompt),
-                            (duel, prompt) =>
-                            {
-                                if (!ai.UsesDetachedPlanning(prompt)) return ai.AdvanceComboPlanning(duel, prompt);
-                                if (pending == null)
-                                {
-                                    pending = new DetachedAiPlanning(ai, duel, prompt);
-                                    requested++;
-                                }
-                                if (!pending.TryTake(prompt, out var prepared, out string error)) return false;
-                                pending = null;
-                                if (error != null) throw new InvalidOperationException(error);
-                                if (prepared != null)
-                                {
-                                    ai = prepared;
-                                    accepted++;
-                                }
-                                return true;
-                            }, () => ai.SimulatedComboBranches, () => ai.ChosenComboAlternatives, () => (requested, accepted));
-                    }
+                    if (detachedPlanning && ai.Difficulty == AIDifficulty.Master) return DetachedMasterPilot(ai);
                     return TimedPilot(ai.ComputeResponse, ai.AdvanceComboPlanning,
                         () => ai.SimulatedComboBranches, () => ai.ChosenComboAlternatives);
                 }
@@ -553,6 +555,8 @@ namespace YGOPortable.Editor
                 throw new InvalidOperationException($"The transcript changed the final duel state or critical evidence after {next} responses.");
             if (!string.IsNullOrEmpty(alternateAnswer))
             {
+                if (inspectIndex < 0)
+                    throw new InvalidOperationException("An alternate replay response requires an inspection step.");
                 using var trial = new DuelSession();
                 StartFixture(trial, original.matchup, original.seed, first, second);
                 for (int step = 0; step <= inspectIndex; step++)
@@ -601,9 +605,16 @@ namespace YGOPortable.Editor
         private static void InspectReplayBoard(DuelSession duel)
         {
             for (int seat = 0; seat < duel.Players.Length; seat++)
+            {
                 Debug.Log($"[AI REPLAY BOARD] {seat}: " + string.Join(", ", duel.Players[seat].mzone
                     .Where(card => card != null)
                     .Select(card => $"{card.code}@{card.sequence}:ATK{card.attack}/DEF{card.defense}/pos{card.position}")));
+                Debug.Log($"[AI REPLAY BACK ROW] {seat}: " + string.Join(", ", duel.Players[seat].szone
+                    .Where(card => card != null)
+                    .Select(card => $"{(card.IsFaceUp ? card.code : 0)}@{card.sequence}:pos{card.position}/disabled={card.effectsDisabled}")));
+            }
+            Debug.Log("[AI REPLAY CHAIN] " + string.Join(", ", duel.CurrentChain.Select(link =>
+                $"{link.code}@{link.triggerPlayer}/{link.triggerLoc}/{link.triggerSeq}:desc{link.description}/negated={link.negated}")));
         }
 
         private static void StartFixture(DuelSession duel, int matchup, int seed, PresetDeckInfo first, PresetDeckInfo second)

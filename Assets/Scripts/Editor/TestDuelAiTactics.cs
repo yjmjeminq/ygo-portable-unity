@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Threading.Tasks;
 using UnityEditor;
 using UnityEngine;
@@ -51,12 +52,17 @@ namespace YGOPortable.Editor
         {
             VerifyWeakMonsterPositioning();
             VerifyBlockedLethalPositioning();
+            VerifyFlipOpeningAgainstSetMonster();
             VerifyTemporaryBattleTricks();
             VerifyReadyBoardValue();
             VerifyUnconfirmedLethalScore();
             VerifyNativeFieldDrawPlanning();
             VerifyNativeBattlePlanningSlices();
+            VerifyIronWolfDirectLethal();
+            VerifyPublicRitualAttackNegation();
             VerifyLethalOnFinalPlanningResponse();
+            VerifyNativeFlambergeBattleWin();
+            VerifyNativeAccesscodeBattleWin();
             VerifyMasterInterruptionTiming();
             VerifyPublicPlanningNegation();
             VerifyDetachedPlanningReplay();
@@ -71,28 +77,59 @@ namespace YGOPortable.Editor
             VerifyBaitAgainstBaronne();
             VerifySummonBudget();
             VerifyRevealedSweeper();
+            VerifyAquaDolphinSelfDamage();
+            VerifySamsaraLotusRevivalBudget();
+            VerifyFavoriteActivationAgainstCandina();
+            VerifyAruruTargetsLethalNarkissus();
+            VerifyRedEyesBurnSimultaneousDamage();
+            VerifyMeklordAssemblyDestruction();
             VerifyGxResponses();
             VerifyGxSummonChoices();
             VerifyNativeBentenSearch();
             VerifyNativeRitualAcePreservation();
             VerifyNativeRitualWithSpareMaterials();
             VerifyNativeExtraDeckAceTrades();
+            VerifyMaleficParadigmPlacesSupportingField();
+            VerifySkyIrisKeepsOpeningRitualScale();
             VerifyAdditionalRitualAces();
             VerifyGxSelfDamageAndDestruction();
             VerifySearchedReplacementProof();
             VerifyVolcanicEmperorSiege();
             VerifyDddContractRescueSearch();
+            VerifyDddContractRescueAlternatives();
+            VerifyLamiaPaysInactiveContract();
             VerifyDddContractPlacement();
+            VerifyNativeMillenniumShieldOrdering();
+            VerifyNativeZeroKingContractPlacement();
+            VerifyNativeZeroMachinexContractPlacement();
+            VerifyDuplicateGateKeepsOneUpkeep();
+            VerifyAttacksBeforeThirdContract();
             VerifyNativeEntitiesPayoff();
+            VerifyMachinexBeforeEnd();
+            VerifyNativeMachinexUpkeepPayment();
+            VerifySolemnStrikeKeepsContractLife();
+            VerifyDifferentDimensionContractEmergency();
             VerifyFieldAceEffects();
             VerifyDrytronAceCosts();
             VerifyAccesscodeCosts();
             VerifyGxBattlePriority();
+            VerifyOptionalFieldFusionWithNativeAce();
+            VerifyBrandedRedChimeraResolvesCompetingFusion();
+            VerifyLacrimosaKeepsRextremendeProtection();
+            VerifyChickenGameKeepsLastLifePoint();
+            VerifyIpMasquerenaProtectsEstablishedLink();
+            VerifyIpMasquerenaDoesNotReplaceOnlySafeAce();
             VerifyNightmarePainDefenseLethal();
+            VerifyCompulsoryReflectionSummonPosition();
+            VerifyCompulsoryReflectionNormalSummon();
+            VerifyCompulsoryReflectionLinkRescue();
+            VerifyCompulsoryReflectionRemoval();
             VerifyBulletTrainAttackCosts();
             VerifyGuardedBattleFusion();
             VerifyBlindTributeAndNegation();
             VerifyRecoveryWithEqualAttackers();
+            VerifyRedEyesExceedDestructionSource();
+            VerifyRecoveryFinishWithSettableCards();
             Debug.Log("[VERIFY AI TACTICS] Ash conservation, Baronne bait, summon budget, revealed sweeper and chain ordering passed. Retry=0");
         }
 
@@ -208,6 +245,190 @@ namespace YGOPortable.Editor
                 DuelTactics.ChooseDefensiveSet(duel, idle, weak, followupUnproven: true) == 0, message);
         }
 
+        private static void VerifyFlipOpeningAgainstSetMonster()
+        {
+            const uint galeLizard = 77491079, tourGuide = 10802915;
+            using var duel = new DuelSession();
+            typeof(DuelSession).GetProperty(nameof(DuelSession.TurnNumber)).SetValue(duel, 2);
+            typeof(DuelSession).GetProperty(nameof(DuelSession.CurrentPhase)).SetValue(duel, YgoConstants.PHASE_MAIN1);
+            var own = duel.Players[0];
+            var rival = duel.Players[1];
+            rival.deckCount = 35;
+            rival.mzone[2] = new LiveCardState { position = YgoConstants.POS_FACEDOWN_DEFENSE };
+            var idle = new DuelPrompt { messageType = YgoConstants.MSG_SELECT_IDLECMD, canBp = true, canEp = true };
+            var lizardInHand = new SelectableCardItem { code = galeLizard, location = YgoConstants.LOCATION_HAND };
+            idle.summonable.Add(lizardInHand);
+            idle.mSetable.Add(lizardInHand);
+            var master = new TacticalAI(null) { Difficulty = AIDifficulty.Master };
+
+            Require(Read(master.ComputeResponse(duel, idle)) == 3 && master.ComboMainOptions(duel, idle).Contains(3) &&
+                DuelTactics.ChooseDefensiveSet(duel, idle, lizardInHand, followupUnproven: true, lethalOnly: true) == 0,
+                "Gale Lizard did not preserve its Flip effect against a lone unknown set without a follow-up.");
+
+            own.mzone[0] = FieldMonster(galeLizard);
+            var battle = new DuelPrompt { messageType = YgoConstants.MSG_SELECT_BATTLECMD, canM2 = true };
+            battle.attackable.Add(new SelectableCardItem { code = galeLizard, location = YgoConstants.LOCATION_MZONE });
+            Require(!TacticalAI.HasWorthwhileAttack(duel, 0) && DuelCombat.ChooseAttacker(duel, battle, false) == -1,
+                "The main phase offered a battle the optional attacker would immediately decline.");
+            own.mzone[0].attack = 1700;
+            Require(TacticalAI.HasWorthwhileAttack(duel, 0) && DuelCombat.ChooseAttacker(duel, battle, false) == 0,
+                "A stronger attacker lost a legal probe against an unknown set.");
+            own.mzone[0] = null;
+
+            idle.summonable.Add(new SelectableCardItem { code = tourGuide, location = YgoConstants.LOCATION_HAND, sequence = 1 });
+            Require(DuelTactics.ChooseDefensiveSet(duel, idle, lizardInHand, followupUnproven: true) == null,
+                "A Flip Set displaced the available development plan.");
+            idle.summonable.RemoveAt(1);
+            rival.mzone[2] = null;
+            rival.lp = 1400;
+            Require(Read(master.ComputeResponse(duel, idle)) == 0,
+                "A Flip Set replaced a Normal Summon that could win with a direct attack.");
+        }
+
+        private static void VerifyCompulsoryReflectionSummonPosition()
+        {
+            const uint pain = 65261141, phantom = 80453041, monsterReborn = 83764718, blueEyes = 89631139;
+            foreach (int life in new[] { 3000, 6000 })
+            {
+                using var duel = new DuelSession(recordPlanningReplay: true);
+                var setup = Deck(GeminiElf, Foolish, monsterReborn).Append(blueEyes).ToArray();
+                ulong seed = 16;
+                do
+                {
+                    Require(duel.StartNewDuel(setup, Empty, Deck(GeminiElf), new[] { phantom }, p0GoesFirst: false,
+                        seed: new[] { ++seed, 29UL, 71UL, 97UL },
+                        opponentOpening: new DuelOpening(8000, 0, pain, deckMonster: phantom),
+                        playerOpening: new DuelOpening(life, 7, 0)),
+                        "Could not start the compulsory Nightmare Pain fixture.");
+                    Require(seed <= 40, "Could not draw the compulsory Nightmare Pain fixture's opening.");
+                } while (!new[] { GeminiElf, Foolish, monsterReborn }.All(code =>
+                    duel.Players[duel.HumanPlayerIndex].hand.Any(card => card.code == code)) ||
+                    duel.Players[duel.HumanPlayerIndex].hand.Any(card => card.code == blueEyes));
+
+                Drive(duel, IsIdle);
+                duel.SubmitResponseInt(7);
+                Drive(duel, IsIdle);
+                SubmitIdle(duel, 0, GeminiElf);
+                var idle = Drive(duel, IsIdle);
+                byte player = idle.playerId;
+                Require(duel.MainPhaseRequiresBattle && idle.canBp && !idle.canEp &&
+                    !DuelCombat.HasCompulsoryReflectionLethal(duel, player) &&
+                    DuelCombat.HasCompulsoryReflectionLethal(duel, player, 3000) == (life == 3000),
+                    "Native Main Phase did not require the expected, currently survivable battle.");
+                if (life == 3000)
+                {
+                    var bareSummon = new SelectableCardItem { code = GeminiElf, controller = player,
+                        location = YgoConstants.LOCATION_HAND, sequence = 4 };
+                    var idleWithSet = new DuelPrompt { messageType = YgoConstants.MSG_SELECT_IDLECMD, playerId = player, canBp = true };
+                    idleWithSet.mSetable.Add(bareSummon);
+                    Require(DuelTactics.ChooseDefensiveSet(duel, idleWithSet, bareSummon) == 0,
+                        "A bare Normal Summon was preferred to its legal Set even though it made reflection lethal.");
+                }
+
+                SubmitIdle(duel, 5, Foolish);
+                Drive(duel, IsIdle, blueEyes);
+                SubmitIdle(duel, 5, monsterReborn);
+                var position = Drive(duel, prompt => prompt.messageType == YgoConstants.MSG_SELECT_POSITION, blueEyes);
+                var master = TacticalAI.CreateMasterOpponent(null, null);
+                int expected = (int)(life == 3000 ? YgoConstants.POS_FACEUP_DEFENSE : YgoConstants.POS_FACEUP_ATTACK);
+                if (life == 3000)
+                {
+                    const BindingFlags privateFields = BindingFlags.Instance | BindingFlags.NonPublic;
+                    var plan = (ComboSearch)typeof(TacticalAI).GetField("_comboSearch", privateFields).GetValue(master);
+                    typeof(ComboSearch).GetField("_turn", privateFields).SetValue(plan, duel.TurnNumber);
+                    var targets = (System.Collections.IList)typeof(ComboSearch).GetField("_selectedTargets", privateFields).GetValue(plan);
+                    ulong fingerprint = ComboSearch.Fingerprint(duel, position);
+                    targets.Add(Activator.CreateInstance(typeof(ComboSearch).GetNestedType("SelectionOverride", BindingFlags.NonPublic),
+                        privateFields, null, new object[] { fingerprint, (int)YgoConstants.POS_FACEUP_ATTACK, 0 }, null));
+                    Require(Read(master.ComputeResponse(duel, position)) == expected && targets.Count == 0,
+                        "The unsafe cached Attack Position bypassed the compulsory reflection guard.");
+                }
+                Require(Read(master.ComputeResponse(duel, position)) == expected,
+                    "The AI did not avoid exactly the additional lethal reflected damage.");
+
+                var target = duel.Players[1 - player].mzone.Single(card => card?.code == phantom);
+                var nightmarePain = duel.Players[1 - player].szone.Single(card => card?.code == pain);
+                target.position = YgoConstants.POS_FACEUP_DEFENSE;
+                Require(DuelTactics.ChooseCompulsoryReflectionPosition(duel, position) == null,
+                    "The reflection guard assumed battle damage into a Defense Position Phantom.");
+                target.position = YgoConstants.POS_FACEUP_ATTACK;
+                nightmarePain.effectsDisabled = true;
+                Require(DuelTactics.ChooseCompulsoryReflectionPosition(duel, position) == null,
+                    "The reflection guard treated a disabled Nightmare Pain as active.");
+                nightmarePain.effectsDisabled = false;
+
+                duel.SubmitResponseInt(expected);
+                Drive(duel, IsIdle);
+                duel.SubmitResponseInt(6);
+                var battle = Drive(duel, prompt => prompt.messageType == YgoConstants.MSG_SELECT_BATTLECMD);
+                Require(!battle.canEp && !battle.canM2 && battle.attackable.Count == (life == 3000 ? 1 : 2),
+                    "The native forced battle still included the defender or excluded a legal attacker.");
+                for (int step = 0; step < 14 && duel.ActivePrompt is { } prompt &&
+                    duel.TurnNumber == 2 && duel.CurrentPhase is not (YgoConstants.PHASE_MAIN2 or YgoConstants.PHASE_END) &&
+                    !duel.IsFinished; step++)
+                    duel.SubmitResponse(master.ComputeResponse(duel, prompt));
+                Require(!duel.IsFinished && duel.RetryCount == 0 &&
+                    duel.Players[player].lp == life - (life == 3000 ? 1900 : 4900),
+                    "The native compulsory reflection did not match the selected position and surviving LP.");
+            }
+        }
+
+        private static void VerifyCompulsoryReflectionNormalSummon()
+        {
+            const uint pain = 65261141, phantom = 80453041, soprano = 62895219;
+            using var duel = new DuelSession(recordPlanningReplay: true);
+            var onlyOneExistingAttacker = Deck(soprano).Append(GeminiElf).ToArray();
+            ulong seed = 16;
+            do
+            {
+                Require(duel.StartNewDuel(onlyOneExistingAttacker, Empty, Deck(GeminiElf), new[] { phantom },
+                    seed: new[] { ++seed, 29UL, 71UL, 97UL },
+                    opponentOpening: new DuelOpening(8000, 0, pain, deckMonster: phantom),
+                    playerOpening: new DuelOpening(3000, 5, 0)),
+                    "Could not start the compulsory reflection Normal Summon fixture.");
+                Require(seed <= 96, "Could not draw the compulsory reflection fixture's existing attacker.");
+            } while (!duel.Players[duel.HumanPlayerIndex].hand.Any(card => card.code == GeminiElf));
+
+            Drive(duel, IsIdle);
+            SubmitIdle(duel, 0, GeminiElf);
+            Drive(duel, IsIdle);
+            duel.SubmitResponseInt(7);
+            Drive(duel, IsIdle);
+            duel.SubmitResponseInt(7);
+            var prompt = Drive(duel, IsIdle);
+            int normalIndex = prompt.summonable.FindIndex(card => card.code == soprano);
+            Require(duel.TurnNumber == 3 && normalIndex >= 0 && prompt.canBp && !prompt.canEp &&
+                ComboSearch.CanDevelopFromCard(CardDatabase.Get(soprano)),
+                "Expected a development-tagged Normal Summon against compulsory Nightmare Pain.");
+            var normal = prompt.summonable[normalIndex];
+            int? setIndex = DuelTactics.ChooseDefensiveSet(duel, prompt, normal, followupUnproven: true);
+            Require(setIndex is int safe && prompt.mSetable[safe].sequence == normal.sequence &&
+                DuelTactics.ChooseDefensiveSet(duel, prompt, normal) == null,
+                "Development tags overrode the lethal reflection guard or prevented proven follow-up.");
+
+            var master = TacticalAI.CreateMasterOpponent(null, null);
+            var options = master.ComboMainOptions(duel, prompt);
+            Require(options.Contains(normalIndex << 16) && options.Contains((setIndex.Value << 16) | 3),
+                "The planner lost the ordinary Normal Summon branch or the proven safe Set branch.");
+            int choose = Read(master.ComputeWithoutSpeculation(duel, prompt));
+            Require((choose & 0xffff) == 3 || choose == 6,
+                "Master chose a bare Normal Summon that adds the final lethal reflected attack.");
+            duel.SubmitResponseInt(choose);
+            if ((choose & 0xffff) == 3)
+            {
+                Drive(duel, IsIdle);
+                duel.SubmitResponseInt(6);
+            }
+            var battle = Drive(duel, next => next.messageType == YgoConstants.MSG_SELECT_BATTLECMD);
+            Require(!battle.canM2 && !battle.canEp && battle.attackable.Count == 1 && battle.attackable[0].code == GeminiElf,
+                "The protected Normal Summon added a second attacker to the compulsory battle.");
+            for (int step = 0; step < 10 && duel.ActivePrompt is { } next && duel.TurnNumber == 3 &&
+                duel.CurrentPhase is not (YgoConstants.PHASE_MAIN2 or YgoConstants.PHASE_END) && !duel.IsFinished; step++)
+                duel.SubmitResponse(master.ComputeResponse(duel, next));
+            Require(!duel.IsFinished && duel.RetryCount == 0 && duel.Players[prompt.playerId].lp == 1100,
+                "The safe Normal Summon decision did not survive the compulsory battle.");
+        }
+
         private static void VerifyBulletTrainAttackCosts()
         {
             const uint liebe = 26096328;
@@ -246,6 +467,124 @@ namespace YGOPortable.Editor
             var second = master.ComputeResponse(duel, cost);
             Require(second.Length == 8 && Read(second) == 1 && BitConverter.ToInt32(second, 4) == 0,
                 "The AI canceled Bullet Train's attack after selecting only one card.");
+        }
+
+        private static void VerifyCompulsoryReflectionLinkRescue()
+        {
+            const uint pain = 65261141, phantom = 80453041, monsterReborn = 83764718, blueEyes = 89631139;
+            const uint lan = 77637979;
+            using var duel = new DuelSession(recordPlanningReplay: true);
+            var setup = new[] { Foolish, monsterReborn, blueEyes, blueEyes, blueEyes }
+                .Concat(Enumerable.Repeat(GeminiElf, 35)).ToArray();
+            ulong seed = 16;
+            do
+            {
+                Require(duel.StartNewDuel(setup, new[] { lan }, Deck(GeminiElf), new[] { phantom }, p0GoesFirst: false,
+                    seed: new[] { ++seed, 29UL, 71UL, 97UL },
+                    opponentOpening: new DuelOpening(8000, 0, pain, deckMonster: phantom),
+                    playerOpening: new DuelOpening(3000, 7, 0)),
+                    "Could not start the compulsory Link rescue fixture.");
+                Require(seed <= 256, "Could not draw the compulsory Link rescue fixture's opening.");
+            } while (!new[] { GeminiElf, Foolish, monsterReborn }.All(code =>
+                duel.Players[duel.HumanPlayerIndex].hand.Any(card => card.code == code)) ||
+                duel.Players[duel.HumanPlayerIndex].hand.Count(card => card.code == GeminiElf) < 2 ||
+                duel.Players[duel.HumanPlayerIndex].hand.Any(card => card.code == blueEyes));
+
+            Drive(duel, IsIdle);
+            duel.SubmitResponseInt(7);
+            Drive(duel, IsIdle);
+            SubmitIdle(duel, 3, GeminiElf);
+            Drive(duel, IsIdle);
+            SubmitIdle(duel, 5, Foolish);
+            Drive(duel, IsIdle, blueEyes);
+            SubmitIdle(duel, 5, monsterReborn);
+            Drive(duel, prompt => prompt.messageType == YgoConstants.MSG_SELECT_POSITION, blueEyes);
+            duel.SubmitResponseInt((int)YgoConstants.POS_FACEUP_DEFENSE);
+            Drive(duel, IsIdle);
+            duel.SubmitResponseInt(7);
+            Drive(duel, IsIdle);
+            duel.SubmitResponseInt(7);
+            Drive(duel, IsIdle);
+            SubmitIdle(duel, 0, GeminiElf);
+            Drive(duel, IsIdle);
+            SubmitIdle(duel, 2, GeminiElf);
+
+            var idle = Drive(duel, IsIdle);
+            byte player = idle.playerId;
+            var own = duel.Players[player];
+            int summon = idle.spSummonable.FindIndex(card => card.code == lan);
+            Require(idle.canBp && !idle.canEp && summon >= 0 && DuelCombat.HasCompulsoryReflectionLethal(duel, player),
+                "The native fixture did not offer an alternative to lethal reflection.");
+
+            var master = TacticalAI.CreateMasterOpponent(null, null);
+            for (int slice = 0; !master.AdvanceComboPlanning(duel, idle); slice++)
+                Require(slice < 128, "The compulsory battle planning worker did not finish.");
+            var response = master.ComputeResponse(duel, idle);
+            Require(Read(response) == ((summon << 16) | 1), "The AI failed to plan the survivable Link Summon.");
+
+            duel.SubmitResponse(response);
+            for (int step = 0; step < 42 && duel.TurnNumber == 4 &&
+                duel.CurrentPhase is not (YgoConstants.PHASE_MAIN2 or YgoConstants.PHASE_END) && !duel.IsFinished; step++)
+            {
+                if (duel.ActivePrompt is { } prompt)
+                    duel.SubmitResponse(prompt.playerId == player ? master.ComputeResponse(duel, prompt) : BitConverter.GetBytes(-1));
+                else duel.StepUntilPrompt();
+            }
+
+            Require(!duel.IsFinished && duel.RetryCount == 0 && own.lp == 1800 && duel.CurrentPhase == YgoConstants.PHASE_MAIN2 &&
+                own.mzone.Any(card => card?.code == blueEyes && card.IsDefense) &&
+                own.mzone.All(card => card?.code != GeminiElf),
+                $"The native Link rescue stopped at turn {duel.TurnNumber}, phase {duel.CurrentPhase}, LP {own.lp}, " +
+                $"retries {duel.RetryCount}, field {string.Join(',', own.mzone.Where(card => card != null).Select(card => $"{card.code}/{card.position}"))}.");
+        }
+
+        private static void VerifyCompulsoryReflectionRemoval()
+        {
+            const uint pain = 65261141, phantom = 80453041, nobleAngel = 37683441, tourGuide = 10802915;
+            using var duel = new DuelSession();
+            typeof(DuelSession).GetProperty(nameof(DuelSession.CurrentPhase)).SetValue(duel, YgoConstants.PHASE_MAIN1);
+            typeof(DuelSession).GetProperty(nameof(DuelSession.MainPhaseRequiresBattle), BindingFlags.Instance | BindingFlags.NonPublic)
+                .SetValue(duel, true);
+            var own = duel.Players[0];
+            var rival = duel.Players[1];
+            own.lp = 3000;
+            own.mzone[0] = FieldMonster(GeminiElf);
+            own.mzone[1] = FieldMonster(GeminiElf, 1);
+            rival.szone[2] = new LiveCardState { code = pain, position = YgoConstants.POS_FACEUP_ATTACK };
+            rival.mzone[5] = FieldMonster(phantom, 5);
+            var removal = new ChainLinkInfo { code = nobleAngel, triggerPlayer = 0 };
+            duel.CurrentChain.Add(removal);
+
+            var target = new DuelPrompt { messageType = YgoConstants.MSG_SELECT_CARD, SelectionHint = DuelTactics.Destroy, min = 1, max = 1 };
+            target.candidates.Add(new SelectableCardItem { code = tourGuide, controller = 1, location = YgoConstants.LOCATION_MZONE });
+            target.candidates.Add(new SelectableCardItem { code = pain, controller = 1, location = YgoConstants.LOCATION_SZONE, sequence = 2 });
+            Require(DuelCombat.ChooseCompulsoryReflectionRemoval(duel, target) == 1,
+                "The AI left the continuous Spell that made the entire battle lethal.");
+
+            var forcedBattle = new DuelPrompt { messageType = YgoConstants.MSG_SELECT_BATTLECMD };
+            forcedBattle.attackable.Add(new SelectableCardItem { sequence = 0 });
+            forcedBattle.attackable.Add(new SelectableCardItem { sequence = 1 });
+            Require(DuelCombat.IsLethalCompulsoryBattlePrompt(duel, forcedBattle),
+                "The two native mandatory attackers would lose to the visible reflector.");
+            forcedBattle.canM2 = true;
+            Require(!DuelCombat.IsLethalCompulsoryBattlePrompt(duel, forcedBattle),
+                "The planner ignored the engine's legal exit from battle.");
+
+            removal.PublicTargets = new[] { (Controller: (byte)1, Location: YgoConstants.LOCATION_SZONE, Sequence: 2u) };
+            var chain = new DuelPrompt { messageType = YgoConstants.MSG_SELECT_CHAIN, playerId = 1 };
+            var response = new SelectableCardItem { code = phantom, controller = 1, location = YgoConstants.LOCATION_MZONE, sequence = 5 };
+            Require(DuelCombat.IsOptionalPhantomAgainstPainRemoval(duel, chain, 0, response),
+                "The optional counter would Tribute the only forced target.");
+            chain.forced = true;
+            Require(!DuelCombat.IsOptionalPhantomAgainstPainRemoval(duel, chain, 0, response),
+                "A compulsory response was mistaken for a speculative pass.");
+            chain.forced = false;
+            rival.mzone[4] = FieldMonster(phantom, 4);
+            Require(!DuelCombat.IsOptionalPhantomAgainstPainRemoval(duel, chain, 0, response),
+                "Another forced target would still remain after the counter's cost.");
+            own.lp = 4000;
+            Require(DuelCombat.ChooseCompulsoryReflectionRemoval(duel, target) == null,
+                "A survivable battle displaced ordinary removal targeting.");
         }
 
         private static void VerifyGuardedBattleFusion()
@@ -312,6 +651,177 @@ namespace YGOPortable.Editor
                 "Restoring a second attacker was rejected because the highest ATK had not changed.");
         }
 
+        private static void VerifyRecoveryFinishWithSettableCards()
+        {
+            const uint blueEyes = 89631139;
+            using var duel = new DuelSession(recordPlanningReplay: true);
+            bool opened = false;
+            for (ulong seed = 1; seed <= 12 && !opened; seed++)
+            {
+                Require(duel.StartNewDuel(Deck(Ash), Empty, Deck(Upstart, Upstart, Imperm), Empty, p0GoesFirst: false,
+                    seed: new[] { seed, 29UL, 71UL, 97UL }, opponentOpening: new DuelOpening(8000, 5, blueEyes)),
+                    "Could not start the established recovery fixture.");
+                var own = duel.Players[duel.AiPlayerIndex];
+                opened = own.hand.Count(card => card.code == Upstart) >= 2 && own.hand.Any(card => card.code == Imperm);
+            }
+            Require(opened, "The recovery fixture could not draw an expendable Normal Spell and usable backrow.");
+            Drive(duel, IsIdle);
+            SubmitIdle(duel, 5, Upstart);
+            var interruption = Drive(duel, prompt => IncludesChainEffect(prompt, Ash));
+            duel.SubmitResponseInt(interruption.candidates.FindIndex(card => card.code == Ash));
+            var held = Drive(duel, IsIdle);
+            var advisor = TacticalAI.CreateMasterOpponent(null, null);
+            Require(duel.TurnInterruptions > 0 && new ComboSearch.Position(duel, held.playerId, held.canBp).HasSetup &&
+                held.sSetable.Any(card => card.code == Upstart) && !advisor.ComboMainOptions(duel, held).Contains(7),
+                "The recovery fixture did not reproduce the excluded End action.");
+
+            var planner = new ComboSearch();
+            int set = held.sSetable.FindIndex(card => card.code == Imperm);
+            Require(set >= 0 && planner.Choose(duel, held, advisor) == ((set << 16) | 4) && planner.SimulatedBranches >= 2,
+                "The planner did not compare keeping its established board and Setting Infinite Impermanence.");
+            duel.SubmitResponseInt((set << 16) | 4);
+            Drive(duel, IsIdle);
+            Require(duel.RetryCount == 0 && duel.Players[held.playerId].mzone.Any(card => card?.code == blueEyes) &&
+                duel.Players[held.playerId].szone.Any(card => card?.code == Imperm),
+                "The verified recovery finish could not legally keep and protect its board.");
+        }
+
+        private static void VerifyRedEyesExceedDestructionSource()
+        {
+            const uint wizard = 40235813, exceed = 17242022;
+            using var duel = YgoProjectBuilder.StartSeedMatching("Red-Eyes Black Dragon Exceed",
+                Deck(GeminiElf), Empty, Deck(wizard, GeminiElf), new[] { exceed }, false,
+                current => current.Players[0].hand.Any(card => card.code == wizard) &&
+                    current.Players[0].hand.Any(card => card.code == GeminiElf));
+            Drive(duel, IsIdle);
+            SubmitIdle(duel, 0, GeminiElf);
+            Drive(duel, IsIdle);
+            duel.SubmitResponseInt(7);
+            Drive(duel, IsIdle);
+            SubmitIdle(duel, 0, GeminiElf);
+            Drive(duel, IsIdle);
+            duel.SubmitResponseInt(7);
+
+            var before = Drive(duel, IsIdle);
+            Require(!before.spSummonable.Any(card => card.code == exceed),
+                "Red-Eyes Black Dragon Exceed was offered before Dark Time Wizard destroyed anything.");
+            SubmitIdle(duel, 5, wizard);
+            var after = Drive(duel, IsIdle);
+            Require(after.spSummonable.Any(card => card.code == exceed),
+                "Dark Time Wizard's destruction did not open the alternate Red-Eyes summon.");
+            SubmitIdle(duel, 1, exceed);
+            Drive(duel, IsIdle);
+            Require(duel.RetryCount == 0 && duel.Players[0].mzone.Any(card => card?.code == exceed),
+                "The native alternate Red-Eyes summon did not resolve.");
+        }
+
+        private static void VerifyMaleficParadigmPlacesSupportingField()
+        {
+            const uint shift = 5125629, world = 27564031, truth = 37115575, meltdown = 47679935;
+            ulong placeWorld = ((ulong)shift << 20) | 3;
+            foreach (bool fieldAlreadyActive in new[] { false, true })
+            {
+                using var duel = new DuelSession();
+                Require(duel.StartNewDuel(Deck(shift, world, truth), Empty, Deck(GeminiElf), Empty,
+                    seed: new[] { 17UL, 29UL, 71UL, 97UL },
+                    opponentOpening: new DuelOpening(8000, 5, fieldAlreadyActive ? meltdown : 0)),
+                    "Could not start the native Malefic Paradigm Shift duel.");
+                var activation = Drive(duel, prompt => IncludesChainEffect(prompt, shift));
+                duel.SubmitResponseInt(activation.candidates.FindIndex(item => item.code == shift));
+                var destination = Drive(duel, prompt => prompt.messageType == YgoConstants.MSG_SELECT_OPTION &&
+                    prompt.options.Contains(placeWorld), selected: world);
+                int choice = Read(TacticalAI.CreateMasterOpponent(null, null).ComputeResponse(duel, destination));
+                Require((destination.options[choice] == placeWorld) != fieldAlreadyActive,
+                    "Paradigm Shift failed to place its needed Field Spell or replaced an already sufficient field.");
+                duel.SubmitResponseInt(choice);
+                Drive(duel, IsIdle, selected: truth);
+
+                var own = duel.Players[duel.HumanPlayerIndex];
+                Require(duel.RetryCount == 0 && own.mzone.Any(card => card is { code: truth, IsDefense: true }) &&
+                    (fieldAlreadyActive ? own.hand.Any(card => card.code == world) :
+                        own.szone[YgoConstants.FIELD_ZONE_SEQUENCE] is { code: world, IsFaceUp: true }),
+                    "Malefic Truth Dragon did not survive its native summon with the selected Field Spell destination.");
+            }
+        }
+
+        private static void VerifySkyIrisKeepsOpeningRitualScale()
+        {
+            const uint iris = 27813661, pendulumgraph = 66425726, ritual = 16494704;
+            foreach (bool ritualAvailable in new[] { true, false })
+            {
+                using var duel = new DuelSession();
+                Require(duel.StartNewDuel(Deck(iris, pendulumgraph, ritualAvailable ? ritual : GeminiElf), Empty,
+                    Deck(GeminiElf), Empty, seed: new[] { 17UL, 29UL, 71UL, 97UL }),
+                    "Could not start the opening Pendulumgraph duel.");
+                Drive(duel, IsIdle);
+                SubmitIdle(duel, 5, iris);
+                Drive(duel, IsIdle);
+                SubmitIdle(duel, 5, pendulumgraph);
+                var prompt = Drive(duel, IsIdle);
+                var search = prompt.activatable.FirstOrDefault(item => item.code == iris &&
+                    YgoConstants.IsFieldZone(item.location, item.sequence));
+                var own = duel.Players[duel.HumanPlayerIndex];
+                var scale = own.szone.FirstOrDefault(card => card?.code == pendulumgraph);
+                bool allowsSearch = search != null && DuelTactics.CanActivate(duel, prompt, search);
+                Require(search != null && allowsSearch != ritualAvailable,
+                    $"Unexpected Sky Iris choice. Ritual in fixture {ritualAvailable}, offer {search?.description}, " +
+                    $"chosen {allowsSearch}, native scale {scale?.location}/{scale?.sequence}/{scale?.type}, turn {duel.TurnNumber}.");
+                if (!ritualAvailable) continue;
+
+                int handBefore = own.hand.Count;
+                duel.SubmitResponseInt(7);
+                var recovery = Drive(duel, offered => offered.messageType == YgoConstants.MSG_SELECT_EFFECTYN &&
+                    offered.promptCardCode == pendulumgraph || IncludesChainEffect(offered, pendulumgraph));
+                duel.SubmitResponseInt(recovery.messageType == YgoConstants.MSG_SELECT_EFFECTYN ? 1 :
+                    recovery.candidates.FindIndex(item => item.code == pendulumgraph));
+                Drive(duel, IsIdle, selected: ritual);
+                Require(duel.RetryCount == 0 && own.hand.Count == handBefore + 2 &&
+                    own.hand.Any(card => card.code == ritual) && own.hand.Any(card => card.code == pendulumgraph),
+                    "The preserved Pendulumgraph did not recover its Ritual Spell and return to hand.");
+            }
+        }
+
+        private static void VerifyPublicRitualAttackNegation()
+        {
+            const uint nasateiya = DuelAiPolicy.Nasateiya;
+            using var duel = new DuelSession();
+            Require(duel.StartNewDuel(Deck(GeminiElf), Empty, Deck(Ash), Empty,
+                seed: new[] { 17UL, 29UL, 71UL, 97UL }, opponentOpening: new DuelOpening(8000, 5, nasateiya)),
+                "Could not start the public Ritual defense fixture.");
+            Drive(duel, IsIdle);
+            SubmitIdle(duel, 0, GeminiElf);
+            Drive(duel, IsIdle);
+            duel.SubmitResponseInt(7);
+            Drive(duel, IsIdle);
+            duel.SubmitResponseInt(7);
+            Drive(duel, IsIdle);
+            SubmitIdle(duel, 0, GeminiElf);
+            Drive(duel, IsIdle);
+            duel.SubmitResponseInt(6);
+
+            for (int attack = 0; attack < 2; attack++)
+            {
+                var battle = Drive(duel, prompt => prompt.messageType == YgoConstants.MSG_SELECT_BATTLECMD);
+                Require(battle.playerId == 0 && battle.attackable.Count > 0, "The Ritual defense fixture lost its legal attacks.");
+                duel.SubmitResponseInt(1);
+                var stop = Drive(duel, prompt => prompt.playerId == 1 &&
+                    (prompt.messageType == YgoConstants.MSG_SELECT_EFFECTYN && prompt.promptCardCode == nasateiya ||
+                        IncludesChainEffect(prompt, nasateiya)));
+                int? response = DuelCombat.ChoosePublicAttackNegation(duel, stop, 0);
+                Require(response.HasValue,
+                    "Planning ignored a native offer to negate an attack at no cost.");
+                duel.BeginSpeculation(0, stopAfterTurn: true);
+                foreach (bool _ in duel.SubmitVisiblePlanningReaction(response.Value, () => false)) { }
+                Require(!duel.SpeculationUncertain && duel.ActivePrompt != stop,
+                    "The projected public attack response failed to resolve without private information.");
+            }
+
+            Drive(duel, prompt => prompt.messageType == YgoConstants.MSG_SELECT_BATTLECMD);
+            Require(duel.RetryCount == 0 && duel.Players[1].lp == 8000 &&
+                duel.Players[1].mzone.Any(card => card?.code == nasateiya),
+                "The actual engine did not preserve the defender after both public attack negations.");
+        }
+
         private static void VerifyTemporaryBattleTricks()
         {
             const uint neos = 14124483, limiter = 23171610, rush = 70046172, score = 41767843;
@@ -332,6 +842,14 @@ namespace YGOPortable.Editor
             Require(AiBattleProbe.TryFindDecisionBlunder(duel, prompt, BitConverter.GetBytes(5), out string kind, out uint flagged) &&
                 kind == "temporary_combat_waste" && flagged == rush,
                 "The benchmark did not identify a known wasted boost with its card code.");
+            const uint hollyAngel = 32448765;
+            var boostTrigger = new DuelPrompt { messageType = YgoConstants.MSG_SELECT_CHAIN, forced = true };
+            boostTrigger.candidates.Add(new SelectableCardItem
+            {
+                code = hollyAngel, location = YgoConstants.LOCATION_MZONE, description = ((ulong)hollyAngel << 20) | 1
+            });
+            Require(!AiBattleProbe.TryFindDecisionBlunder(duel, boostTrigger, BitConverter.GetBytes(0), out _, out _),
+                "The engine's mandatory Trickstar attack increase was recorded as an AI choice.");
             Require(BitConverter.ToInt32(master.ComputeResponse(duel, prompt), 0) == 7,
                 "Master spent a combat-only card on its opening Main Phase.");
             Require(!DuelTactics.TryGetTemporaryBattleTrick(honest, (ulong)honest << 20, out _) &&
@@ -511,6 +1029,71 @@ namespace YGOPortable.Editor
             Debug.Log("[VERIFY MASTER FIELD DRAW] Native Fallen Paradise draw, no field loss, no hidden card selection.");
         }
 
+        private static void VerifyIronWolfDirectLethal()
+        {
+            const uint ironWolf = 49121795, machine = 42940404, defender = 65240384;
+            foreach (bool negated in new[] { false, true })
+            {
+                using var duel = new DuelSession(recordPlanningReplay: true);
+                ulong seed = 16;
+                do
+                {
+                    Require(duel.StartNewDuel(negated ? Deck(defender, DuelTactics.EffectVeiler) : Deck(defender),
+                        Empty, Deck(machine), new[] { ironWolf }, p0GoesFirst: false,
+                        seed: new[] { ++seed, 29UL, 71UL, 97UL },
+                        playerOpening: new DuelOpening(2000, negated ? 5 : 0, 0, destinyUses: 0),
+                        opponentOpening: new DuelOpening(8000, 5, machine, destinyUses: 0, deckMonster: machine)),
+                        "Could not start the Iron Wolf fixture.");
+                    Require(seed <= 40, "The Iron Wolf fixture could not draw its negation and defender.");
+                } while (negated && !new[] { defender, DuelTactics.EffectVeiler }.All(code =>
+                    duel.Players[1].hand.Any(card => card.code == code)));
+                Drive(duel, IsIdle);
+                SubmitIdle(duel, 1, ironWolf);
+                Drive(duel, prompt => prompt.messageType == YgoConstants.MSG_SELECT_POSITION && prompt.promptCardCode == ironWolf);
+                duel.SubmitResponseInt(negated ? (int)YgoConstants.POS_FACEUP_ATTACK : (int)YgoConstants.POS_FACEUP_DEFENSE);
+                Drive(duel, IsIdle);
+                duel.SubmitResponseInt(7);
+                Drive(duel, IsIdle);
+                SubmitIdle(duel, 3, defender);
+                Drive(duel, IsIdle);
+                duel.SubmitResponseInt(7);
+
+                var main = Drive(duel, IsIdle);
+                Require(!duel.HasGrantedDirectAttackLethal(0) && !DuelCombat.CanCloseBattleFromMain(duel, 0),
+                    "Iron Wolf's presence must not imply direct-attack permission.");
+                SubmitIdle(duel, 5, ironWolf);
+                var grant = Drive(duel, prompt => prompt.messageType == YgoConstants.MSG_SELECT_CARD && prompt.SelectionHint == 514);
+                Require(!duel.HasGrantedDirectAttackLethal(0), "An unresolved choice should not grant direct-attack permission.");
+                duel.SubmitResponse(DuelSession.PackCardSelection(grant.candidates.FindIndex(card => card.code == ironWolf)));
+                if (negated)
+                {
+                    var veil = Drive(duel, prompt => IncludesChainEffect(prompt, DuelTactics.EffectVeiler));
+                    duel.SubmitResponseInt(veil.candidates.FindIndex(card => card.code == DuelTactics.EffectVeiler));
+                    Drive(duel, IsIdle, ironWolf);
+                    Require(!duel.HasGrantedDirectAttackLethal(0) && duel.RetryCount == 0,
+                        "A negated Iron Wolf must not leave a direct-attack permission.");
+                    continue;
+                }
+
+                Drive(duel, IsIdle);
+                Require(!duel.HasGrantedDirectAttackLethal(0), "A granted attacker in Defense Position cannot win yet.");
+                SubmitIdle(duel, 2, ironWolf);
+                main = Drive(duel, IsIdle);
+                var master = TacticalAI.CreateMasterOpponent(DuelAiPolicy.LoadIncluded(), LinkComboPolicy.LoadIncluded());
+                while (!master.AdvanceComboPlanning(duel, main)) { }
+                byte[] enterBattle = master.ComputeWithoutSpeculation(duel, main);
+                Require(duel.HasGrantedDirectAttackLethal(0) && Read(enterBattle) == 6,
+                    "The Master AI passed a native direct lethal after repositioning the granted attacker.");
+                duel.SubmitResponse(enterBattle);
+                var battle = Drive(duel, prompt => prompt.messageType == YgoConstants.MSG_SELECT_BATTLECMD);
+                duel.SubmitResponse(master.ComputeResponse(duel, battle));
+                var direct = Drive(duel, prompt => prompt.IsDirectAttackChoice);
+                duel.SubmitResponse(master.ComputeResponse(duel, direct));
+                Require(duel.IsFinished && duel.Winner == 0 && duel.RetryCount == 0,
+                    "Iron Wolf did not finish the duel using its verified legal direct attack.");
+            }
+        }
+
         private static void VerifyNativeBattlePlanningSlices()
         {
             using var duel = new DuelSession(recordPlanningReplay: true);
@@ -550,6 +1133,169 @@ namespace YGOPortable.Editor
             Require(abandoned.TryTake(new DuelPrompt(), out var stale, out _) && stale == null,
                 "A detached decision was applied to a different prompt.");
             Debug.Log("[VERIFY MASTER BATTLE PLANNING] Native battle proof can yield and preserve the live duel.");
+        }
+
+        private static void VerifyNativeAccesscodeBattleWin()
+        {
+            const uint goblin = 78658564, beelze = 34408491;
+            foreach (var (blocker, setTrap, expected) in new[]
+            {
+                (goblin, false, true), (beelze, false, false), (goblin, true, false),
+            })
+            {
+                using var duel = StartAccesscodeBattle(blocker, setTrap);
+                var main = duel.ActivePrompt;
+                int accesscode = main.spSummonable.FindIndex(card => card.code == DuelTactics.Accesscode);
+                Require(accesscode >= 0, "The native Accesscode fixture did not offer a legal Link Summon.");
+                var links = LinkComboPolicy.LoadIncluded();
+                var master = TacticalAI.CreateMasterOpponent(DuelAiPolicy.LoadIncluded(), links);
+                int summon = (accesscode << 16) | 1;
+                Require(DuelCombat.VerifyEffectWin(duel, main, summon, master, allowBattle: true) == expected,
+                    $"Accesscode lethal verification did not respect blocker {blocker}, hidden Trap {setTrap}.");
+                if (!expected) continue;
+
+                bool ready = false;
+                for (int slice = 0; slice < 512 && !ready; slice++) ready = master.AdvanceComboPlanning(duel, main);
+                Require(ready && Read(master.ComputeWithoutSpeculation(duel, main)) == summon,
+                    "The sliced Master planner did not select the engine-verified winning summon.");
+                duel.SubmitResponseInt(summon);
+                for (int move = 0; move < 30 && !duel.IsFinished; move++)
+                {
+                    if (duel.ActivePrompt == null) duel.StepUntilPrompt();
+                    if (duel.IsFinished) break;
+                    var prompt = duel.ActivePrompt;
+                    Require(prompt != null && prompt.playerId == 1, "Unexpected interruption in uncontested Accesscode fixture.");
+                    duel.SubmitResponse(master.ComputeResponse(duel, prompt));
+                }
+                Require(duel.IsFinished && duel.Winner == 1 && duel.RetryCount == 0,
+                    "The live Master policy did not finish the verified Accesscode battle line.");
+            }
+        }
+
+        private static DuelSession StartAccesscodeBattle(uint blocker, bool setTrap)
+        {
+            const uint cyberDragon = 70095154, tin = 18063928, stratos = 40044918, maximus = 81524756;
+            const uint almiraj = 60303245, mirrorForce = 44095762, goblin = 78658564;
+            var starters = new[] { cyberDragon, tin, stratos, maximus };
+            var duel = new DuelSession(recordPlanningReplay: true);
+            try
+            {
+                bool ready = false;
+                for (ulong seed = 1; seed <= 40 && !ready; seed++)
+                {
+                    Require(duel.StartNewDuel(Deck(starters), new[] { almiraj, DuelTactics.Accesscode },
+                        Deck(setTrap ? mirrorForce : goblin), Array.Empty<uint>(), p0GoesFirst: false,
+                        seed: new[] { seed, 29UL, 71UL, 97UL }, opponentOpening: new DuelOpening(1900, 5, blocker, destinyUses: 0)),
+                        "Failed to start native Accesscode fixture.");
+                    ready = starters.All(code => duel.Players[1].hand.Any(card => card.code == code));
+                }
+                Require(ready, "The native Accesscode fixture did not draw its four starters.");
+                Drive(duel, IsIdle);
+                if (setTrap)
+                {
+                    SubmitIdle(duel, 4, mirrorForce);
+                    Drive(duel, IsIdle);
+                }
+                duel.SubmitResponseInt(7);
+                Drive(duel, IsIdle);
+                SubmitIdle(duel, 1, cyberDragon);
+                Drive(duel, IsIdle);
+                SubmitIdle(duel, 0, tin);
+                var trigger = Drive(duel, prompt => prompt.playerId == 1 &&
+                    (prompt.messageType == YgoConstants.MSG_SELECT_EFFECTYN && prompt.promptCardCode == tin ||
+                     prompt.messageType == YgoConstants.MSG_SELECT_CHAIN && prompt.candidates.Any(card => card.code == tin)));
+                duel.SubmitResponseInt(trigger.messageType == YgoConstants.MSG_SELECT_EFFECTYN ? 1 :
+                    trigger.candidates.FindIndex(card => card.code == tin));
+                Drive(duel, IsIdle, stratos);
+                SubmitIdle(duel, 1, almiraj);
+                var zone = Drive(duel, prompt => prompt.messageType == YgoConstants.MSG_SELECT_PLACE);
+                Require(((~zone.placeFlag) & (1u << 6)) != 0, "The Accesscode fixture could not leave a legal linked zone.");
+                duel.SubmitResponse(new byte[] { zone.playerId, (byte)YgoConstants.LOCATION_MZONE, 6 });
+                Drive(duel, IsIdle);
+                SubmitIdle(duel, 1, maximus);
+                Drive(duel, IsIdle);
+                return duel;
+            }
+            catch
+            {
+                duel.Dispose();
+                throw;
+            }
+        }
+
+        private static void VerifyNativeFlambergeBattleWin()
+        {
+            const uint flamberge = DuelCombat.FlambergeDragon, diabellstar = 72270339, cyberDragon = 70095154;
+            const uint silvia = DuelTactics.BetrayalSilvia;
+            var ownDeck = Deck(diabellstar, silvia, GeminiElf);
+            foreach (bool opposingNegate in new[] { false, true })
+            {
+                using var duel = new DuelSession(recordPlanningReplay: true);
+                bool ready = false;
+                for (ulong n = 1; n <= 100 && !ready; n++)
+                {
+                    Require(duel.StartNewDuel(Deck(cyberDragon, GeminiElf, opposingNegate ? Imperm : GeminiElf), Empty,
+                        ownDeck, Empty, p0GoesFirst: false, seed: new[] { n * 29 + 101, n * 47 + 7, n * 71 + 13, n * 97 + 3 },
+                        playerOpening: new DuelOpening(2500, 5, 0, destinyUses: 0),
+                        opponentOpening: new DuelOpening(8000, 5, flamberge, destinyUses: 0, deckMonster: diabellstar)),
+                        "Could not start the native Flamberge battle fixture.");
+                    var rivalHand = duel.Players[1].hand;
+                    ready = duel.Players[0].hand.Any(card => card.code == silvia) && rivalHand.Any(card => card.code == cyberDragon) &&
+                        rivalHand.Any(card => card.code == GeminiElf) && (!opposingNegate || rivalHand.Any(card => card.code == Imperm));
+                }
+                Require(ready, "Missing the native Flamberge fixture opening cards.");
+                Drive(duel, IsIdle);
+                SubmitIdle(duel, 4, silvia);
+                Drive(duel, IsIdle);
+                duel.SubmitResponseInt(7);
+                Drive(duel, IsIdle);
+                SubmitIdle(duel, 1, cyberDragon);
+                Drive(duel, IsIdle);
+                SubmitIdle(duel, 0, GeminiElf);
+                if (opposingNegate)
+                {
+                    Drive(duel, IsIdle);
+                    SubmitIdle(duel, 4, Imperm);
+                }
+                Drive(duel, IsIdle);
+                duel.SubmitResponseInt(7);
+                var main = Drive(duel, IsIdle);
+                var master = TacticalAI.CreateMasterOpponent(DuelAiPolicy.LoadIncluded(), LinkComboPolicy.LoadIncluded());
+                Require(DuelCombat.ChooseFlambergeBattleWin(duel, main) is int && !DuelCombat.CanCloseBattleFromMain(duel, 0),
+                    "The field must need Flamberge to clear a visible blocker before battle can win.");
+                int effect = main.activatable.FindIndex(DuelCombat.IsFlambergePlacement) << 16 | 5;
+                Require(DuelCombat.VerifyEffectWin(duel, main, effect, master, allowBattle: true) != opposingNegate,
+                    "The engine must prove Flamberge lethal only when the blocker removal can resolve unopposed.");
+                if (opposingNegate) continue;
+
+                using (var battleOnly = duel.ReplayForPlanning(() => false))
+                {
+                    Require(battleOnly != null, "Could not replay Flamberge's battle-only control.");
+                    battleOnly.SubmitResponseInt(6);
+                    var battle = Drive(battleOnly, prompt => prompt.messageType == YgoConstants.MSG_SELECT_BATTLECMD);
+                    var available = battle.activatable.Single(item => item.code == silvia);
+                    Require(!DuelTactics.CanActivate(battleOnly, battle, available) &&
+                        (Read(TacticalAI.CreateMasterOpponent(null, null).ComputeResponse(battleOnly, battle)) & 0xffff) == 1,
+                        "Silvia should preserve Diabellstar when neither blocker gains a battle effect worth negating.");
+                }
+
+                while (!master.AdvanceComboPlanning(duel, main)) { }
+                byte[] response = master.ComputeWithoutSpeculation(duel, main);
+                Require(Read(response) == effect, "Master did not choose the proven Flamberge activation before battle.");
+                for (int step = 0; step < 22 && !duel.IsFinished; step++)
+                {
+                    duel.SubmitResponse(response);
+                    if (duel.ActivePrompt == null && !duel.IsFinished) duel.StepUntilPrompt();
+                    if (duel.ActivePrompt is not { } next) break;
+                    response = next.playerId == 0 ? master.ComputeResponse(duel, next) : BitConverter.GetBytes(-1);
+                }
+                Require(duel.IsFinished && duel.Winner == 0 && duel.TurnNumber == 3 && duel.RetryCount == 0 &&
+                    duel.Players[0].mzone.Any(card => card?.code == diabellstar),
+                    $"The native battle did not finish on turn 3 with Diabellstar. Turn {duel.TurnNumber}, " +
+                    $"winner {duel.Winner}, retry {duel.RetryCount}, LP {duel.Players[0].lp}/{duel.Players[1].lp}. " +
+                    string.Join(" | ", duel.Logs.TakeLast(25)));
+            }
+            Debug.Log("[VERIFY FLAMBERGE BATTLE WIN] Proved legal removal, kept Silvia and its cost, and rejected an offered reply.");
         }
 
         private static void VerifyLethalOnFinalPlanningResponse()
@@ -1016,6 +1762,474 @@ namespace YGOPortable.Editor
             Debug.Log("[VERIFY GX AI BATTLE] Open lethal, Yubel defense and Nightmare Pain retaliation passed.");
         }
 
+        private static void VerifyOptionalFieldFusionWithNativeAce()
+        {
+            const uint mirrorjade = 44146295, albion = 87746184, dragostapelia = 69946549, aluber = 62962630;
+            const uint phoenix = 60461804, diskCommander = 56570271, dystopia = 90579153;
+            var temporary = DuelCombat.FlashFusion;
+            var branded = DuelCombat.BrandedInRed;
+
+            using (var duel = Open(branded, mirrorjade, 0, new[] { albion, dragostapelia }, Upstart, 8000))
+            {
+                var advisor = TacticalAI.CreateMasterOpponent(null, null);
+                var chain = OpponentAction(duel, 5, Upstart, branded);
+                int activate = Read(advisor.ComputeResponse(duel, chain));
+                Require(activate >= 0 && chain.candidates[activate].code == branded,
+                    "The optional fusion guard blocked a useful Branded in Red retrieval.");
+                duel.SubmitResponseInt(activate);
+                var retrieve = Drive(duel, prompt => prompt.messageType == YgoConstants.MSG_SELECT_CARD &&
+                    prompt.candidates.Any(card => card.code == aluber));
+                duel.SubmitResponse(DuelSession.PackCardSelection(retrieve.candidates.FindIndex(card => card.code == aluber)));
+                var fusion = Drive(duel, prompt => prompt.messageType == YgoConstants.MSG_SELECT_YESNO &&
+                    prompt.promptDesc == (((ulong)branded << 20) | 1));
+                Require(duel.Players[fusion.playerId].hand.Any(card => card.code == aluber) &&
+                    advisor.UsesDetachedPlanning(fusion) && Read(advisor.ComputeResponse(duel, fusion)) == 0,
+                    "Branded in Red failed to retrieve then decline trading Mirrorjade for Dragostapelia.");
+                duel.SubmitResponseInt(0);
+                Drive(duel, IsIdle);
+                Require(duel.RetryCount == 0 && duel.Players[fusion.playerId].mzone.Any(card => card?.code == mirrorjade),
+                    "Declining the optional fusion disturbed the live chain or moved Mirrorjade.");
+            }
+
+            using (var duel = Open(temporary, mirrorjade, 0, new[] { albion, dragostapelia }, Upstart, 8000))
+            {
+                var advisor = TacticalAI.CreateMasterOpponent(null, null);
+                var chain = OpponentAction(duel, 5, Upstart, temporary);
+                int activate = Read(advisor.ComputeResponse(duel, chain));
+                Require(activate < 0 || chain.candidates[activate].code != temporary,
+                    "Flash Fusion spent Mirrorjade on a Fusion that would destroy itself and had no battle payoff.");
+            }
+
+            using (var duel = Open(temporary, phoenix, diskCommander, new[] { dystopia }, GeminiElf, 200))
+            {
+                var advisor = TacticalAI.CreateMasterOpponent(null, null);
+                var chain = OpponentAction(duel, 0, GeminiElf, temporary);
+                Require(advisor.UsesDetachedPlanning(chain), "The optional Flash Fusion proof could block regular gameplay input.");
+                bool prepared = false;
+                for (int slice = 0; slice < 64 && !prepared; slice++) prepared = advisor.AdvanceComboPlanning(duel, chain);
+                Require(prepared, "The optional Flash Fusion proof did not finish in the planning slices.");
+                int activate = Read(advisor.ComputeWithoutSpeculation(duel, chain));
+                Require(activate >= 0 && chain.candidates[activate].code == temporary,
+                    "The guard rejected Flash Fusion when Dystopia can win this chain.");
+                bool appliedBurn = false;
+                duel.OnLifePointChange += (seat, delta, _, kind) => appliedBurn |= seat != chain.playerId && delta == -300 &&
+                    kind == LifePointChangeKind.EffectDamage;
+                duel.SubmitResponseInt(activate);
+                var basic = new TacticalAI();
+                for (int i = 0; i < 24 && !duel.IsFinished && duel.RetryCount == 0; i++)
+                {
+                    var next = duel.ActivePrompt;
+                    if (next == null) { duel.StepUntilPrompt(); continue; }
+                    if (IsIdle(next)) break;
+                    var pilot = next.playerId == chain.playerId ? advisor : basic;
+                    duel.SubmitResponse(pilot.ComputeResponse(duel, next));
+                }
+                Require(duel.IsFinished && duel.Winner == chain.playerId && appliedBurn && duel.RetryCount == 0 &&
+                    duel.Players[chain.playerId].mzone.All(card => card?.code != phoenix),
+                    "The accepted Flash Fusion did not resolve Dystopia's 300 damage for a win.");
+            }
+
+            static DuelPrompt OpponentAction(DuelSession duel, int command, uint code, uint fusion)
+            {
+                SubmitIdle(duel, command, code);
+                return Drive(duel, prompt => IncludesChainEffect(prompt, fusion));
+            }
+
+            static DuelSession Open(uint spell, uint ace, uint spare, uint[] extra, uint opponentCard, int opponentLife)
+            {
+                const uint foolish = 81439173;
+                var duel = new DuelSession(recordPlanningReplay: true);
+                try
+                {
+                    bool branded = spell == DuelCombat.BrandedInRed;
+                    uint[] deck = spare == 0 ? Deck(spell, foolish, aluber) : Deck(spell).Append(spare).ToArray();
+                    bool ready = false;
+                    for (ulong seed = 1; seed <= 24 && !ready; seed++)
+                    {
+                        Require(duel.StartNewDuel(Deck(opponentCard), Empty, deck, extra, p0GoesFirst: false,
+                            seed: new[] { seed, 29UL, 71UL, 97UL }, opponentOpening: new DuelOpening(8000, 5, ace, deckMonster: spare),
+                            playerOpening: new DuelOpening(opponentLife, 5, 0)), "Could not start the optional native Fusion fixture.");
+                        var hand = duel.Players[duel.AiPlayerIndex].hand;
+                        ready = hand.Any(card => card.code == spell) && (spare != 0 || hand.Any(card => card.code == (branded ? foolish : aluber)));
+                    }
+                    Require(ready, "The optional native Fusion fixture did not draw its setup.");
+                    Drive(duel, IsIdle);
+                    SubmitIdle(duel, 4, spell);
+                    Drive(duel, IsIdle);
+                    if (branded)
+                    {
+                        SubmitIdle(duel, 5, foolish);
+                        var send = Drive(duel, prompt => prompt.messageType == YgoConstants.MSG_SELECT_CARD &&
+                            prompt.candidates.Any(card => card.code == aluber));
+                        duel.SubmitResponse(DuelSession.PackCardSelection(send.candidates.FindIndex(card => card.code == aluber)));
+                    }
+                    else if (spare == 0) SubmitIdle(duel, 0, aluber);
+                    Drive(duel, IsIdle);
+                    duel.SubmitResponseInt(7);
+                    Drive(duel, prompt => IsIdle(prompt) && prompt.playerId != duel.AiPlayerIndex);
+                    return duel;
+                }
+                catch
+                {
+                    duel.Dispose();
+                    throw;
+                }
+            }
+        }
+
+        private static void VerifyBrandedRedChimeraResolvesCompetingFusion()
+        {
+            const uint albaz = 68468459, aluber = 62962630, cartesia = 95515789, mudragon = 54757758;
+            const uint chimera = 11321089, birth = 69540484, granguignol = 24915933;
+            const BindingFlags privateFields = BindingFlags.Instance | BindingFlags.NonPublic;
+            using var duel = new DuelSession();
+            var own = duel.Players[0];
+            own.lp = 2700;
+            own.hand.Add(FieldMonster(albaz));
+            own.mzone[2] = FieldMonster(aluber, 2);
+            own.mzone[5] = FieldMonster(DuelAiPolicy.Albion, 5);
+            own.grave.Add(FieldMonster(cartesia));
+            own.grave.Add(FieldMonster(cartesia));
+            own.extra.Add(FieldMonster(mudragon));
+            own.extra.Add(FieldMonster(granguignol));
+            var rival = duel.Players[1];
+            rival.mzone[1] = FieldMonster(GeminiElf, 1);
+            rival.mzone[2] = FieldMonster(GeminiElf, 2);
+            var albion = new ChainLinkInfo { chainNumber = 1, code = DuelAiPolicy.Albion, triggerPlayer = 0,
+                triggerLoc = YgoConstants.LOCATION_MZONE, triggerSeq = 5, description = (ulong)DuelAiPolicy.Albion << 20 };
+            var opposing = new ChainLinkInfo { chainNumber = 2, code = birth, triggerPlayer = 1,
+                triggerLoc = YgoConstants.LOCATION_SZONE, description = ((ulong)birth << 20) | 2 };
+            var red = new ChainLinkInfo { chainNumber = 3, code = DuelCombat.BrandedInRed, triggerPlayer = 0 };
+            duel.CurrentChain.AddRange(new[] { albion, opposing, red });
+            typeof(DuelSession).GetField("_resolvingChainLink", privateFields).SetValue(duel, red);
+            var target = new DuelPrompt { messageType = YgoConstants.MSG_SELECT_CARD, playerId = 0, min = 1, max = 1, SelectionHint = 509 };
+            target.candidates.Add(new SelectableCardItem { code = DuelAiPolicy.Mirrorjade, location = YgoConstants.LOCATION_EXTRA });
+            target.candidates.Add(new SelectableCardItem { code = chimera, location = YgoConstants.LOCATION_EXTRA });
+            typeof(DuelSession).GetProperty(nameof(DuelSession.ActivePrompt)).SetValue(duel, target);
+
+            var master = TacticalAI.CreateMasterOpponent(null, null);
+            var plan = (ComboSearch)typeof(TacticalAI).GetField("_comboSearch", privateFields).GetValue(master);
+            typeof(ComboSearch).GetField("_turn", privateFields).SetValue(plan, duel.TurnNumber);
+            var plannedTargets = (System.Collections.IList)typeof(ComboSearch).GetField("_selectedTargets", privateFields).GetValue(plan);
+            var continuedActions = (Queue<(ulong, int)>)typeof(ComboSearch).GetField("_next", privateFields).GetValue(plan);
+            ulong fingerprint = ComboSearch.Fingerprint(duel, target);
+            var cachedMirrorjade = Activator.CreateInstance(typeof(ComboSearch).GetNestedType("SelectionOverride", BindingFlags.NonPublic),
+                privateFields, null, new object[] { fingerprint, 0, 0 }, null);
+            plannedTargets.Add(cachedMirrorjade);
+            continuedActions.Enqueue((fingerprint, 5));
+            Require(master.ComputeResponse(duel, target).SequenceEqual(DuelSession.PackCardSelection(1)) &&
+                plannedTargets.Count == 0 && continuedActions.Count == 0,
+                "Branded in Red kept the competing Mirrorjade line or left its conflicting plan queued.");
+
+            opposing.code = Upstart;
+            Require(DuelAiPolicy.ChooseBrandedRedChimera(duel, target) == null,
+                "The Chimera preference displaced usable Cartesia materials without a live GY threat.");
+            own.grave.Clear();
+            Require(DuelAiPolicy.ChooseBrandedRedChimera(duel, target) == 1,
+                "The two-removal Fusion was missed with no safe GY material even without Kashtira Birth.");
+            rival.mzone[2] = null;
+            Require(DuelAiPolicy.ChooseBrandedRedChimera(duel, target) == null,
+                "The Chimera preference displaced Mirrorjade without two opposing attackers to remove.");
+            rival.mzone[2] = FieldMonster(GeminiElf, 2);
+            duel.CurrentChain.Remove(albion);
+            Require(DuelAiPolicy.ChooseBrandedRedChimera(duel, target) == null,
+                "A standalone Branded in Red lost its ordinary Mirrorjade choice.");
+        }
+
+        private static void VerifyLacrimosaKeepsRextremendeProtection()
+        {
+            const uint lacrimosa = 46640168, sequence = 49867899, rextremende = 11464648;
+            const uint paradisum = 99989863, engraver = 60764609, requiem = 2463794;
+            const BindingFlags privateFields = BindingFlags.Instance | BindingFlags.NonPublic;
+            using var duel = new DuelSession();
+            var own = duel.Players[0];
+            own.mzone[0] = FieldMonster(rextremende);
+            own.grave.AddRange(new[] { FieldMonster(lacrimosa), FieldMonster(sequence, 1), FieldMonster(engraver, 2) });
+            own.szone[1] = new LiveCardState { code = paradisum, location = YgoConstants.LOCATION_SZONE, sequence = 1 };
+            var rival = duel.Players[1];
+            var nataseiya = FieldMonster(DuelAiPolicy.Nasateiya);
+            rival.mzone[0] = nataseiya;
+            rival.grave.Add(FieldMonster(DuelAiPolicy.Dakini));
+            var burn = new ChainLinkInfo { code = lacrimosa, triggerPlayer = 0, triggerLoc = YgoConstants.LOCATION_GRAVE,
+                description = ((ulong)lacrimosa << 20) | 1, chainNumber = 1 };
+            duel.CurrentChain.Add(burn);
+            typeof(DuelSession).GetField("_resolvingChainLink", privateFields).SetValue(duel, burn);
+            var target = new DuelPrompt { messageType = YgoConstants.MSG_SELECT_CARD, playerId = 0, min = 1, max = 1,
+                SelectionHint = DuelTactics.ReturnToDeck };
+            target.candidates.AddRange(own.grave.Select(card => new SelectableCardItem
+                { code = card.code, location = YgoConstants.LOCATION_GRAVE, sequence = card.sequence }));
+            typeof(DuelSession).GetProperty(nameof(DuelSession.ActivePrompt)).SetValue(duel, target);
+
+            var master = TacticalAI.CreateMasterOpponent(null, null);
+            var plan = (ComboSearch)typeof(TacticalAI).GetField("_comboSearch", privateFields).GetValue(master);
+            typeof(ComboSearch).GetField("_turn", privateFields).SetValue(plan, duel.TurnNumber);
+            var plannedTargets = (System.Collections.IList)typeof(ComboSearch).GetField("_selectedTargets", privateFields).GetValue(plan);
+            var continuedActions = (Queue<(ulong, int)>)typeof(ComboSearch).GetField("_next", privateFields).GetValue(plan);
+            ulong fingerprint = ComboSearch.Fingerprint(duel, target);
+            plannedTargets.Add(Activator.CreateInstance(typeof(ComboSearch).GetNestedType("SelectionOverride", BindingFlags.NonPublic),
+                privateFields, null, new object[] { fingerprint, 1, 0 }, null));
+            continuedActions.Enqueue((fingerprint, 5));
+            Require(master.ComputeResponse(duel, target).SequenceEqual(DuelSession.PackCardSelection(0)) &&
+                plannedTargets.Count == 0 && continuedActions.Count == 0,
+                "Lacrimosa returned the only live Sequence or kept a conflicting queued move.");
+
+            own.szone[1] = null;
+            Require(DuelAiPolicy.ChooseLacrimosaRecycle(duel, target) == null,
+                "Lacrimosa overrode recycling with Nasateiya still on the field and no own wipe to free it.");
+            rival.mzone[0] = null;
+            rival.grave.Add(nataseiya);
+            Require(DuelAiPolicy.ChooseLacrimosaRecycle(duel, target) == 0,
+                "Lacrimosa missed the public Graveyard steal threat.");
+            var stealCost = rival.grave[0];
+            rival.grave.RemoveAt(0);
+            Require(DuelAiPolicy.ChooseLacrimosaRecycle(duel, target) == null,
+                "Lacrimosa assumed Nasateiya could banish herself to pay her own cost.");
+            rival.grave.Add(stealCost);
+
+            own.szone[2] = new LiveCardState { code = requiem, position = YgoConstants.POS_FACEUP_ATTACK, EquipTarget = (0, 0) };
+            Require(DuelAiPolicy.ChooseLacrimosaRecycle(duel, target) == null,
+                "Lacrimosa preserved Sequence despite existing Fiendsmith protection.");
+            own.szone[2] = null;
+            var disabled = typeof(DuelSession).GetProperty(nameof(DuelSession.FieldDisabledMask));
+            disabled.SetValue(duel, 31u << 8);
+            Require(DuelAiPolicy.ChooseLacrimosaRecycle(duel, target) == null,
+                "Lacrimosa preserved Sequence when every equip slot was disabled.");
+            disabled.SetValue(duel, 0u);
+            own.grave.Add(FieldMonster(sequence, 3));
+            Require(DuelAiPolicy.ChooseLacrimosaRecycle(duel, target) == null,
+                "Lacrimosa overrode ordinary recycling despite keeping a second Sequence.");
+            own.grave.RemoveAt(own.grave.Count - 1);
+            target.candidates.RemoveAt(0);
+            Require(DuelAiPolicy.ChooseLacrimosaRecycle(duel, target) == 1,
+                "Lacrimosa missed the legal Engraver alternative.");
+            target.candidates.RemoveAt(1);
+            Require(DuelAiPolicy.ChooseLacrimosaRecycle(duel, target) == null,
+                "Lacrimosa tried to choose a card outside the legal alternatives.");
+        }
+
+        private static void VerifyChickenGameKeepsLastLifePoint()
+        {
+            const uint chicken = DuelTactics.ChickenGame;
+            int PaidEffect(DuelPrompt prompt) => prompt.activatable.FindIndex(card => card.code == chicken &&
+                card.location == YgoConstants.LOCATION_SZONE && card.description == DuelTactics.ChickenGamePaidEffect);
+
+            foreach (int life in new[] { 1000, 1001 })
+            {
+                using var duel = new DuelSession(recordPlanningReplay: true);
+                var advisor = TacticalAI.CreateMasterOpponent(null, null);
+                Require(duel.StartNewDuel(Deck(GeminiElf), Empty, Deck(GeminiElf), Empty, p0GoesFirst: false,
+                    seed: new[] { 17UL, 29UL, 71UL, 97UL }, opponentOpening: new DuelOpening(life, 0, chicken)),
+                    "Could not start the native Chicken Game payment fixture.");
+                var prompt = Drive(duel, IsIdle);
+                int index = PaidEffect(prompt);
+                Require(index >= 0 && prompt.canEp && DuelTactics.CanActivate(duel, prompt, prompt.activatable[index]) == (life > 1000),
+                    "Chicken Game did not distinguish spending the last 1000 LP from an affordable payment.");
+                int command = (index << 16) | 5;
+                if (life == 1000)
+                    Require(Read(advisor.ComputeResponse(duel, prompt)) == 7,
+                        "Master paid its final 1000 LP when it could end its turn.");
+
+                int deckCount = duel.Players[prompt.playerId].deckCount;
+                bool paid = false;
+                duel.OnLifePointChange += (player, delta, _, kind) =>
+                    paid |= player == prompt.playerId && delta == -1000 && kind == LifePointChangeKind.Payment;
+                duel.SubmitResponseInt(command);
+                var options = Drive(duel, next => next.messageType == YgoConstants.MSG_SELECT_OPTION);
+                ulong draw = DuelTactics.ChickenGamePaidEffect | 1;
+                int drawIndex = Read(advisor.ComputeResponse(duel, options));
+                Require(paid && duel.Players[prompt.playerId].lp == life - 1000 &&
+                    drawIndex >= 0 && drawIndex < options.options.Count && options.options[drawIndex] == draw,
+                    "Chicken Game did not charge LP before offering its ordinary draw choice.");
+                duel.SubmitResponseInt(drawIndex);
+                if (life == 1000)
+                    Require(duel.IsFinished && duel.Winner == 1 - prompt.playerId && duel.RetryCount == 0,
+                        "Paying the last 1000 LP did not produce the native loss.");
+                else
+                {
+                    Drive(duel, IsIdle);
+                    Require(!duel.IsFinished && duel.Players[prompt.playerId].deckCount == deckCount - 1 && duel.RetryCount == 0,
+                        "The affordable Chicken Game draw no longer resolved at 1 remaining LP.");
+                }
+            }
+
+            foreach (bool setFirst in new[] { false, true })
+            {
+                using var freeActivation = new DuelSession();
+                Require(freeActivation.StartNewDuel(Deck(chicken), Empty, Deck(GeminiElf), Empty, startingLp: 1000,
+                    seed: new[] { 17UL, 29UL, 71UL, 97UL }), "Could not start the native Chicken Game activation fixture.");
+                var prompt = Drive(freeActivation, IsIdle);
+                if (setFirst)
+                {
+                    SubmitIdle(freeActivation, 4, chicken);
+                    prompt = Drive(freeActivation, IsIdle);
+                }
+                uint location = setFirst ? YgoConstants.LOCATION_SZONE : YgoConstants.LOCATION_HAND;
+                int activation = prompt.activatable.FindIndex(card => card.code == chicken && card.location == location);
+                Require(activation >= 0 && DuelTactics.CanActivate(freeActivation, prompt, prompt.activatable[activation]),
+                    "The payment guard blocked the free activation of Chicken Game.");
+                freeActivation.SubmitResponseInt((activation << 16) | 5);
+                prompt = Drive(freeActivation, IsIdle);
+                Require(freeActivation.Players[prompt.playerId].lp == 1000 && PaidEffect(prompt) >= 0,
+                    "Placing Chicken Game was mistaken for spending LP on its face-up effect.");
+            }
+
+            using (var sharedField = new DuelSession())
+            {
+                Require(sharedField.StartNewDuel(Deck(GeminiElf), Empty, Deck(GeminiElf), Empty, p0GoesFirst: false,
+                    seed: new[] { 17UL, 29UL, 71UL, 97UL }, opponentOpening: new DuelOpening(8000, 0, chicken),
+                    playerOpening: new DuelOpening(1000, 0, 0)),
+                    "Could not start the native opposing Chicken Game fixture.");
+                Drive(sharedField, IsIdle);
+                sharedField.SubmitResponseInt(7);
+                var prompt = Drive(sharedField, IsIdle);
+                int index = PaidEffect(prompt);
+                Require(index >= 0 && prompt.activatable[index].controller != prompt.playerId &&
+                    !DuelTactics.CanActivate(sharedField, prompt, prompt.activatable[index]),
+                    "Master could pay its final 1000 LP on the opponent's Chicken Game.");
+            }
+        }
+
+        private static void VerifyIpMasquerenaProtectsEstablishedLink()
+        {
+            const uint goddess = 98127546, apollousa = 4280258, unicorn = 38342335;
+            uint ip = DuelCombat.IpMasquerena;
+
+            using (var duel = Open(goddess, hand: 0))
+            {
+                var advisor = TacticalAI.CreateMasterOpponent(null, null);
+                var prompt = Drive(duel, choice => IncludesChainEffect(choice, ip));
+                Require(duel.Players[prompt.playerId].hand.Count == 0 &&
+                    duel.Players[prompt.playerId].mzone.Any(card => card?.code == goddess), "Missing protected Link or empty hand in the I:P fixture.");
+                Require(Read(advisor.ComputeResponse(duel, prompt)) == -1,
+                    "I:P spent a healthy Goddess for Unicorn without its discard cost or any other payoff.");
+                duel.SubmitResponseInt(-1);
+                Drive(duel, IsIdle);
+                Require(duel.RetryCount == 0 && duel.Players[prompt.playerId].mzone.Any(card => card?.code == goddess),
+                    "Passing an unprofitable I:P window did not preserve the established Link.");
+            }
+
+            using (var duel = Open(apollousa, hand: 1))
+            {
+                var advisor = TacticalAI.CreateMasterOpponent(null, null);
+                var prompt = Drive(duel, choice => IncludesChainEffect(choice, ip));
+                var owner = duel.Players[prompt.playerId];
+                Require(owner.lp == 500 && owner.hand.Count == 1 && owner.mzone.Any(card => card?.code == apollousa &&
+                    card.attack < 800 && DuelTactics.IsEstablishedFieldAce(card)),
+                    "The profitable I:P fixture needs an exhausted Apollousa, a spare discard and lethal battle pressure.");
+                Require(advisor.UsesDetachedPlanning(prompt), "I:P verification could run in the live response path.");
+                bool ready = false;
+                for (int slice = 0; slice < 64 && !ready; slice++) ready = advisor.AdvanceComboPlanning(duel, prompt);
+                int use = ready ? Read(advisor.ComputeWithoutSpeculation(duel, prompt)) : -1;
+                Require(use >= 0 && prompt.candidates[use].code == ip,
+                    "I:P missed exchanging a spent Apollousa for a stronger field and affordable removal.");
+                duel.SubmitResponseInt(use);
+                var basic = new TacticalAI();
+                for (int step = 0; step < 24 && !duel.IsFinished && duel.RetryCount == 0; step++)
+                {
+                    var next = duel.ActivePrompt;
+                    if (next == null) { duel.StepUntilPrompt(); continue; }
+                    if (IsIdle(next)) break;
+                    var pilot = next.playerId == prompt.playerId ? advisor : basic;
+                    duel.SubmitResponse(pilot.ComputeResponse(duel, next));
+                }
+                Require(duel.RetryCount == 0 && owner.hand.Count == 0 && owner.mzone.Any(card => card?.code == unicorn) &&
+                    duel.Players[1 - prompt.playerId].mzone.All(card => card?.code != GeminiElf),
+                    "The accepted I:P trade did not resolve Unicorn's affordable removal.");
+            }
+
+            DuelSession Open(uint ace, int hand)
+            {
+                var duel = new DuelSession(recordPlanningReplay: true);
+                try
+                {
+                    Require(duel.StartNewDuel(Deck(GeminiElf), Empty, Deck(Foolish), new[] { ip, unicorn }, p0GoesFirst: false,
+                        seed: new[] { 17UL, 29UL, 71UL, 97UL }, opponentOpening: new DuelOpening(hand == 0 ? 8000 : 500, hand, ace, deckMonster: ip)),
+                        "Could not start the native I:P fixture.");
+                    Drive(duel, IsIdle);
+                    duel.SubmitResponseInt(7);
+                    Drive(duel, choice => IsIdle(choice) && choice.playerId != duel.AiPlayerIndex);
+                    SubmitIdle(duel, 0, GeminiElf);
+                    return duel;
+                }
+                catch
+                {
+                    duel.Dispose();
+                    throw;
+                }
+            }
+        }
+
+        private static void VerifyIpMasquerenaDoesNotReplaceOnlySafeAce()
+        {
+            const uint machinex = 46593546, lamia = 19580308, attacker = 78658564;
+            const uint unicorn = 38342335, accesscode = 86066372, zeusRagnarok = 30998403;
+            uint ip = DuelCombat.IpMasquerena;
+            using (var duel = Open(new[] { ip, accesscode, zeusRagnarok }))
+            {
+                var prompt = duel.ActivePrompt;
+                var ai = TacticalAI.CreateMasterOpponent(null, null);
+                Require(prompt.spSummonable.Any(card => card.code == ip) && Read(ai.ComputeResponse(duel, prompt)) == 7,
+                    "Master replaced safe Machinex with I:P despite the lack of a reachable defensive Link.");
+                duel.SubmitResponseInt(7);
+                Drive(duel, IsIdle);
+                Require(duel.RetryCount == 0 && duel.Players[0].mzone.Any(card => card?.code == machinex),
+                    "Ending Main Phase 2 did not preserve the safe attacker.");
+            }
+
+            using (var duel = Open(new[] { ip, unicorn, accesscode }))
+            {
+                SubmitIdle(duel, 1, ip);
+                Drive(duel, IsIdle);
+                SubmitIdle(duel, 5, lamia);
+                var payment = Drive(duel, choice => choice.SelectionHint == DuelTactics.SendToGrave);
+                duel.SubmitResponse(DuelSession.PackCardSelection(payment.candidates.FindIndex(card => card.code == DddTurnPlan.Entities)));
+                var position = Drive(duel, choice => choice.messageType == YgoConstants.MSG_SELECT_POSITION || IsIdle(choice));
+                if (position.messageType == YgoConstants.MSG_SELECT_POSITION)
+                {
+                    duel.SubmitResponseInt((int)YgoConstants.POS_FACEUP_DEFENSE);
+                    Drive(duel, IsIdle);
+                }
+                duel.SubmitResponseInt(7);
+                Drive(duel, IsIdle);
+                duel.SubmitResponseInt(6);
+                var response = Drive(duel, choice => IncludesChainEffect(choice, ip));
+                Require(duel.RetryCount == 0 && response.playerId == 0 && duel.Players[0].mzone.Any(card => card?.code == lamia),
+                    "I:P plus a real remaining body with Unicorn available did not offer the native defense.");
+            }
+
+            DuelSession Open(uint[] extra)
+            {
+                var duel = new DuelSession(recordPlanningReplay: true);
+                try
+                {
+                    var deck = Deck(DddTurnPlan.Entities).Append(lamia).ToArray();
+                    Require(duel.StartNewDuel(Deck(attacker), Empty, deck, extra, p0GoesFirst: false,
+                        seed: new[] { 17UL, 29UL, 71UL, 97UL },
+                        opponentOpening: new DuelOpening(1000, 5, machinex, destinyUses: 0, deckMonster: lamia)),
+                        "Could not start the native late I:P fixture.");
+                    Drive(duel, IsIdle);
+                    SubmitIdle(duel, 2, lamia);
+                    Drive(duel, IsIdle);
+                    duel.SubmitResponseInt(7);
+                    Drive(duel, IsIdle);
+                    SubmitIdle(duel, 0, attacker);
+                    Drive(duel, IsIdle);
+                    duel.SubmitResponseInt(7);
+                    Drive(duel, IsIdle);
+                    duel.SubmitResponseInt(6);
+                    Drive(duel, choice => choice.messageType == YgoConstants.MSG_SELECT_BATTLECMD);
+                    duel.SubmitResponseInt(2);
+                    Drive(duel, IsIdle);
+                    return duel;
+                }
+                catch
+                {
+                    duel.Dispose();
+                    throw;
+                }
+            }
+        }
+
         private static void VerifyNightmarePainDefenseLethal()
         {
             const uint spirit = 90829280, nightmarePain = 65261141, blueEyes = 89631139;
@@ -1477,10 +2691,27 @@ namespace YGOPortable.Editor
             SubmitIdle(duel, 5, gate);
             var search = Drive(duel, prompt => prompt.SelectionHint == DuelTactics.AddToHand);
             int lamiaIndex = search.candidates.FindIndex(card => card.code == lamia);
-            Require(lamiaIndex >= 0 && DddTurnPlan.ChooseCard(duel, search) == lamiaIndex,
+            Require(lamiaIndex >= 0 && DddTurnPlan.ChooseContractRescueCard(duel, search, gate) == lamiaIndex,
                 "The lethal contract searched for an extender instead of Lamia.");
-            var ai = Smart();
-            duel.SubmitResponse(ai.ComputeResponse(duel, search));
+            var ai = TacticalAI.CreateMasterOpponent(DuelAiPolicy.LoadIncluded(), LinkComboPolicy.LoadIncluded());
+            const BindingFlags planFields = BindingFlags.Instance | BindingFlags.NonPublic;
+            var plan = (ComboSearch)typeof(TacticalAI).GetField("_comboSearch", planFields).GetValue(ai);
+            typeof(ComboSearch).GetField("_turn", planFields).SetValue(plan, duel.TurnNumber);
+            var plannedTargets = (System.Collections.IList)typeof(ComboSearch).GetField("_selectedTargets", planFields).GetValue(plan);
+            var continuedActions = (Queue<(ulong, int)>)typeof(ComboSearch).GetField("_next", planFields).GetValue(plan);
+            ulong state = ComboSearch.Fingerprint(duel, search);
+            int plannedKepler = search.candidates.FindIndex(card => card.code == kepler);
+            Require(plannedKepler >= 0, "Gate must offer a legal development target alongside the rescue.");
+            var cachedKepler = Activator.CreateInstance(typeof(ComboSearch).GetNestedType("SelectionOverride", BindingFlags.NonPublic),
+                planFields, null, new object[] { state, plannedKepler, 0 }, null);
+            plannedTargets.Add(cachedKepler);
+            plannedTargets.Add(cachedKepler);
+            continuedActions.Enqueue((state, 5));
+            byte[] chosen = ai.ComputeResponse(duel, search);
+            Require(chosen.SequenceEqual(DuelSession.PackCardSelection(lamiaIndex)) &&
+                plannedTargets.Count == 0 && continuedActions.Count == 0,
+                "A cached Gate search overrode the live upkeep rescue or left its conflicting continuation queued.");
+            duel.SubmitResponse(chosen);
             var main = Drive(duel, IsIdle);
             int rescue = main.activatable.FindIndex(card => card.code == lamia);
             Require(rescue >= 0 && BitConverter.ToInt32(ai.ComputeResponse(duel, main), 0) == ((rescue << 16) | 5),
@@ -1495,6 +2726,201 @@ namespace YGOPortable.Editor
             Require(duel.Players[0].lp == 500 && duel.Players[0].szone.All(card => card?.code != gate) && duel.RetryCount == 0,
                 "The native engine did not resolve the contract rescue.");
             Debug.Log("[VERIFY DDD CONTRACT RESCUE] Gate found Lamia and Lamia removed the lethal upkeep in Main Phase 1.");
+        }
+
+        private static void VerifyDddContractRescueAlternatives()
+        {
+            const uint gate = 46372010, lamia = 19580308, orthros = 72181263, kepler = 11609969;
+            using var duel = new DuelSession();
+            CheckLamia(2700, true);
+            CheckLamia(8000, false);
+            Start(1500, orthros);
+            var ai = Smart();
+            int place = duel.ActivePrompt.activatable.FindIndex(card => card.code == orthros &&
+                card.location == YgoConstants.LOCATION_HAND && card.description == 1160);
+            byte[] scale = ai.ComputeResponse(duel, duel.ActivePrompt);
+            Require(place >= 0 && Read(scale) == ((place << 16) | 5), "AI did not place Orthros to remove lethal upkeep.");
+            duel.SubmitResponse(scale);
+            var idle = Drive(duel, IsIdle);
+            int rescue = idle.activatable.FindIndex(card => card.code == orthros &&
+                card.description == (ulong)orthros << 20);
+            Require(rescue >= 0 && Read(ai.ComputeResponse(duel, idle)) == ((rescue << 16) | 5),
+                "Orthros did not address lethal upkeep without Lamia.");
+            duel.SubmitResponseInt((rescue << 16) | 5);
+            var first = Drive(duel, prompt => prompt.messageType == YgoConstants.MSG_SELECT_UNSELECT_CARD);
+            int ruinedContract = first.candidates.FindIndex(card => card.code == gate && card.location == YgoConstants.LOCATION_SZONE);
+            byte[] pick = ai.ComputeResponse(duel, first);
+            Require(ruinedContract >= 0 && pick.Length == 8 && BitConverter.ToInt32(pick, 4) == ruinedContract,
+                "Orthros selected an innocuous card ahead of the lethal contract.");
+            duel.SubmitResponse(pick);
+            Drive(duel, IsIdle);
+            var own = duel.Players[duel.AiPlayerIndex];
+            Require(duel.RetryCount == 0 && own.lp == 500 && own.szone.All(card => card?.code != gate),
+                "Orthros did not resolve the native contract rescue.");
+            CheckLanceSoldier();
+            Debug.Log("[VERIFY DDD CONTRACT ALTERNATIVES] Lamia, Orthros and Lance Soldier resolve native contract rescues.");
+
+            void Start(int life, uint effect)
+            {
+                Require(duel.StartNewDuel(Deck(GeminiElf), Empty, Deck(effect, kepler), Empty,
+                    p0GoesFirst: false, seed: new[] { 17UL, 29UL, 71UL, 97UL },
+                    opponentOpening: new DuelOpening(life, 5, gate, destinyUses: 0)),
+                    "Could not start the contract-alternatives fixture.");
+                Drive(duel, IsIdle);
+            }
+
+            void CheckLamia(int life, bool spendContract)
+            {
+                Start(life, lamia);
+                SubmitIdle(duel, 5, lamia);
+                var cost = Drive(duel, prompt => prompt.SelectionHint == DuelTactics.SendToGrave);
+                int contract = cost.candidates.FindIndex(card => card.code == gate && card.location == YgoConstants.LOCATION_SZONE);
+                Require(contract >= 0 && cost.candidates.Any(card => card.code == kepler) &&
+                    DddTurnPlan.ChooseContractRescueCard(duel, cost, lamia) == (spendContract ? contract : (int?)null),
+                    "Lamia misjudged whether it should retain its contract between standbys.");
+            }
+
+            void CheckLanceSoldier()
+            {
+                const uint copernicus = 46796664, lance = 67322708;
+                Require(duel.StartNewDuel(Deck(GeminiElf), Empty, Deck(copernicus, lance, kepler), Empty,
+                    p0GoesFirst: false, seed: new[] { 17UL, 29UL, 71UL, 97UL },
+                    opponentOpening: new DuelOpening(1500, 5, gate, destinyUses: 0)),
+                    "Could not start the Lance Soldier fixture.");
+                Drive(duel, IsIdle);
+                SubmitIdle(duel, 0, copernicus);
+                var trigger = Drive(duel, prompt => IncludesChainEffect(prompt, copernicus) ||
+                    prompt.messageType == YgoConstants.MSG_SELECT_EFFECTYN && prompt.promptCardCode == copernicus);
+                duel.SubmitResponseInt(trigger.messageType == YgoConstants.MSG_SELECT_EFFECTYN
+                    ? 1 : trigger.candidates.FindIndex(card => card.code == copernicus));
+                var mill = Drive(duel, prompt => prompt.SelectionHint == DuelTactics.SendToGrave);
+                var pilot = Smart();
+                var millChoice = pilot.ComputeResponse(duel, mill);
+                int lanceFromDeck = mill.candidates.FindIndex(card => card.code == lance);
+                Require(lanceFromDeck >= 0 && millChoice.SequenceEqual(DuelSession.PackCardSelection(lanceFromDeck)),
+                    "Copernicus did not prepare Lance Soldier when the active contract would be lethal.");
+                duel.SubmitResponse(millChoice);
+                var freshIdle = Drive(duel, IsIdle);
+                int launch = freshIdle.activatable.FindIndex(card => card.code == lance && card.location == YgoConstants.LOCATION_GRAVE);
+                byte[] response = pilot.ComputeResponse(duel, freshIdle);
+                Require(launch >= 0 && Read(response) == ((launch << 16) | 5), "AI failed to use the available Lance Soldier rescue.");
+                duel.SubmitResponse(response);
+                var destroy = Drive(duel, prompt => prompt.SelectionHint == DuelTactics.Destroy);
+                int contract = destroy.candidates.FindIndex(card => card.code == gate);
+                byte[] target = pilot.ComputeResponse(duel, destroy);
+                Require(contract >= 0 && target.SequenceEqual(DuelSession.PackCardSelection(contract)),
+                    "Lance Soldier targeted a friendly monster while the lethal contract was available.");
+                duel.SubmitResponse(target);
+                Drive(duel, IsIdle);
+                var rescued = duel.Players[duel.AiPlayerIndex];
+                Require(duel.RetryCount == 0 && rescued.lp == 500 && rescued.szone.All(card => card?.code != gate) &&
+                    rescued.mzone.Any(card => card?.code == lance), "Lance Soldier did not complete the rescue.");
+            }
+        }
+
+        private static void VerifyLamiaPaysInactiveContract()
+        {
+            const uint gate = 46372010, lamia = 19580308, differentDimension = 54936778, littleKnight = 29301450;
+            using var duel = new DuelSession();
+            typeof(DuelSession).GetProperty(nameof(DuelSession.TurnPlayer)).SetValue(duel, (byte)1);
+            typeof(DuelSession).GetProperty(nameof(DuelSession.CurrentPhase)).SetValue(duel, YgoConstants.PHASE_MAIN1);
+            var own = duel.Players[1];
+            own.lp = 4400;
+            own.szone[1] = FieldMonster(differentDimension, 1);
+            own.szone[2] = FieldMonster(gate, 2);
+            duel.Players[0].mzone[5] = FieldMonster(littleKnight, 5);
+            var cost = new DuelPrompt { messageType = YgoConstants.MSG_SELECT_CARD, playerId = 1,
+                min = 1, max = 1, SelectionHint = DuelTactics.SendToGrave };
+            cost.candidates.Add(new SelectableCardItem { code = DddTurnPlan.Entities, controller = 1,
+                location = YgoConstants.LOCATION_HAND, sequence = 1 });
+            cost.candidates.Add(new SelectableCardItem { code = differentDimension, controller = 1,
+                location = YgoConstants.LOCATION_SZONE, sequence = 1 });
+            cost.candidates.Add(new SelectableCardItem { code = gate, controller = 1,
+                location = YgoConstants.LOCATION_SZONE, sequence = 2 });
+
+            int? Pay() => DddTurnPlan.ChooseContractRescueCard(duel, cost, lamia);
+            Require(Pay() == 1, "Lamia left two maintenance payments while an unusable Contract could pay the cost.");
+            own.grave.Add(FieldMonster(DddTurnPlan.Entities));
+            Require(Pay() == null, "Lamia spent a Contract whose banish effect the hand payment could enable.");
+            own.grave.Add(FieldMonster(gate));
+            Require(Pay() == null, "Lamia spent a Contract with both banish costs already available.");
+            own.grave.Clear();
+            cost.candidates.RemoveAt(1);
+            Require(Pay() == null, "Lamia spent the live Gate when only the unusable Contract warranted early payment.");
+            cost.candidates.Insert(1, new SelectableCardItem { code = differentDimension, controller = 1,
+                location = YgoConstants.LOCATION_SZONE, sequence = 1 });
+            duel.Players[0].mzone[5] = null;
+            Require(Pay() == null, "Lamia anticipated damage from an attacker that was not on the public field.");
+        }
+
+        private static void VerifyDuplicateGateKeepsOneUpkeep()
+        {
+            const uint gate = 46372010;
+            using var duel = new DuelSession();
+            typeof(DuelSession).GetProperty(nameof(DuelSession.CurrentPhase)).SetValue(duel, YgoConstants.PHASE_MAIN1);
+            var own = duel.Players[0];
+            own.lp = 5200;
+            own.szone[2] = FieldMonster(gate, 2);
+            var prompt = new DuelPrompt { messageType = YgoConstants.MSG_SELECT_IDLECMD, canEp = true };
+            var newCopy = new SelectableCardItem { code = gate, location = YgoConstants.LOCATION_HAND };
+            var existingSearch = new SelectableCardItem
+            {
+                code = gate, location = YgoConstants.LOCATION_SZONE, sequence = 2, description = (ulong)gate << 20
+            };
+            prompt.activatable.Add(newCopy);
+            prompt.activatable.Add(existingSearch);
+
+            Require(!DuelTactics.CanActivate(duel, prompt, newCopy) && DuelTactics.CanActivate(duel, prompt, existingSearch),
+                "A second Gate charged upkeep despite the first copy offering the same once-per-turn search.");
+            var master = TacticalAI.CreateMasterOpponent(null, null);
+            Require(Read(master.ComputeWithoutSpeculation(duel, prompt)) == (1 << 16 | 5),
+                "Master did not search with the existing Gate instead of placing the hand copy.");
+            prompt.activatable.Remove(existingSearch);
+            Require(!DuelTactics.CanActivate(duel, prompt, newCopy),
+                "The extra copy was placed even after its shared search had already been used.");
+
+            own.szone[2].effectsDisabled = true;
+            Require(DuelTactics.CanActivate(duel, prompt, newCopy),
+                "A negated Gate blocked a live replacement.");
+        }
+
+        private static void VerifyAttacksBeforeThirdContract()
+        {
+            const uint gate = 46372010, spiritKing = 32665564, differentDimension = 54936778;
+            const uint littleKnight = 29301450, wyverburster = 99234526, lamia = 19580308;
+            using var duel = new DuelSession();
+            typeof(DuelSession).GetProperty(nameof(DuelSession.CurrentPhase)).SetValue(duel, YgoConstants.PHASE_MAIN1);
+            typeof(DuelSession).GetProperty(nameof(DuelSession.TurnNumber)).SetValue(duel, 6);
+            var own = duel.Players[0];
+            own.lp = 3300;
+            own.mzone[1] = FieldMonster(littleKnight, 1);
+            own.szone[2] = FieldMonster(spiritKing, 2);
+            own.szone[3] = FieldMonster(differentDimension, 3);
+            var rival = duel.Players[1];
+            rival.lp = 3400;
+            rival.banished.Add(FieldMonster(wyverburster));
+            var returning = new HashSet<(byte, byte, uint, uint?)> { (1, 1, wyverburster, null) };
+            typeof(DuelSession).GetField("_temporaryAttackers", BindingFlags.Instance | BindingFlags.NonPublic)
+                .SetValue(duel, returning);
+
+            var prompt = new DuelPrompt { messageType = YgoConstants.MSG_SELECT_IDLECMD, canBp = true, canEp = true };
+            var newGate = new SelectableCardItem { code = gate, location = YgoConstants.LOCATION_HAND };
+            prompt.activatable.Add(newGate);
+            var master = TacticalAI.CreateMasterOpponent(null, null);
+            Require(!DuelTactics.CanActivate(duel, prompt, newGate) && Read(master.ComputeWithoutSpeculation(duel, prompt)) == 6,
+                "Master added a third upkeep before taking an open attack against public returning pressure.");
+            typeof(DuelSession).GetProperty(nameof(DuelSession.CurrentPhase)).SetValue(duel, YgoConstants.PHASE_MAIN2);
+            prompt.canBp = false;
+            Require(!DuelTactics.CanActivate(duel, prompt, newGate), "The same risky Contract was delayed only until Main Phase 2.");
+
+            prompt.activatable.Add(Effect(lamia, 0, YgoConstants.LOCATION_HAND));
+            Require(DuelTactics.CanActivate(duel, prompt, newGate), "A legal Contract payment did not preserve the Gate option.");
+            prompt.activatable.RemoveAt(1);
+            own.lp = 4300;
+            Require(DuelTactics.CanActivate(duel, prompt, newGate), "The third Contract was blocked with sufficient life.");
+            own.lp = 3300;
+            returning.Clear();
+            Require(DuelTactics.CanActivate(duel, prompt, newGate), "An unproven attacker was treated as returning pressure.");
         }
 
         private static void VerifyDddContractPlacement()
@@ -1541,12 +2967,12 @@ namespace YGOPortable.Editor
             Require(DuelTactics.CanActivate(duel, prompt, contract),
                 "Swirl Slime's offered D/D/D Fusion effect did not count as an eligible follow-up.");
 
-            const uint gate = 46372010, spiritKing = 32665564, lamia = 19580308, blueEyes = 89631139;
+            const uint gate = 46372010, swampKing = 73360025, lamia = 19580308, blueEyes = 89631139;
             own.lp = 4500;
             own.mzone[5] = null;
             own.szone[2] = FieldMonster(gate, 2);
             duel.Players[1].mzone[1] = FieldMonster(blueEyes, 1);
-            var extraUpkeep = new SelectableCardItem { code = spiritKing, location = YgoConstants.LOCATION_HAND };
+            var extraUpkeep = new SelectableCardItem { code = swampKing, location = YgoConstants.LOCATION_HAND };
             Require(!DuelTactics.CanActivate(duel, prompt, extraUpkeep),
                 "A new contract ignored the visible attack that could leave the combined upkeep lethal.");
             own.lp = 3500;
@@ -1573,6 +2999,237 @@ namespace YGOPortable.Editor
             Require(DddTurnPlan.PreferEntitiesPayoffOverDraw(duel, triggers, 0) == -1,
                 "The projection chained an unknown draw over the public Xyz payoff.");
             Debug.Log("[VERIFY DDD CONTRACT PLACEMENT] No payoff, Link, Xyz, Fusion, lethal upkeep and Patent License passed.");
+        }
+
+        private static void VerifyNativeMillenniumShieldOrdering()
+        {
+            const uint shield = 1164211, golem = 74169516, ankh = 37613663, droll = 94145021;
+            foreach (var (life, withAnkh, openingAnkh, withDroll) in new[]
+            {
+                (8000, true, false, false), (2000, true, false, false), (8000, true, true, false),
+                (8000, false, false, false), (8000, true, false, true),
+            })
+            {
+                using var duel = new DuelSession();
+                bool ready = false;
+                var main = Deck(shield, golem, withAnkh ? ankh : GeminiElf, Reinforcement, Stratos);
+                for (ulong n = 1; n <= 100 && !ready; n++)
+                {
+                    Require(duel.StartNewDuel(main, Empty, Deck(droll, GeminiElf), Empty, startingLp: life,
+                        seed: new[] { n * 29 + 101, n * 47 + 7, n * 71 + 13, n * 97 + 3 }),
+                        "The native Millennium Shield fixture could not start.");
+                    var hand = duel.Players[0].hand;
+                    ready = hand.Any(card => card.code == shield) && hand.Any(card => card.code == golem) &&
+                        openingAnkh == hand.Any(card => card.code == ankh) &&
+                        (!withDroll || hand.Any(card => card.code == Reinforcement) && duel.Players[1].hand.Any(card => card.code == droll));
+                }
+                Require(ready, "Missing Millennium Shield fixture opening cards.");
+                Drive(duel, IsIdle);
+                SubmitIdle(duel, 5, shield);
+                Drive(duel, IsIdle);
+                SubmitIdle(duel, 5, golem);
+                if (withDroll)
+                {
+                    Drive(duel, IsIdle);
+                    SubmitIdle(duel, 5, Reinforcement);
+                    var search = Drive(duel, prompt => prompt.SelectionHint == DuelTactics.AddToHand);
+                    duel.SubmitResponse(DuelSession.PackCardSelection(search.candidates.FindIndex(card => card.code == Stratos)));
+                    var lockPrompt = Drive(duel, prompt => IncludesChainEffect(prompt, droll));
+                    duel.SubmitResponseInt(lockPrompt.candidates.FindIndex(card => card.code == droll));
+                }
+
+                var idle = Drive(duel, IsIdle);
+                Require(duel.HasResolvedDrollThisTurn == withDroll, "Only a resolved Droll should record the current search lock.");
+                int effectIndex = idle.activatable.FindIndex(card => card.code == golem && card.location == YgoConstants.LOCATION_SZONE);
+                bool expectShield = life > 2000 && withAnkh && !openingAnkh && !withDroll;
+                if (effectIndex < 0)
+                {
+                    Require(life == 2000 && !expectShield, "A payable Golem must be present in the Millennium fixture.");
+                    continue;
+                }
+                int? order = DuelDeckStrategy.ChooseShieldBeforeMillenniumPayment(duel, idle, idle.activatable[effectIndex]);
+                Require(order.HasValue == expectShield, $"Unexpected Shield priority at {life} LP, Ankh in deck {withAnkh}, " +
+                    $"Ankh in opening hand {openingAnkh}, Droll {withDroll}.");
+                var ai = TacticalAI.CreateMasterOpponent(null, null);
+                byte[] chosen = ai.ComputeComboResponse(duel, idle, effectIndex << 16 | 5);
+                Require(Read(chosen) == ((order ?? effectIndex) << 16 | 5), "The live AI did not follow the Millennium payment order.");
+                if (!expectShield)
+                {
+                    if (withDroll)
+                    {
+                        duel.SubmitResponseInt(7);
+                        Drive(duel, IsIdle);
+                        Require(!duel.HasResolvedDrollThisTurn, "Droll's search lock did not expire with the turn.");
+                    }
+                    continue;
+                }
+
+                duel.SubmitResponse(chosen);
+                var optionalSearch = Drive(duel, prompt => prompt.messageType is YgoConstants.MSG_SELECT_YESNO or YgoConstants.MSG_SELECT_EFFECTYN);
+                duel.SubmitResponse(ai.ComputeResponse(duel, optionalSearch));
+                idle = Drive(duel, IsIdle, selected: ankh);
+                Require(duel.Players[0].hand.Any(card => card.code == ankh), "Shield did not find Ankh in the native duel.");
+                SubmitIdle(duel, 5, golem);
+                var cost = Drive(duel, prompt => prompt.messageType == YgoConstants.MSG_SELECT_OPTION);
+                byte[] reveal = ai.ComputeResponse(duel, cost);
+                Require(cost.options[Read(reveal)] == ((ulong)golem << 20 | 3), "Golem did not choose the real Ankh reveal option.");
+                duel.SubmitResponse(reveal);
+                Drive(duel, IsIdle, selected: ankh);
+                Require(duel.RetryCount == 0 && duel.Players[0].lp == life - 2000 &&
+                    duel.Players[0].mzone.Any(card => card?.code == golem), "Shield-first failed to save the second 2000 LP cost.");
+            }
+            Debug.Log("[VERIFY MILLENNIUM SHIELD] Search before paying twice; preserves existing Ankh, missing Ankh, low LP and Droll.");
+        }
+
+        private static void VerifyNativeZeroKingContractPlacement()
+        {
+            const uint zeroKing = 32665564, gate = 46372010, lilith = 12822541;
+            const uint littleKnight = 29301450, laundering = 46259438;
+            var main = Deck(zeroKing, lilith, laundering, GeminiElf);
+            foreach (bool withLaundering in new[] { false, true })
+            {
+                using var duel = new DuelSession();
+                bool ready = false;
+                for (ulong n = 1; n <= 100 && !ready; n++)
+                {
+                    Require(duel.StartNewDuel(Deck(GeminiElf), Empty, main, new[] { littleKnight }, p0GoesFirst: false,
+                        seed: new[] { n * 29 + 101, n * 47 + 7, n * 71 + 13, n * 97 + 3 },
+                        opponentOpening: new DuelOpening(9000, 5, gate, destinyUses: 0, deckMonster: littleKnight)),
+                        "The native Zero King placement fixture could not start.");
+                    var hand = duel.Players[0].hand;
+                    ready = hand.Any(card => card.code == zeroKing) &&
+                        hand.Any(card => card.code == (withLaundering ? laundering : lilith));
+                }
+                Require(ready, "The native Zero King fixture did not draw the placement and its required follow-up.");
+                var idle = Drive(duel, IsIdle);
+                var placement = idle.activatable.First(card => card.code == zeroKing);
+                Require(!DuelTactics.CanActivate(duel, idle, placement),
+                    "Zero King was played while the only monster was a generic Link with no D/D conversion available.");
+
+                if (withLaundering)
+                {
+                    SubmitIdle(duel, 4, laundering);
+                    Drive(duel, IsIdle);
+                    duel.SubmitResponseInt(7);
+                    Drive(duel, IsIdle);
+                    duel.SubmitResponseInt(7);
+                }
+                else SubmitIdle(duel, 0, lilith);
+
+                idle = Drive(duel, IsIdle);
+                placement = idle.activatable.First(card => card.code == zeroKing && card.location == YgoConstants.LOCATION_HAND);
+                Require(DuelTactics.CanActivate(duel, idle, placement),
+                    "Zero King placement was blocked despite its live D/D target or the available Laundering payoff.");
+                SubmitIdle(duel, 5, zeroKing);
+                idle = Drive(duel, IsIdle);
+                if (withLaundering)
+                {
+                    int life = duel.Players[0].lp;
+                    SubmitIdle(duel, 5, laundering);
+                    Drive(duel, IsIdle);
+                    Require(duel.Players[0].lp == life + 2000 && duel.Players[0].szone.All(card => card?.code != zeroKing),
+                        "Laundering did not clear both Contracts and recover their LP in the native duel.");
+                }
+                else
+                {
+                    var ignition = idle.activatable.Single(card => card.code == zeroKing && card.location == YgoConstants.LOCATION_SZONE);
+                    Require(DuelTactics.CanActivate(duel, idle, ignition), "The face-up Zero King ignition was blocked.");
+                    duel.SubmitResponseInt(idle.activatable.IndexOf(ignition) << 16 | 5);
+                    var target = Drive(duel, prompt => prompt.SelectionHint == DuelTactics.Destroy);
+                    int material = target.candidates.FindIndex(card => card.code == lilith);
+                    Require(material >= 0, "Zero King could not select its native D/D target.");
+                    duel.SubmitResponse(DuelSession.PackCardSelection(material));
+                    Drive(duel, IsIdle, selected: lilith);
+                    Require(duel.Players[0].mzone.Any(card => card?.code == lilith) &&
+                        duel.Players[0].grave.Any(card => card.code == lilith), "The native D/D conversion did not resolve.");
+                    duel.SubmitResponseInt(7);
+                    Drive(duel, IsIdle);
+                    duel.SubmitResponseInt(7);
+                    var upkeep = Drive(duel, prompt => IncludesChainEffect(prompt, zeroKing));
+                    var mandatory = upkeep.candidates.Single(card => card.code == zeroKing);
+                    Require(upkeep.forced && !DddTurnPlan.ShouldAvoidContractPlacement(duel, upkeep, mandatory),
+                        "The mandatory Zero King upkeep was mistaken for a new placement.");
+                }
+                Require(duel.RetryCount == 0, "The Zero King placement test sent an illegal response.");
+            }
+            Debug.Log("[VERIFY NATIVE ZERO KING] Held unused placement, resolved an offered D/D conversion and Laundering, kept mandatory upkeep.");
+        }
+
+        private static void VerifyNativeZeroMachinexContractPlacement()
+        {
+            const uint zeroMachinex = 20715411, gate = 46372010, differentDimension = 54936778, hamon = 32491822;
+            const uint caesar = 3758046, machinex = 46593546;
+            var deck = Enumerable.Repeat(hamon, 35).Concat(Enumerable.Repeat(zeroMachinex, 3))
+                .Concat(new[] { gate, DddTurnPlan.Entities }).ToArray();
+            foreach (var (life, withXyzFollowup, expected) in new[]
+            {
+                (2400, false, gate), (3400, false, gate), (8000, false, DddTurnPlan.Entities),
+                (3400, true, DddTurnPlan.Entities),
+            })
+            {
+                using var duel = new DuelSession();
+                bool ready = false;
+                for (ulong n = 1; n <= 100 && !ready; n++)
+                {
+                    Require(duel.StartNewDuel(Deck(GeminiElf), Empty, deck, withXyzFollowup ? new[] { caesar, machinex } : Empty,
+                        p0GoesFirst: false,
+                        seed: new[] { n * 29 + 101, n * 47 + 7, n * 71 + 13, n * 97 + 3 },
+                        opponentOpening: new DuelOpening(life + (withXyzFollowup ? 2000 : 1000), 5, differentDimension,
+                            destinyUses: 0, deckMonster: withXyzFollowup ? caesar : 0)),
+                        "The native Zero Machinex fixture could not start.");
+                    var hand = duel.Players[0].hand;
+                    ready = hand.Any(card => card.code == zeroMachinex) &&
+                        hand.All(card => card.code != DddTurnPlan.Entities && card.code != gate);
+                }
+                Require(ready, "The fixture must draw Zero Machinex with one active Contract and leave both choices in Deck.");
+                Drive(duel, IsIdle);
+                if (withXyzFollowup)
+                {
+                    duel.SubmitResponseInt(7);
+                    Drive(duel, IsIdle);
+                    SubmitIdle(duel, 0, GeminiElf);
+                    Drive(duel, IsIdle);
+                    duel.SubmitResponseInt(7);
+                    Drive(duel, IsIdle);
+                }
+                Require(duel.Players[0].lp == life && duel.Players[0].szone.Any(card => card?.code == differentDimension && card.IsFaceUp),
+                    "The starting Contract must register its 1000 LP upkeep.");
+                SubmitIdle(duel, 5, zeroMachinex);
+                var idle = Drive(duel, IsIdle);
+                var ai = TacticalAI.CreateMasterOpponent(null, null);
+                int activation = idle.activatable.FindIndex(card => card.code == zeroMachinex);
+                Require(activation >= 0, "Zero Machinex must be able to place a Contract from the Deck.");
+                int action = activation << 16 | 5;
+                byte[] activate = ai.ComputeComboResponse(duel, idle, action);
+                Require(Read(activate) == action, "The live AI did not accept the offered Zero Machinex activation.");
+                duel.SubmitResponse(activate);
+                var choice = Drive(duel, prompt => prompt.messageType == YgoConstants.MSG_SELECT_CARD);
+                Require(choice.SelectionHint == 527 && choice.candidates.Any(card => card.code == DddTurnPlan.Entities) &&
+                    choice.candidates.Any(card => card.code == gate),
+                    "Zero Machinex must expose the real Deck-to-Spell/Trap placement with both Contracts selectable.");
+                int target = choice.candidates.FindIndex(card => card.code == expected);
+                var answer = ai.ComputeResponse(duel, choice);
+                Require(answer.SequenceEqual(TacticalAI.EncodePlannedSelection(choice, target)),
+                    $"Zero Machinex should select Contract {expected} at {life} LP with Xyz follow-up {withXyzFollowup}.");
+                duel.SubmitResponse(answer);
+                Drive(duel, IsIdle);
+                Require(duel.RetryCount == 0 && duel.Players[0].szone.Any(card => card?.code == expected && card.IsFaceUp),
+                    $"The engine did not accept and immediately place Contract {expected} face-up.");
+                if (withXyzFollowup)
+                {
+                    SubmitIdle(duel, 1, machinex);
+                    var payoff = Drive(duel, prompt => IncludesChainEffect(prompt, DddTurnPlan.Entities));
+                    duel.SubmitResponseInt(payoff.candidates.FindIndex(card => card.code == DddTurnPlan.Entities));
+                    var banish = Drive(duel, prompt => prompt.SelectionHint == DuelTactics.Banish);
+                    int gemini = banish.candidates.FindIndex(card => card.code == GeminiElf);
+                    Require(gemini >= 0, "The direct Entities placement must offer the rival monster as an Xyz payoff.");
+                    duel.SubmitResponse(TacticalAI.EncodePlannedSelection(banish, gemini));
+                    Drive(duel, IsIdle);
+                    Require(duel.RetryCount == 0 && duel.Players[1].banished.Any(card => card.code == GeminiElf),
+                        "The direct Entities placement did not resolve its Xyz payoff.");
+                }
+            }
+            Debug.Log("[VERIFY NATIVE ZERO MACHINEX] Gate under upkeep risk; Entities at 8000 LP and with a live Xyz payoff.");
         }
 
         private static void VerifyNativeEntitiesPayoff()
@@ -1618,6 +3275,303 @@ namespace YGOPortable.Editor
             }
             Require(paid && duel.RetryCount == 0, "The native contract did not realize its planned Xyz removal.");
             Debug.Log("[VERIFY NATIVE ENTITIES] Machinex unlocked public removal without following an unknown draw in the projection.");
+        }
+
+        private static void VerifyMachinexBeforeEnd()
+        {
+            const uint gate = 46372010, caesar = 3758046, machinex = 46593546;
+            const uint arcPendulum = 14105623, blueEyes = 89631139;
+            using var duel = new DuelSession();
+            typeof(DuelSession).GetProperty(nameof(DuelSession.CurrentPhase)).SetValue(duel, YgoConstants.PHASE_MAIN2);
+            var own = duel.Players[0];
+            var rival = duel.Players[1];
+            own.lp = 1900;
+            own.mzone[1] = FieldMonster(caesar, 1);
+            var contract = FieldMonster(gate, 2);
+            contract.location = YgoConstants.LOCATION_SZONE;
+            own.szone[2] = contract;
+            rival.mzone[0] = FieldMonster(blueEyes);
+            var source = FieldMonster(arcPendulum);
+            source.location = YgoConstants.LOCATION_SZONE;
+            source.type = YgoConstants.TYPE_SPELL | YgoConstants.TYPE_PENDULUM;
+            rival.szone[0] = source;
+            var prompt = new DuelPrompt { messageType = YgoConstants.MSG_SELECT_IDLECMD, canEp = true };
+            var option = new SelectableCardItem { code = machinex, location = YgoConstants.LOCATION_EXTRA };
+            prompt.spSummonable.Add(option);
+            int? Choose() => DddTurnPlan.ChooseMachinexBeforeEnd(duel, prompt, _ => true);
+
+            Require(Choose() == 0, "Main Phase 2 passed on a one-material Machinex with public targets and dangerous upkeep.");
+            Require(DddTurnPlan.ChooseMachinexBeforeEnd(duel, prompt, _ => false) == null,
+                "The defense ignored a known restriction on the summon.");
+            rival.szone[0] = null;
+            Require(Choose() == null, "Machinex expected an activation from an unknown opposing card.");
+            rival.szone[0] = source;
+            own.szone[2] = null;
+            Require(Choose() == null, "A one-material Machinex was preferred despite lacking a Contract for payment.");
+            own.szone[2] = contract;
+            own.lp = 8000;
+            Require(Choose() == null, "The emergency overlay replaced the normal decision at safe LP.");
+            own.lp = 1900;
+            prompt.spSummonable.Clear();
+            Require(Choose() == null, "The defense attempted a summon the engine did not offer.");
+            prompt.spSummonable.Add(option);
+            own.mzone[2] = FieldMonster(caesar, 2);
+            Require(Choose() == null, "The emergency defense assumed which of two D/D/D materials would be used.");
+        }
+
+        private static void VerifyNativeMachinexUpkeepPayment()
+        {
+            const uint caesar = 3758046, machinex = 46593546, cerberus = 39153655, gate = 46372010;
+            uint entities = DddTurnPlan.Entities;
+            var ddd = Enumerable.Repeat(cerberus, 34).Concat(Enumerable.Repeat(gate, 3))
+                .Concat(Enumerable.Repeat(entities, 3)).ToArray();
+            var rival = Enumerable.Repeat(Stratos, 40).ToArray();
+            foreach (int life in new[] { 3300, 8000 })
+            {
+                using var duel = new DuelSession();
+                bool ready = false;
+                for (ulong n = 1; n <= 100 && !ready; n++)
+                {
+                    Require(duel.StartNewDuel(rival, Empty, ddd, new[] { caesar, machinex }, p0GoesFirst: false,
+                        seed: new[] { n * 29 + 101, n * 47 + 7, n * 71 + 13, n * 97 + 3 },
+                        opponentOpening: new DuelOpening(life, 5, cerberus)), "Could not start the Machinex cost fixture.");
+                    var hand = duel.Players[0].hand;
+                    ready = hand.Any(card => card.code == cerberus) && hand.Any(card => card.code == gate) &&
+                        hand.Any(card => card.code == entities);
+                }
+                Require(ready, "Machinex could not draw both contract costs and its second Xyz material.");
+                Drive(duel, IsIdle);
+                SubmitIdle(duel, 0, cerberus);
+                Drive(duel, IsIdle);
+                SubmitIdle(duel, 1, caesar);
+                Drive(duel, IsIdle);
+                SubmitIdle(duel, 1, machinex);
+                Drive(duel, IsIdle);
+                SubmitIdle(duel, 5, gate);
+                Drive(duel, IsIdle);
+                SubmitIdle(duel, 5, entities);
+                Drive(duel, IsIdle);
+                duel.SubmitResponseInt(7);
+                Drive(duel, IsIdle);
+                SubmitIdle(duel, 0, Stratos);
+                var start = Drive(duel, p => p.playerId == 1 &&
+                    (p.messageType == YgoConstants.MSG_SELECT_EFFECTYN && p.promptCardCode == Stratos ||
+                     p.messageType == YgoConstants.MSG_SELECT_CHAIN && p.candidates.Any(card => card.code == Stratos)));
+                duel.SubmitResponseInt(start.messageType == YgoConstants.MSG_SELECT_EFFECTYN ? 1 :
+                    start.candidates.FindIndex(card => card.code == Stratos));
+                var chain = Drive(duel, p => p.playerId == 0 && p.messageType == YgoConstants.MSG_SELECT_CHAIN &&
+                    p.candidates.Any(card => card.code == machinex));
+                duel.SubmitResponseInt(chain.candidates.FindIndex(card => card.code == machinex));
+                var option = Drive(duel, p => p.messageType == YgoConstants.MSG_SELECT_OPTION);
+                ulong expected = ((ulong)machinex << 20) | (life == 3300 ? 5u : 4u);
+                var ai = Smart();
+                int choice = Read(ai.ComputeResponse(duel, option));
+                Require(option.options.Count == 2 && option.options[choice] == expected,
+                    $"Machinex selected the wrong payment at {life} LP.");
+                duel.SubmitResponseInt(choice);
+                var payment = Drive(duel, p => p.messageType == YgoConstants.MSG_SELECT_CARD);
+                var answer = ai.ComputeResponse(duel, payment);
+                if (life == 3300)
+                {
+                    int expensive = payment.candidates.FindIndex(card => card.code == entities);
+                    Require(expensive >= 0 && payment.SelectionHint == DuelTactics.Destroy &&
+                        answer.SequenceEqual(DuelSession.PackCardSelection(expensive)),
+                        "Machinex did not remove the higher-upkeep contract.");
+                }
+                duel.SubmitResponse(answer);
+                Drive(duel, IsIdle);
+                var own = duel.Players[0];
+                Require(duel.RetryCount == 0 && own.szone.Any(card => card?.code == gate) &&
+                    own.szone.Any(card => card?.code == entities) == (life == 8000) &&
+                    own.mzone.Any(card => card?.code == machinex && card.overlayCodes.Contains(Stratos)),
+                    "Machinex failed to attach the opposing monster or left the wrong contracts.");
+            }
+            Debug.Log("[VERIFY NATIVE MACHINEX] Heavy upkeep paid with a contract; comfortable LP kept both contracts.");
+        }
+
+        private static void VerifySolemnStrikeKeepsContractLife()
+        {
+            const uint gate = 46372010, machinex = 46593546, joker = 40318957, dragoRemora = 9000988;
+            const uint guitartle = 64207696;
+            const uint strike = DuelTactics.SolemnStrike;
+            foreach (int life in new[] { 2400, 2501 })
+            {
+                using var duel = new DuelSession();
+                OpenStrikeFixture(duel, life, Deck(joker, dragoRemora));
+                SubmitIdle(duel, 0, joker);
+                var search = Drive(duel, p => p.playerId == 1 &&
+                    (p.messageType == YgoConstants.MSG_SELECT_EFFECTYN && p.promptCardCode == joker || IncludesChainEffect(p, joker)));
+                duel.SubmitResponseInt(search.messageType == YgoConstants.MSG_SELECT_EFFECTYN ? 1 :
+                    search.candidates.FindIndex(card => card.code == joker));
+                var chain = Drive(duel, p => p.playerId == 0 && IncludesChainEffect(p, strike));
+                int strikeIndex = chain.candidates.FindIndex(card => card.code == strike);
+                int machinexIndex = chain.candidates.FindIndex(card => card.code == machinex);
+                Require(machinexIndex >= 0 && duel.Players[0].lp == life &&
+                    DuelTactics.CanActivate(duel, chain, chain.candidates[strikeIndex]) == (life == 2501),
+                    $"Solemn Strike did not account for the next Gate upkeep at {life} LP.");
+                if (life == 2501) continue;
+
+                var attachment = chain.candidates[machinexIndex];
+                chain.candidates.RemoveAt(machinexIndex);
+                Require(DuelTactics.CanActivate(duel, chain, chain.candidates.First(card => card.code == strike)),
+                    "The upkeep guard blocked the only available answer to the current effect.");
+                chain.candidates.Insert(machinexIndex, attachment);
+
+                var ai = TacticalAI.CreateMasterOpponent(DuelAiPolicy.LoadIncluded(), LinkComboPolicy.LoadIncluded());
+                Require(Read(ai.ComputeWithoutSpeculation(duel, chain)) == machinexIndex,
+                    "The Master did not use the legal Machinex attachment instead of paying life.");
+                duel.SubmitResponseInt(machinexIndex);
+                Drive(duel, IsIdle, dragoRemora);
+                Require(duel.RetryCount == 0 && duel.Players[0].lp == life &&
+                    duel.Players[0].szone.All(card => card?.code != gate) &&
+                    duel.Players[0].mzone.Any(card => card?.code == machinex && card.overlayCodes.Contains(joker)),
+                    "Machinex did not attach the search monster and use Gate without spending life.");
+                duel.SubmitResponseInt(7);
+                Drive(duel, IsIdle);
+                Require(duel.TurnNumber == 3 && duel.Players[0].lp == life,
+                    "The player did not survive the next Standby Phase with the saved life.");
+            }
+
+            using (var duel = new DuelSession())
+            {
+                OpenStrikeFixture(duel, 2400, Deck(joker, guitartle, dragoRemora));
+                SubmitIdle(duel, 5, joker);
+                Drive(duel, IsIdle);
+                SubmitIdle(duel, 5, guitartle);
+                var idle = Drive(duel, IsIdle);
+                Require(idle.spSummonable.Count == 1, "The opponent did not offer the Pendulum Summon procedure.");
+                duel.SubmitResponseInt(1);
+                var bodies = Drive(duel, p => p.messageType == YgoConstants.MSG_SELECT_UNSELECT_CARD);
+                int defender = bodies.candidates.FindIndex(card => card.code == dragoRemora);
+                Require(defender >= 0, "Pendulum Summon did not offer Drago Remora from the hand.");
+                duel.SubmitResponse(TacticalAI.EncodePlannedSelection(bodies, defender));
+                var next = Drive(duel, p => p.messageType is YgoConstants.MSG_SELECT_UNSELECT_CARD or YgoConstants.MSG_SELECT_POSITION);
+                if (next.messageType == YgoConstants.MSG_SELECT_UNSELECT_CARD)
+                {
+                    Require(next.finishable, "The opponent could not finish a one-monster Pendulum Summon.");
+                    duel.SubmitResponseInt(-1);
+                    Drive(duel, p => p.messageType == YgoConstants.MSG_SELECT_POSITION);
+                }
+                duel.SubmitResponseInt((int)YgoConstants.POS_FACEUP_DEFENSE);
+                var chain = Drive(duel, p => p.playerId == 0 && IncludesChainEffect(p, strike));
+                var summoned = duel.GetSingleVisiblePendingSummon(1);
+                Require(summoned is { code: dragoRemora, IsDefense: true } && duel.CurrentChain.Count == 0,
+                    "The expected no-chain summon-negation window was missing.");
+                var effect = chain.candidates.First(card => card.code == strike);
+                Require(!DuelTactics.CanActivate(duel, chain, effect), "Strike spent life on a lone harmless defender.");
+                uint position = summoned.position;
+                summoned.position = YgoConstants.POS_FACEUP_ATTACK;
+                Require(DuelTactics.CanActivate(duel, chain, effect), "Strike denied the response to an attacking summon.");
+                summoned.position = position;
+                byte[] response = Smart().ComputeResponse(duel, chain);
+                Require(Read(response) == -1, "The AI did not pass the harmless summon.");
+                duel.SubmitResponse(response);
+                Drive(duel, IsIdle);
+                duel.SubmitResponseInt(7);
+                Drive(duel, IsIdle);
+                Require(duel.TurnNumber == 3 && duel.Players[0].lp == 1400 && duel.RetryCount == 0,
+                    "The player did not survive the known Contract upkeep after allowing the summon.");
+            }
+            Debug.Log("[VERIFY STRIKE CONTRACT UPKEEP] Used Machinex and passed a lone defender at 2400 LP; allowed Strike at 2501 LP.");
+
+            void OpenStrikeFixture(DuelSession duel, int life, uint[] rivalDeck)
+            {
+                Require(duel.StartNewDuel(rivalDeck, Empty, Deck(gate, strike), Empty, p0GoesFirst: false,
+                    seed: new[] { 17UL, 29UL, 71UL, 97UL }, opponentOpening: new DuelOpening(life, 5, machinex, destinyUses: 0)),
+                    "Could not start the Solemn Strike and contract fixture.");
+                Drive(duel, IsIdle);
+                SubmitIdle(duel, 5, gate);
+                Drive(duel, IsIdle);
+                SubmitIdle(duel, 4, strike);
+                Drive(duel, IsIdle);
+                duel.SubmitResponseInt(7);
+                Drive(duel, IsIdle);
+            }
+        }
+
+        private static void VerifyDifferentDimensionContractEmergency()
+        {
+            const uint trap = 54936778, gate = 46372010, handDestruction = 74519184, attacker = 78658564;
+            const uint machinex = 46593546, masquerena = 65741786;
+            foreach (uint defender in new[] { machinex, masquerena })
+            {
+                using var duel = new DuelSession();
+                bool ready = false;
+                for (ulong seed = 1; seed <= 40 && !ready; seed++)
+                {
+                    Require(duel.StartNewDuel(Deck(attacker), Empty, Deck(gate, trap, handDestruction), Empty, p0GoesFirst: false,
+                        seed: new[] { seed, 29UL, 71UL, 97UL }, opponentOpening: new DuelOpening(1000, 5, defender, destinyUses: 0)),
+                        "Could not start the Different-Dimension Contract fixture.");
+                    var hand = duel.Players[0].hand;
+                    ready = hand.Count(card => card.code == gate) >= 2 && hand.Any(card => card.code == trap) &&
+                        hand.Any(card => card.code == handDestruction);
+                }
+                Require(ready, "The fixture did not draw two Contracts, the trap, and Hand Destruction.");
+                Drive(duel, IsIdle);
+                SubmitIdle(duel, 5, handDestruction);
+                var send = Drive(duel, p => p.messageType == YgoConstants.MSG_SELECT_CARD && p.playerId == 0);
+                duel.SubmitResponse(DuelSession.PackCardSelection(send.candidates.Select((card, index) => (card, index))
+                    .Where(option => option.card.code == gate).Take(2).Select(option => option.index).ToArray()));
+                Drive(duel, p => p.messageType == YgoConstants.MSG_SELECT_CARD && p.playerId == 1);
+                duel.SubmitResponse(DuelSession.PackCardSelection(0, 1));
+                Drive(duel, IsIdle);
+                SubmitIdle(duel, 4, trap);
+                Drive(duel, IsIdle);
+                duel.SubmitResponseInt(7);
+                Drive(duel, IsIdle);
+                SubmitIdle(duel, 0, attacker);
+                var chain = Drive(duel, p => p.playerId == 0 && IncludesChainEffect(p, trap));
+                int index = chain.candidates.FindIndex(card => card.code == trap);
+                var own = duel.Players[0];
+                bool emergency = defender == masquerena;
+                int gateCount = own.grave.Count(card => card.code == gate);
+                bool allow = DuelTactics.CanActivate(duel, chain, chain.candidates[index]);
+                Require(own.lp == 1000 && gateCount == 2 && allow == emergency,
+                    $"Unexpected Contract response behind {defender} at {own.lp} LP with {gateCount} graveyard Gates: {allow}. " +
+                    $"The opposing field had {DuelTactics.StrongestAttacker(duel.Players[1])} attack.");
+                own.lp = 1001;
+                Require(DuelTactics.CanActivate(duel, chain, chain.candidates[index]), "An affordable Contract response was suppressed.");
+                own.lp = 1000;
+
+                var response = Smart().ComputeResponse(duel, chain);
+                Require(Read(response) == (emergency ? index : -1), "The AI chose the wrong Contract response.");
+                duel.SubmitResponse(response);
+                if (emergency)
+                {
+                    var payment = Drive(duel, p => p.playerId == 0 && (p.SelectionHint == DuelTactics.ReturnToDeck ||
+                        p.messageType is YgoConstants.MSG_SELECT_EFFECTYN or YgoConstants.MSG_SELECT_YESNO));
+                    if (payment.SelectionHint != DuelTactics.ReturnToDeck)
+                    {
+                        duel.SubmitResponseInt(1);
+                        Drive(duel, p => p.playerId == 0 && p.SelectionHint == DuelTactics.ReturnToDeck);
+                    }
+                    duel.SubmitResponse(DuelSession.PackCardSelection(0, 1));
+                    var target = Drive(duel, p => p.SelectionHint == DuelTactics.Banish);
+                    duel.SubmitResponse(DuelSession.PackCardSelection(target.candidates.FindIndex(card => card.code == attacker &&
+                        card.location == YgoConstants.LOCATION_MZONE)));
+                    Drive(duel, IsIdle);
+                    Require(own.lp == 1000 && duel.Players[1].banished.Any(card => card.code == attacker),
+                        "The native Contract could not remove the immediate lethal attacker.");
+                }
+                else
+                {
+                    Drive(duel, IsIdle);
+                    duel.SubmitResponseInt(7);
+                    var ownDraw = Drive(duel, p => p.playerId == 0 && duel.TurnNumber == 3 && IncludesChainEffect(p, trap));
+                    int slot = Array.FindIndex(own.mzone, card => card?.code == machinex);
+                    var shield = own.mzone[slot];
+                    own.mzone[slot] = null;
+                    Require(!DuelTactics.CanActivate(duel, ownDraw, ownDraw.candidates.First(card => card.code == trap)),
+                        "The next opponent Battle Phase should not justify lethal upkeep before our Main Phase.");
+                    own.mzone[slot] = shield;
+                    duel.SubmitResponseInt(-1);
+                    Drive(duel, IsIdle);
+                    Require(duel.TurnNumber == 3 && own.lp == 1000 && own.szone.Any(card => card is { code: trap, IsFaceUp: false }),
+                        "Preserving the set Contract did not prevent its fatal upkeep.");
+                }
+                Require(duel.RetryCount == 0, "The Contract fixture retried a native response.");
+            }
+            Debug.Log("[VERIFY CONTRACT EMERGENCY] Held a fatal upkeep behind Machinex and allowed immediate defense for I:P.");
         }
 
         private static void OpenGxAiFixture(DuelSession duel, uint[] deck, uint[] extra, int life, uint ace,
@@ -2015,6 +3969,359 @@ namespace YGOPortable.Editor
                 "The public count and the engine's Nibiru window disagree.");
         }
 
+        private static void VerifyRedEyesBurnSimultaneousDamage()
+        {
+            const uint dragon = 74677422, wyvern = 67300516, darkHole = 53129443;
+            foreach (var (ownLife, rivalLife, fieldCard, earlierCard, expectedDamage, winner) in new[]
+                     {
+                         (800, 7500, dragon, 0u, 0, -1), (3000, 1000, dragon, 0u, 2400, 0),
+                         (2400, 2400, dragon, 0u, 2400, 2), (3000, 5000, dragon, 0u, 2400, -1),
+                         (2000, 7500, dragon, wyvern, 0, -1), (2000, 7500, wyvern, dragon, 1800, -1),
+                     })
+            {
+                using var duel = new DuelSession(recordPlanningReplay: true);
+                var deck = earlierCard == 0 ? Deck(DuelTactics.RedEyesBurn) :
+                    Deck(DuelTactics.RedEyesBurn, Foolish, earlierCard);
+                ulong seed = 16;
+                do
+                {
+                    Require(duel.StartNewDuel(Deck(darkHole), Empty, deck, Empty,
+                        p0GoesFirst: false, seed: new[] { ++seed, 29UL, 71UL, 97UL },
+                        playerOpening: new DuelOpening(rivalLife, 5, 0, destinyUses: 0),
+                        opponentOpening: new DuelOpening(ownLife, 5, fieldCard, destinyUses: 0)),
+                        "Could not start the Red-Eyes Burn fixture.");
+                    Require(seed <= 40, "Could not draw the Red-Eyes Burn fixture's opening.");
+                } while (earlierCard != 0 && !new[] { DuelTactics.RedEyesBurn, Foolish }.All(code =>
+                    duel.Players[0].hand.Any(card => card.code == code)));
+                if (earlierCard != 0)
+                {
+                    SubmitIdle(duel, 5, Foolish);
+                    Drive(duel, IsIdle, earlierCard);
+                    Require(duel.Players[0].grave.Any(card => card.code == earlierCard),
+                        "Foolish Burial must put a separate ineligible Red-Eyes in the Graveyard.");
+                }
+                SubmitIdle(duel, 4, DuelTactics.RedEyesBurn);
+                Drive(duel, IsIdle);
+                duel.SubmitResponseInt(7);
+                Drive(duel, IsIdle);
+                SubmitIdle(duel, 5, darkHole);
+                var chain = Drive(duel, prompt => IncludesChainEffect(prompt, DuelTactics.RedEyesBurn));
+                var ai = Smart();
+                byte[] activation = ai.ComputeResponse(duel, chain);
+                bool selfDefeat = expectedDamage == 0;
+                Require((Read(activation) < 0) == selfDefeat,
+                    $"Red-Eyes Burn made the wrong activation choice at {ownLife}/{rivalLife} LP.");
+                duel.SubmitResponse(activation);
+                if (!selfDefeat)
+                {
+                    var target = Drive(duel, prompt => prompt.messageType == YgoConstants.MSG_SELECT_CARD &&
+                        prompt.candidates.Any(card => card.code == fieldCard));
+                    duel.SubmitResponse(ai.ComputeResponse(duel, target));
+                }
+                if (winner == -1) Drive(duel, IsIdle);
+                else for (int step = 0; step < 8 && !duel.IsFinished && duel.ActivePrompt == null; step++)
+                    duel.StepUntilPrompt();
+                Require(duel.Winner == winner && duel.RetryCount == 0 &&
+                    duel.Players[0].lp == ownLife - expectedDamage &&
+                    duel.Players[1].lp == rivalLife - expectedDamage,
+                    $"Red-Eyes Burn gave the wrong simultaneous damage result at {ownLife}/{rivalLife} LP.");
+            }
+        }
+
+        private static void VerifyAruruTargetsLethalNarkissus()
+        {
+            const uint magician = 14824019, corobane = 98169343;
+            uint aruru = DuelTactics.WitchcrafterAruru, narkissus = DuelTactics.TrickstarNarkissus;
+            using var duel = new DuelSession();
+            ulong seed = 16;
+            do
+            {
+                Require(duel.StartNewDuel(Deck(magician, aruru), Empty, Deck(narkissus), Empty,
+                    seed: new[] { ++seed, 29UL, 71UL, 97UL },
+                    playerOpening: new DuelOpening(100, 5, 0, destinyUses: 0),
+                    opponentOpening: new DuelOpening(8000, 5, corobane, destinyUses: 0)),
+                    "Could not start the Aruru bounce fixture.");
+                Require(seed <= 40, "Could not draw Aruru and a Spellcaster to defend.");
+            } while (!new[] { magician, aruru }.All(code => duel.Players[0].hand.Any(card => card.code == code)));
+            Drive(duel, IsIdle);
+            SubmitIdle(duel, 0, magician);
+            Drive(duel, IsIdle);
+            duel.SubmitResponseInt(7);
+            Drive(duel, IsIdle);
+            SubmitIdle(duel, 0, narkissus);
+            Drive(duel, IsIdle);
+            duel.SubmitResponseInt(6);
+            var battle = Drive(duel, prompt => prompt.messageType == YgoConstants.MSG_SELECT_BATTLECMD);
+            int attack = battle.attackable.FindIndex(card => card.code == narkissus);
+            Require(attack >= 0, "Narkissus must be the public attacker.");
+            duel.SubmitResponseInt((attack << 16) | 1);
+            var activation = Drive(duel, prompt => IncludesChainEffect(prompt, aruru));
+            var ai = TacticalAI.CreateMasterOpponent(DuelAiPolicy.LoadIncluded(), LinkComboPolicy.LoadIncluded());
+            byte[] accept = ai.ComputeResponse(duel, activation);
+            int effectIndex = Read(accept);
+            Require(effectIndex >= 0 && activation.candidates[effectIndex].code == aruru,
+                "The AI declined an Aruru activation that can remove lethal burn and stop the attack.");
+            duel.SubmitResponse(accept);
+            var target = Drive(duel, prompt => prompt.messageType == YgoConstants.MSG_SELECT_CARD &&
+                prompt.SelectionHint == DuelTactics.ReturnToHand);
+            int safe = target.candidates.FindIndex(card => card.code == narkissus);
+            int strong = target.candidates.FindIndex(card => card.code == corobane);
+            Require(safe >= 0 && strong >= 0, "Aruru must be able to choose both opposing monsters.");
+            duel.Players[0].lp = 201;
+            Require(DuelTactics.ChooseAruruBurnRescueTarget(duel, target) == null &&
+                ai.ComputeResponse(duel, target).SequenceEqual(DuelSession.PackCardSelection(strong)),
+                "The safe LP case should keep Aruru's usual stronger target.");
+            duel.Players[0].lp = 100;
+            byte[] response = ai.ComputeResponse(duel, target);
+            Require(response.SequenceEqual(DuelSession.PackCardSelection(safe)),
+                "Aruru should return the attacking Narkissus before its pending burn on resolution.");
+            duel.SubmitResponse(response);
+            Drive(duel, prompt => duel.Players[0].mzone.Any(card => card?.code == aruru));
+            Require(duel.Players[0].lp == 100 && !duel.IsFinished && duel.RetryCount == 0 &&
+                duel.Players[1].mzone.All(card => card?.code != narkissus),
+                "Aruru failed to remove the attacker and survive the native chain.");
+        }
+
+        private static void VerifyFavoriteActivationAgainstCandina()
+        {
+            uint favorite = DuelTactics.EternalFavorite, candina = DuelTactics.TrickstarCandina,
+                stage = DuelTactics.TrickstarLightStage;
+            const uint yubel = 78371393;
+            foreach (var (life, lightStage, decline) in new[]
+                     {
+                         (200, false, true), (400, true, true), (201, false, false), (401, true, false),
+                     })
+            {
+                using var duel = new DuelSession();
+                Require(duel.StartNewDuel(Deck(favorite), Empty, Deck(stage, GeminiElf), Empty,
+                    seed: new[] { 17UL, 29UL, 71UL, 97UL },
+                    playerOpening: new DuelOpening(life, 5, 0, destinyUses: 0),
+                    opponentOpening: new DuelOpening(8000, 5, candina, deckMonster: lightStage ? stage : 0)),
+                    "Could not start the Candina activation fixture.");
+                Drive(duel, IsIdle);
+                SubmitIdle(duel, 4, favorite);
+                Drive(duel, IsIdle);
+                duel.SubmitResponseInt(7);
+                var offer = Drive(duel, prompt => IncludesChainEffect(prompt, favorite));
+                var effect = offer.candidates.Single(card => card.code == favorite);
+                Require(effect.description == 0 && DuelTactics.CanActivate(duel, offer, effect) != decline,
+                    $"Blank Eternal Favorite flip was classified incorrectly at {life} LP.");
+                var ai = Smart();
+                byte[] action = ai.ComputeResponse(duel, offer);
+                Require((Read(action) < 0) == decline,
+                    $"Candina's projected damage did not govern Eternal Favorite's flip at {life} LP.");
+                duel.SubmitResponse(action);
+                Drive(duel, IsIdle);
+                int damage = decline ? 0 : lightStage ? 400 : 200;
+                Require(duel.Players[0].lp == life - damage && duel.RetryCount == 0,
+                    "The native Candina activation fixture dealt an unexpected amount of damage.");
+            }
+
+            using var faceUp = new DuelSession();
+            ulong seed = 16;
+            do
+            {
+                Require(faceUp.StartNewDuel(Deck(favorite, Foolish, yubel), Empty, Deck(GeminiElf), Empty,
+                    seed: new[] { ++seed, 29UL, 71UL, 97UL },
+                    playerOpening: new DuelOpening(600, 5, 0, destinyUses: 0),
+                    opponentOpening: new DuelOpening(8000, 5, candina)),
+                    "Could not start the face-up Eternal Favorite fixture.");
+                Require(seed <= 40, "Could not draw Eternal Favorite and Foolish Burial.");
+            } while (!new[] { favorite, Foolish }.All(code => faceUp.Players[0].hand.Any(card => card.code == code)));
+            Drive(faceUp, IsIdle);
+            SubmitIdle(faceUp, 5, Foolish);
+            Drive(faceUp, IsIdle, yubel);
+            SubmitIdle(faceUp, 4, favorite);
+            Drive(faceUp, IsIdle);
+            faceUp.SubmitResponseInt(7);
+            var flip = Drive(faceUp, prompt => IncludesChainEffect(prompt, favorite));
+            faceUp.SubmitResponseInt(flip.candidates.FindIndex(card => card.code == favorite));
+            var revival = Drive(faceUp, prompt => prompt.messageType == YgoConstants.MSG_SELECT_CHAIN &&
+                prompt.candidates.Any(card => card.code == favorite && card.description != 0));
+            Require(faceUp.Players[0].lp == 200 &&
+                DuelTactics.CanActivate(faceUp, revival, revival.candidates.Single(card => card.code == favorite)),
+                "Candina must allow Eternal Favorite's separate face-up effect at 200 LP.");
+            var pilot = Smart();
+            faceUp.SubmitResponse(pilot.ComputeResponse(faceUp, revival));
+            Drive(faceUp, prompt => IsIdle(prompt) || faceUp.Players[0].mzone.Any(card => card?.code == yubel), yubel);
+            Require(faceUp.Players[0].lp == 200 && faceUp.Players[0].mzone.Any(card => card?.code == yubel) && faceUp.RetryCount == 0,
+                "Eternal Favorite's face-up effect should revive Yubel without triggering Candina.");
+
+            using var protection = new DuelSession();
+            const uint raigeki = 12580477;
+            Require(protection.StartNewDuel(Deck(raigeki), Empty, Deck(GeminiElf), Empty,
+                seed: new[] { 17UL, 29UL, 71UL, 97UL },
+                playerOpening: new DuelOpening(200, 5, 0, destinyUses: 0),
+                opponentOpening: new DuelOpening(8000, 5, candina)), "Could not start the Candina removal fixture.");
+            var removal = Drive(protection, IsIdle);
+            Require(DuelTactics.CanActivate(protection, removal, removal.activatable.First(card => card.code == raigeki)),
+                "Candina must not prevent a Spell that removes it while resolving.");
+            SubmitIdle(protection, 5, raigeki);
+            Drive(protection, IsIdle);
+            Require(protection.Players[0].lp == 200 && protection.Players[1].grave.Any(card => card.code == candina) &&
+                protection.RetryCount == 0, "Raigeki should remove Candina before it can deal damage.");
+        }
+
+        private static void VerifySamsaraLotusRevivalBudget()
+        {
+            uint lotus = DuelTactics.SamsaraLotus;
+            var deck = Enumerable.Repeat(Foolish, 36).Concat(new[] { lotus, lotus, lotus, GeminiElf }).ToArray();
+            foreach (var (life, bodies, revivals) in new[] { (1000, 2, 0), (3800, 2, 1), (4500, 2, 2), (3800, 0, 2) })
+            {
+                using var duel = new DuelSession();
+                ulong seed = 16;
+                do
+                {
+                    uint opener = bodies > 0 ? GeminiElf : 0;
+                    Require(duel.StartNewDuel(Deck(GeminiElf), Empty, deck, Empty, p0GoesFirst: false,
+                        seed: new[] { ++seed, 29UL, 71UL, 97UL },
+                        opponentOpening: new DuelOpening(life, 5, opener, destinyUses: 0, deckMonster: opener)),
+                        "Could not start the Samsara Lotus revival fixture.");
+                    Require(seed <= 40, "The Lotus fixture could not draw two Foolish Burials.");
+                } while (duel.Players[0].hand.Count(card => card.code == Foolish) < 2 ||
+                    duel.Players[0].hand.Count(card => card.code == lotus) > 1);
+                for (int copy = 0; copy < 2; copy++)
+                {
+                    SubmitIdle(duel, 5, Foolish);
+                    Drive(duel, IsIdle, lotus);
+                }
+                Require(duel.Players[0].grave.Count(card => card.code == lotus) == 2,
+                    "The Lotus fixture must offer two actual revivals.");
+                duel.SubmitResponseInt(7);
+
+                var ai = Smart();
+                bool OffersRevival(DuelPrompt prompt) => prompt.playerId == 0 &&
+                    (IncludesChainEffect(prompt, lotus) ||
+                        prompt.messageType == YgoConstants.MSG_SELECT_EFFECTYN && prompt.promptCardCode == lotus);
+                for (int copy = 0; copy < 2; copy++)
+                {
+                    var offer = Drive(duel, OffersRevival);
+                    byte[] action = ai.ComputeResponse(duel, offer);
+                    bool accepts = offer.messageType == YgoConstants.MSG_SELECT_CHAIN ? Read(action) >= 0 : Read(action) == 1;
+                    Require(accepts == (copy < revivals),
+                        $"Samsara Lotus revival {copy + 1} was handled incorrectly with {bodies} other monsters and {life} LP.");
+                    duel.SubmitResponse(action);
+                    if (!accepts && offer.messageType == YgoConstants.MSG_SELECT_CHAIN) break;
+                }
+                var rival = Drive(duel, IsIdle);
+                Require(rival.playerId == 1 && duel.Players[0].mzone.Count(card => card?.code == lotus) == revivals,
+                    "The native engine did not settle the expected number of Lotus revivals.");
+                duel.SubmitResponseInt(7);
+                for (int copy = 0; copy < revivals; copy++)
+                {
+                    var upkeep = Drive(duel, OffersRevival);
+                    Require(upkeep.forced, "Samsara Lotus upkeep must remain a mandatory engine trigger.");
+                    byte[] action = ai.ComputeResponse(duel, upkeep);
+                    Require(Read(action) == 0, "The AI tried to skip mandatory Lotus upkeep.");
+                    duel.SubmitResponse(action);
+                }
+                Drive(duel, IsIdle);
+                Require(duel.Players[0].lp == life - 1000 * revivals && duel.RetryCount == 0,
+                    "The Lotus revival fixture did not pay the expected mandatory upkeep.");
+            }
+        }
+
+        private static void VerifyAquaDolphinSelfDamage()
+        {
+            const uint draggedDown = 16435215, skullServant = 32274490;
+            using var duel = new DuelSession();
+            ulong seed = 0;
+            do
+            {
+                Require(duel.StartNewDuel(Deck(DuelTactics.AquaDolphin, draggedDown, Upstart), Empty,
+                    Deck(skullServant, GeminiElf, Upstart), Empty, seed: new[] { ++seed, 29UL, 71UL, 97UL },
+                    playerOpening: new DuelOpening(500, 5, 0, destinyUses: 0)), "Could not start the Aqua Dolphin fixture.");
+                Require(seed <= 40, "Could not draw the Aqua Dolphin fixture's known opening.");
+            } while (!new[] { DuelTactics.AquaDolphin, draggedDown }.All(code =>
+                        duel.Players[0].hand.Any(card => card.code == code)) ||
+                    !new[] { skullServant, GeminiElf, Upstart }.All(code =>
+                        duel.Players[1].hand.Any(card => card.code == code)));
+
+            SubmitIdle(duel, 0, DuelTactics.AquaDolphin);
+            var idle = Drive(duel, IsIdle);
+            var effect = idle.activatable.Single(card => card.code == DuelTactics.AquaDolphin);
+            Require(!DuelTactics.CanActivate(duel, idle, effect),
+                "At 500 LP, Aqua Dolphin must not guess that a hidden hand contains a weak monster.");
+            duel.Players[0].lp = 501;
+            Require(DuelTactics.CanActivate(duel, idle, effect), "Aqua Dolphin changed its policy above its 500 damage threshold.");
+            duel.Players[0].lp = 500;
+
+            SubmitIdle(duel, 5, draggedDown);
+            var discard = Drive(duel, prompt => prompt.messageType == YgoConstants.MSG_SELECT_CARD);
+            int opponentSpell = discard.candidates.FindIndex(card => card.controller == 1 && card.code == Upstart);
+            Require(opponentSpell >= 0, "Dragged Down must be able to reveal and keep both opposing monsters.");
+            duel.SubmitResponse(TacticalAI.EncodePlannedSelection(discard, opponentSpell));
+            idle = Drive(duel, IsIdle);
+            effect = idle.activatable.Single(card => card.code == DuelTactics.AquaDolphin);
+            Require(duel.IsKnownInOpposingHand(0, skullServant) && DuelTactics.CanActivate(duel, idle, effect),
+                "A known 300 ATK monster should make the 600 ATK Dolphin a safe activation at 500 LP.");
+
+            SubmitIdle(duel, 5, DuelTactics.AquaDolphin);
+            var target = Drive(duel, prompt => prompt.messageType == YgoConstants.MSG_SELECT_CARD && prompt.SelectionHint == 530);
+            Require(target.candidates.Any(card => card.code == GeminiElf), "A stronger monster must remain as an unsafe choice.");
+            var ai = Smart();
+            duel.SubmitResponse(ai.ComputeResponse(duel, target));
+            Drive(duel, IsIdle);
+            Require(duel.Players[0].lp == 500 && duel.Players[1].lp == 7500 && duel.RetryCount == 0,
+                "Aqua Dolphin did not choose the safe revealed monster and deal damage to the opponent.");
+        }
+
+        private static void VerifyMeklordAssemblyDestruction()
+        {
+            const uint assembly = DuelTactics.MeklordAssembly, core = 77710579, wisel = 68140974, skiel = 31930787;
+            const ulong destroyOwn = ((ulong)assembly << 20) | 1;
+            using var duel = new DuelSession(recordPlanningReplay: true);
+            Check(wisel, false);
+            Check(core, true);
+            Debug.Log("[VERIFY MEKLORD ASSEMBLY] Keep Wisel without a payoff and use Infinity Core to summon Skiel.");
+
+            void Check(uint opening, bool canUpgrade)
+            {
+                ulong seed = 0;
+                do
+                {
+                    Require(duel.StartNewDuel(Deck(GeminiElf), Empty, Deck(assembly, GeminiElf, skiel), Empty,
+                        p0GoesFirst: false, seed: new[] { ++seed, 29UL, 71UL, 97UL },
+                        opponentOpening: new DuelOpening(8000, 5, opening, destinyUses: 0)),
+                        "Could not start the Meklord Assembly fixture.");
+                    Require(seed <= 32, "Could not draw Meklord Assembly and Gemini Elf.");
+                } while (!new[] { assembly, GeminiElf }.All(code => duel.Players[duel.AiPlayerIndex].hand.Any(card => card.code == code)));
+                Drive(duel, IsIdle);
+                SubmitIdle(duel, 5, assembly);
+                Drive(duel, IsIdle, skiel);
+                var idle = duel.ActivePrompt;
+                int index = idle.activatable.FindIndex(card => card.description == destroyOwn);
+                Require(index >= 0, $"Meklord Assembly destruction was not offered with opening monster {opening}.");
+                Require(DuelTactics.CanActivate(duel, idle, idle.activatable[index]) == canUpgrade,
+                    $"Meklord Assembly misjudged the sacrifice of opening monster {opening}.");
+                if (!canUpgrade) return;
+
+                SubmitIdle(duel, 0, GeminiElf);
+                idle = Drive(duel, IsIdle);
+                index = idle.activatable.FindIndex(card => card.description == destroyOwn);
+                Require(index >= 0, "Meklord Assembly lost its native destruction prompt.");
+                var ai = Smart();
+                var activation = ai.ComputeResponse(duel, idle);
+                Require(Read(activation) == ((index << 16) | 5), "AI bypassed a productive Meklord Assembly effect.");
+                duel.SubmitResponse(activation);
+                var discard = Drive(duel, prompt => prompt.messageType == YgoConstants.MSG_SELECT_CARD &&
+                    prompt.SelectionHint == DuelTactics.Discard);
+                duel.SubmitResponse(ai.ComputeResponse(duel, discard));
+                var target = Drive(duel, prompt => prompt.messageType == YgoConstants.MSG_SELECT_CARD &&
+                    prompt.SelectionHint == DuelTactics.Destroy);
+                duel.SubmitResponse(ai.ComputeResponse(duel, target));
+                var trigger = Drive(duel, prompt => IncludesChainEffect(prompt, core) ||
+                    prompt.messageType == YgoConstants.MSG_SELECT_EFFECTYN && prompt.promptCardCode == core);
+                duel.SubmitResponseInt(trigger.messageType == YgoConstants.MSG_SELECT_EFFECTYN
+                    ? 1 : trigger.candidates.FindIndex(card => card.code == core));
+                Drive(duel, IsIdle, skiel);
+                var own = duel.Players[duel.AiPlayerIndex];
+                Require(duel.RetryCount == 0 && own.mzone.Any(card => card?.code == GeminiElf) &&
+                    own.mzone.Any(card => card?.code == skiel) && own.grave.Any(card => card.code == core),
+                    "Meklord Assembly must keep Gemini Elf and resolve the productive Infinity Core replacement.");
+            }
+        }
+
         private static void VerifyRevealedSweeper()
         {
             const uint draggedDown = 16435215, raigeki = 12580477, ready = 63854005, swordsman = 45231177;
@@ -2065,6 +4372,8 @@ namespace YGOPortable.Editor
             {
                 0 => prompt.summonable,
                 1 => prompt.spSummonable,
+                2 => prompt.repositionable,
+                3 => prompt.mSetable,
                 4 => prompt.sSetable,
                 5 => prompt.activatable,
                 _ => throw new ArgumentOutOfRangeException(nameof(command)),

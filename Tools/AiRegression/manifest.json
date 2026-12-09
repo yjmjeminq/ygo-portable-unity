@@ -25,7 +25,8 @@
     },
     {
       "path": "Assets/StreamingAssets/cardscripts.pack",
-      "sha256": "404bfbc08cc7eed6426cdb6b93f7fb5d944e7a70ee9d3e36960d4c42b55f662f"
+      "sha256": "404bfbc08cc7eed6426cdb6b93f7fb5d944e7a70ee9d3e36960d4c42b55f662f",
+      "compatibleSha256": ["159b529f3aff8db7c56d865c3e336b2ebd2f778e8f9c17d52410621b2b5a0b4a"]
     },
     {
       "path": "Tools/AiRegression/sage.json",
