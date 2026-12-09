@@ -1,12 +1,11 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
-using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Runtime.Loader;
 using System.Text.Json;
 using YGOPortable.AI;
 using YGOPortable.Core;
+using YGOPortable.Editor;
 
 static class LotdBackgroundSmoke
 {
@@ -36,8 +35,7 @@ static class LotdBackgroundSmoke
     {
         NativeLibrary.SetDllImportResolver(typeof(DuelSession).Assembly, (name, _, __) =>
             name == "ygoengine" ? NativeLibrary.Load(native) : IntPtr.Zero);
-        var cards = new Dictionary<uint, CardInfo>();
-        using var json = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(assets, "cards_kr.json")));
+        BackgroundCardDatabase.Load(assets);
         var options = new JsonSerializerOptions { IncludeFields = true };
         string resources = Path.Combine(Path.GetDirectoryName(assets), "Resources");
         T ReadPolicy<T>(string name) => JsonSerializer.Deserialize<T>(
@@ -46,24 +44,6 @@ static class LotdBackgroundSmoke
         var links = LinkComboPolicy.FromModel(ReadPolicy<LinkComboPolicy.PlannerModel>(LinkComboPolicy.ResourceName));
         if (policy == null || links == null)
             throw new InvalidDataException("Both included Master AI policies must load.");
-        foreach (var row in json.RootElement.GetProperty("cards").EnumerateArray())
-        {
-            var card = JsonSerializer.Deserialize<CardInfo>(row.GetRawText(), options);
-            cards[card.code] = card;
-        }
-        using (var categories = new BinaryReader(File.OpenRead(Path.Combine(assets, "deck_effect_categories.bin"))))
-        {
-            if (categories.ReadUInt32() != 0x43454759u || categories.ReadUInt32() != 1)
-                throw new InvalidDataException("Unexpected card effect category format");
-            uint size = categories.ReadUInt32();
-            for (uint index = 0; index < size; index++)
-            {
-                uint code = categories.ReadUInt32();
-                uint value = categories.ReadUInt32();
-                if (cards.TryGetValue(code, out var info)) info.DeckEffectCategories = value;
-            }
-        }
-        typeof(CardDatabase).GetField("_byCode", BindingFlags.Static | BindingFlags.NonPublic).SetValue(null, cards);
         var decks = JsonSerializer.Deserialize<Deck[]>(File.ReadAllText(fixtures));
         int nativeErrors = 0;
         if (YgoNativeBridge.Initialize(assets, (kind, message) =>

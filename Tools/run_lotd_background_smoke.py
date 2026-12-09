@@ -65,12 +65,13 @@ def main():
         }), encoding="utf-8")
         reduced_refs = ("System.Private.CoreLib", "System.Runtime", "System.Console", "System.Runtime.Loader",
                         "System.Runtime.InteropServices", "System.Text.Json", "System.Memory", "System.Collections",
-                        "System.IO.FileSystem", "netstandard")
+                        "System.IO.FileSystem", "System.Linq", "netstandard")
         subprocess.run([str(dotnet), str(unity / "DotNetSdkRoslyn/csc.dll"), "/nologo", "/noconfig", "/nostdlib+",
                         f"/out:{runner}", f"/r:{assembly}",
                         f"/r:{managed / 'UnityEngine/UnityEngine.CoreModule.dll'}",
                         *(f"/r:{shared / (ref + '.dll')}" for ref in reduced_refs),
-                        str(Path(__file__).with_name("LotdBackgroundSmoke.cs"))], check=True, timeout=30)
+                        str(Path(__file__).with_name("LotdBackgroundSmoke.cs")),
+                        str(Path(__file__).with_name("AiEvaluation") / "BackgroundCardDatabase.cs")], check=True, timeout=30)
         subprocess.run([str(dotnet), str(runner), str(STREAMING), str(managed), str(native), str(fixture)],
                        cwd=work, check=True, timeout=180)
 

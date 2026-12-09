@@ -1,0 +1,210 @@
+"""Run the native AI benchmark without starting the Unity Editor or game."""
+
+import argparse
+from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tarfile
+
+from benchmark_duel_ai import summarize
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS = ROOT / "Assets/Scripts"
+DRIVER = ROOT / "Tools/AiEvaluation/BackgroundMatchDriver.cs"
+CARD_LOADER = ROOT / "Tools/AiEvaluation/BackgroundCardDatabase.cs"
+POLICIES = ("DuelAiPolicy.json", "LinkComboPolicy.json")
+CARD_INPUTS = ("cards_kr.json", "cards_prop.bin", "cardscripts.pack",
+               "deck_effect_categories.bin", "duel_effect_labels_ko.tsv")
+
+
+def sha256(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def quoted(path):
+    return f'"{path.as_posix()}"'
+
+
+def compile_sources(compiler, response, options):
+    response.write_text("\n".join(options) + "\n", encoding="utf-8")
+    log = response.with_suffix(".compile.log")
+    with log.open("wb") as stream:
+        result = subprocess.run([*compiler, "/utf8output", "@" + str(response)], cwd=ROOT, stdout=stream,
+                                stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NO_WINDOW)
+    if result.returncode != 0:
+        raise RuntimeError(log.read_text(encoding="utf-8-sig", errors="replace"))
+
+
+def snapshot_previous(revision, work):
+    commit = subprocess.check_output(["git", "rev-parse", "--verify", revision + "^{commit}"],
+                                     cwd=ROOT, text=True).strip()
+    inputs = [f"Assets/Resources/{name}" for name in POLICIES]
+    archive = subprocess.check_output(["git", "archive", commit, "Assets/Scripts/AI", *inputs], cwd=ROOT)
+    previous = work / "previous"
+    previous.mkdir()
+    sources = []
+    with tarfile.open(fileobj=io.BytesIO(archive)) as bundle:
+        for entry in bundle:
+            if not entry.isfile():
+                continue
+            name = Path(entry.name).name
+            if entry.name in inputs:
+                (previous / name).write_bytes(bundle.extractfile(entry).read())
+            elif name.endswith(".cs"):
+                text = bundle.extractfile(entry).read().decode("utf-8-sig")
+                target = previous / name
+                target.write_text(text.replace("namespace YGOPortable.AI", "namespace YGOPortable.BenchmarkPrevious"),
+                                  encoding="utf-8")
+                sources.append(target)
+    return commit, previous, sorted(sources)
+
+
+def build_runtime(unity, bee_response, work, previous_sources):
+    runtime = work / "Assembly-CSharp.dll"
+    compiler = [str(unity / "NetCoreRuntime/dotnet.exe"), str(unity / "DotNetSdkRoslyn/csc.dll")]
+    options = [line for line in bee_response.read_text(encoding="utf-8-sig").splitlines()
+               if not line.startswith(("-out:", "-refout:", '"Assets/'))]
+    sources = sorted(SCRIPTS.rglob("*.cs"))
+    source_hashes = {}
+    snapshots = []
+    for path in [*sources, DRIVER, CARD_LOADER]:
+        contents = path.read_bytes()
+        relative = path.relative_to(ROOT)
+        snapshot = work / "source" / relative
+        snapshot.parent.mkdir(parents=True, exist_ok=True)
+        snapshot.write_bytes(contents)
+        source_hashes[relative.as_posix()] = hashlib.sha256(contents).hexdigest()
+        if path not in (DRIVER, CARD_LOADER):
+            snapshots.append(snapshot)
+    runtime_sources = [path for path in snapshots if "Editor" not in path.relative_to(work / "source").parts]
+    compile_sources(compiler, work / "runtime.rsp",
+                    [*options, f"-out:{quoted(runtime)}", *(quoted(path) for path in runtime_sources + previous_sources)])
+
+    shared = max((unity / "NetCoreRuntime/shared/Microsoft.NETCore.App").iterdir())
+    editor_sources = [path for path in snapshots if "Editor" in path.relative_to(work / "source").parts]
+    evaluator = []
+    for path in editor_sources:
+        if path.name not in ("AiMatchBenchmark.cs", "AiBattleProbe.cs"):
+            evaluator.append(path)
+            continue
+        text = path.read_text(encoding="utf-8-sig")
+        # Bind engine-free logging and the already loaded policy in the console host.
+        text = text.replace("using Debug = UnityEngine.Debug;", "using Debug = YGOPortable.Editor.BackgroundLog;")
+        text = text.replace("DuelAiPolicy.LoadIncluded()", "BackgroundMatchDriver.Policy")
+        text = text.replace("LinkComboPolicy.LoadIncluded()", "BackgroundMatchDriver.Links")
+        text = text.replace("JsonUtility.", "BackgroundMatchDriver.")
+        target = work / path.name
+        target.write_text(text, encoding="utf-8")
+        evaluator.append(target)
+    runner = work / "Assembly-CSharp-Editor.dll"
+    editor_template = bee_response.with_name("Assembly-CSharp-Editor.rsp")
+    engine_refs = [line for line in editor_template.read_text(encoding="utf-8-sig").splitlines()
+                   if line.startswith("-r:") and "UnityReferenceAssemblies/" not in line
+                   and "/Assembly-CSharp.ref.dll" not in line]
+    framework_refs = sorted(path for path in shared.glob("*.dll") if
+                            path.name in ("netstandard.dll", "mscorlib.dll") or
+                            (path.name.startswith(("System.", "Microsoft.")) and ".Native" not in path.name))
+    compile_sources(compiler, work / "runner.rsp", ["/nologo", "/nostdlib+", "/optimize+",
+                    f"/out:{quoted(runner)}", "/main:YGOPortable.Editor.BackgroundMatchDriver",
+                    "/r:" + quoted(runtime), *engine_refs,
+                    *("/r:" + quoted(path) for path in framework_refs), *(quoted(path) for path in evaluator),
+                    *(quoted(work / "source" / path.relative_to(ROOT)) for path in (DRIVER, CARD_LOADER))])
+    runner.with_suffix(".runtimeconfig.json").write_text(json.dumps({
+        "runtimeOptions": {"framework": {"name": "Microsoft.NETCore.App", "version": shared.name}},
+    }), encoding="utf-8")
+    return runner, source_hashes
+
+
+def run_worker(index, jobs, fixtures, command, output):
+    worker_fixtures = output / f"fixtures-{index}.jsonl"
+    worker_fixtures.write_text("\n".join(fixtures[index::jobs]) + "\n", encoding="utf-8")
+    path = output / f"matches-{index}.jsonl"
+    with path.open("wb") as matches, path.with_suffix(".stderr").open("wb") as errors:
+        worker = subprocess.Popen([*command[:-1], str(worker_fixtures), command[-1]], cwd=output,
+                                  stdout=matches, stderr=errors, creationflags=subprocess.CREATE_NO_WINDOW)
+        print(f"Worker {index}: PID {worker.pid}, {path}", flush=True)
+        if worker.wait() != 0:
+            raise RuntimeError(f"Worker {index} exited {worker.returncode}; see {errors.name}")
+    return [json.loads(line) for line in path.read_bytes().splitlines()]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("fixtures", type=Path, help="JSONL with Id, Seed, Seat, Era, Rival, Method, First, Second")
+    parser.add_argument("output", type=Path, help="Fresh output directory")
+    parser.add_argument("--baseline", default="HEAD", help="Git revision of the previous Master AI")
+    parser.add_argument("--jobs", type=int, choices=range(1, 9), default=3)
+    parser.add_argument("--unity-data", type=Path, help="Unity Editor Data directory")
+    parser.add_argument("--bee-response", type=Path, help="Existing current Unity Assembly-CSharp.rsp template")
+    args = parser.parse_args()
+    output = args.output.resolve()
+    fixture_path = args.fixtures.resolve(strict=True)
+    fixtures = [line for line in fixture_path.read_text(encoding="utf-8-sig").splitlines() if line.strip()]
+    expected = {(row["Id"], row["Seed"], row["Seat"]): row["Rival"] for row in map(json.loads, fixtures)}
+    if not fixtures or len(expected) != len(fixtures) or any(seat not in (0, 1) for _, _, seat in expected):
+        parser.error("Select nonempty fixtures with unique (Id, Seed, Seat) keys and seats 0 or 1.")
+    output.mkdir(parents=True)
+    templates = sorted((path for path in (ROOT / "Library/Bee/artifacts").glob("*.dag/Assembly-CSharp.rsp")
+                        if path.with_name("Assembly-CSharp-Editor.rsp").is_file()),
+                       key=lambda path: path.stat().st_mtime, reverse=True)
+    response = args.bee_response or next(iter(templates), None)
+    if response is None:
+        parser.error("A previously generated editor Assembly-CSharp.rsp is required.")
+    project_version = (ROOT / "ProjectSettings/ProjectVersion.txt").read_text(encoding="utf-8-sig")
+    version = re.search(r"^m_EditorVersion: (\S+)", project_version, re.MULTILINE)[1]
+    unity = args.unity_data or Path(r"C:\Program Files\Unity\Hub\Editor") / version / "Editor/Data"
+    commit, previous, sources = snapshot_previous(args.baseline, output)
+    runner, current = build_runtime(unity, response, output, sources)
+    print(f"Compiled Windows runtime and benchmark runner in {output}", flush=True)
+    native = ROOT / "Assets/Plugins/x86_64/ygoengine.dll"
+    assets = ROOT / "Assets/StreamingAssets"
+    inputs = [native, *(assets / name for name in CARD_INPUTS), *(ROOT / "Assets/Resources" / name for name in POLICIES)]
+    (output / "manifest.json").write_text(json.dumps({
+        "baselineCommit": commit, "unityVersion": version, "fixtureSha256": sha256(fixture_path),
+        "fixtures": len(fixtures), "engine": "project OCGCore", "sources": current,
+        "inputs": {path.relative_to(ROOT).as_posix(): sha256(path) for path in inputs},
+        "runtimeSha256": sha256(output / "Assembly-CSharp.dll"), "runnerSha256": sha256(runner),
+    }, indent=2), encoding="utf-8")
+    command = [str(unity / "NetCoreRuntime/dotnet.exe"), str(runner), str(assets), str(unity / "Managed"),
+               str(native), str(previous)]
+    jobs = min(args.jobs, len(fixtures))
+    with ThreadPoolExecutor(max_workers=jobs) as pool:
+        tasks = [pool.submit(run_worker, index, jobs, fixtures, command, output) for index in range(jobs)]
+        matches = [row for task in tasks for row in task.result()]
+    actual = {(row["matchup"], row["seed"], row["candidate"]) for row in matches}
+    if actual != expected.keys() or len(actual) != len(matches):
+        raise RuntimeError("Native benchmark output has missing or duplicate fixture keys.")
+    openings = {}
+    for row in matches:
+        if "sides" not in row:
+            continue
+        key = row["matchup"], row["seed"]
+        opening = [(side["deck"], side["initial"]) for side in row["sides"]]
+        if openings.setdefault(key, opening) != opening:
+            raise RuntimeError(f"A policy swap changed the ordered decks or opening hands for {key}.")
+    compared = defaultdict(list)
+    invalid = []
+    for row in matches:
+        key = row["matchup"], row["seed"], row["candidate"]
+        if (row.get("error") or row.get("capped") or row.get("nativeErrors") or row.get("winner", -1) < 0 or
+                any(side["retries"] for side in row.get("sides", []))):
+            invalid.append(key)
+        else:
+            compared[expected[key]].append(row)
+    (output / "summary.json").write_text(json.dumps({
+        "scheduled": len(expected), "finishedCleanly": len(matches) - len(invalid),
+        "invalidMatches": sorted(invalid), "byOpponent": {rival: summarize(rows) for rival, rows in compared.items()},
+    }, indent=2, ensure_ascii=False), encoding="utf-8")
+    print(f"{len(matches) - len(invalid)}/{len(matches)} finished without native errors or retries.", flush=True)
+    return bool(invalid)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

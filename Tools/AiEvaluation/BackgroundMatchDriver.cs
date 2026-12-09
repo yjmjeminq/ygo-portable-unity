@@ -1,0 +1,161 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Runtime.Loader;
+using System.Text;
+using System.Text.Json;
+using YGOPortable.AI;
+using YGOPortable.Core;
+
+namespace YGOPortable.Editor
+{
+    internal static class BackgroundMatchDriver
+    {
+        private const BindingFlags PrivateStatic = BindingFlags.NonPublic | BindingFlags.Static;
+        private static readonly JsonSerializerOptions JsonOptions = new() { IncludeFields = true };
+        private static readonly MethodInfo Play = typeof(AiMatchBenchmark).GetMethod("Play", PrivateStatic);
+        private static readonly MethodInfo Replay = typeof(AiMatchBenchmark).GetMethod("ReplayRecordedMatch", PrivateStatic);
+        private static readonly FieldInfo NativeErrors = Play.ReturnType.GetField("nativeErrors");
+
+        private sealed class MatchFixture
+        {
+            public int Id { get; set; }
+            public int Seed { get; set; }
+            public int Seat { get; set; }
+            public string Era { get; set; }
+            public string Rival { get; set; }
+            public uint Method { get; set; }
+            public PresetDeckInfo First { get; set; }
+            public PresetDeckInfo Second { get; set; }
+            public string RecordedMatch { get; set; }
+            public int InspectStep { get; set; } = -1;
+        }
+
+        internal static DuelAiPolicy Policy { get; private set; }
+        internal static LinkComboPolicy Links { get; private set; }
+        private static BenchmarkPrevious.DuelAiPolicy _previousPolicy;
+        private static BenchmarkPrevious.LinkComboPolicy _previousLinks;
+
+        public static int Main(string[] args)
+        {
+            Console.OutputEncoding = Encoding.UTF8;
+            string assets = args[0];
+            string managed = args[1];
+            AssemblyLoadContext.Default.Resolving += (_, requested) =>
+            {
+                foreach (string directory in new[] { managed, Path.Combine(managed, "UnityEngine") })
+                {
+                    string path = Path.Combine(directory, requested.Name + ".dll");
+                    if (File.Exists(path)) return AssemblyLoadContext.Default.LoadFromAssemblyPath(path);
+                }
+                return null;
+            };
+            return Run(assets, args[2], args[3], args[4]);
+        }
+
+        private static int Run(string assets, string native, string fixtures, string previousResources)
+        {
+            NativeLibrary.SetDllImportResolver(typeof(DuelSession).Assembly, (name, _, __) =>
+                name == "ygoengine" ? NativeLibrary.Load(native) : IntPtr.Zero);
+            BackgroundCardDatabase.Load(assets);
+            string resources = Path.Combine(Path.GetDirectoryName(assets), "Resources");
+            Policy = DuelAiPolicy.FromModel(Read<DuelAiPolicy.Model>(resources, DuelAiPolicy.ResourceName));
+            Links = LinkComboPolicy.FromModel(Read<LinkComboPolicy.PlannerModel>(resources, LinkComboPolicy.ResourceName));
+            _previousPolicy = BenchmarkPrevious.DuelAiPolicy.FromModel(
+                Read<BenchmarkPrevious.DuelAiPolicy.Model>(previousResources, DuelAiPolicy.ResourceName));
+            _previousLinks = BenchmarkPrevious.LinkComboPolicy.FromModel(
+                Read<BenchmarkPrevious.LinkComboPolicy.PlannerModel>(previousResources, LinkComboPolicy.ResourceName));
+            if (Policy == null || Links == null || _previousPolicy == null || _previousLinks == null)
+                throw new InvalidDataException("One of the current or previous policy files did not load.");
+
+            int nativeErrors = 0;
+            if (YgoNativeBridge.Initialize(assets, (kind, message) =>
+            {
+                if (kind != 0) return;
+                nativeErrors++;
+                Console.Error.WriteLine(message);
+            }) != 0) return 4;
+            try
+            {
+                foreach (string line in File.ReadLines(fixtures))
+                {
+                    var fixture = JsonSerializer.Deserialize<MatchFixture>(line, JsonOptions);
+                    int before = nativeErrors;
+                    try
+                    {
+                        object match = fixture.RecordedMatch == null ? PlayMatch(fixture) :
+                            ReplayMatch(fixture, () => nativeErrors);
+                        NativeErrors.SetValue(match, nativeErrors - before);
+                        Console.WriteLine(JsonSerializer.Serialize(match, JsonOptions));
+                    }
+                    catch (TargetInvocationException exception)
+                    {
+                        Console.Error.WriteLine(exception.InnerException ?? exception);
+                        Console.WriteLine(JsonSerializer.Serialize(new
+                        {
+                            matchup = fixture.Id, seed = fixture.Seed, candidate = fixture.Seat,
+                            error = (exception.InnerException ?? exception).Message,
+                        }));
+                    }
+                }
+                return 0;
+            }
+            finally { YgoNativeBridge.Shutdown(); }
+        }
+
+        private static object PlayMatch(MatchFixture fixture)
+        {
+            var candidate = CurrentPilot(AIDifficulty.Master);
+            var rival = RivalPilot(fixture.Rival);
+            return Play.Invoke(null, new object[]
+            {
+                fixture.Id, fixture.Seed, fixture.Seat, fixture.Era, fixture.Method,
+                fixture.First, fixture.Second, fixture.Seat == 0 ? candidate : rival,
+                fixture.Seat == 1 ? candidate : rival, false, true,
+            });
+        }
+
+        private static object ReplayMatch(MatchFixture fixture, Func<int> nativeErrors)
+        {
+            var original = JsonSerializer.Deserialize(File.ReadAllBytes(fixture.RecordedMatch), Play.ReturnType, JsonOptions);
+            var decks = new Dictionary<int, PresetDeckInfo> { [fixture.First.id] = fixture.First, [fixture.Second.id] = fixture.Second };
+            return Replay.Invoke(null, new object[] { original, fixture.InspectStep, null, false, decks, nativeErrors });
+        }
+
+        internal static string ToJson(object value) => JsonSerializer.Serialize(value, JsonOptions);
+        internal static T FromJson<T>(string value) => JsonSerializer.Deserialize<T>(value, JsonOptions);
+
+        private static AiMatchBenchmark.Pilot RivalPilot(string rival)
+        {
+            if (rival == "previous")
+            {
+                var ai = BenchmarkPrevious.TacticalAI.CreateMasterOpponent(_previousPolicy, _previousLinks);
+                return AiMatchBenchmark.TimedPilot(ai.ComputeResponse, ai.AdvanceComboPlanning,
+                    () => ai.SimulatedComboBranches, () => ai.ChosenComboAlternatives);
+            }
+            return CurrentPilot(Enum.Parse<AIDifficulty>(rival, ignoreCase: true));
+        }
+
+        private static AiMatchBenchmark.Pilot CurrentPilot(AIDifficulty difficulty)
+        {
+            var ai = difficulty == AIDifficulty.Master ? TacticalAI.CreateMasterOpponent(Policy, Links) :
+                new TacticalAI(Policy, Links) { Difficulty = difficulty };
+            return AiMatchBenchmark.TimedPilot(ai.ComputeResponse, ai.AdvanceComboPlanning,
+                () => ai.SimulatedComboBranches, () => ai.ChosenComboAlternatives);
+        }
+
+        private static T Read<T>(string directory, string name) =>
+            JsonSerializer.Deserialize<T>(File.ReadAllBytes(Path.Combine(directory, name + ".json")), JsonOptions);
+
+    }
+
+    // The standalone compiler binds only benchmark messages to the terminal log.
+    internal static class BackgroundLog
+    {
+        public static void Log(object message) => Console.Error.WriteLine(message);
+        public static void LogWarning(object message) => Console.Error.WriteLine(message);
+        public static void LogException(Exception error) => Console.Error.WriteLine(error);
+    }
+}
