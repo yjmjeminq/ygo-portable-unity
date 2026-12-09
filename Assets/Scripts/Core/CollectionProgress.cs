@@ -177,8 +177,13 @@ namespace YGOPortable.Core
         public static int OpponentCount => AvailableOpponents.Count;
         public static int UnlockedOpponentCount => OpponentCount;
         internal static string LastDuelDeckId => _profile?.lastDuelDeckId;
+        private const int GxSeriesId = 1;
         internal static IReadOnlyList<(int Id, string Label)> FreeDuelSeries { get; } =
-            new[] { (1, "GX"), (2, "5D's"), (5, "VRAINS") };
+            new[] { (GxSeriesId, "GX"), (2, "5D's"), (5, "VRAINS") };
+        private static readonly HashSet<int> ExcludedGxFreeDuelOpponents = new()
+        {
+            108, 110, 123, 134, 199, 207, 209, 213, 214, 215, 225, 3100, 3101, 3102, 3103
+        };
 
         internal static IReadOnlyList<OpponentCharacter> AvailableOpponents =>
             Initialized ? _opponents ??= BuildOpponentOrder() : BuildOpponentOrder();
@@ -968,6 +973,7 @@ namespace YGOPortable.Core
 
         private static IReadOnlyList<OpponentCharacter> BuildOpponentOrder() => DeckRepository.Characters
             .Where(opponent => !opponent.isMeta2026 && FreeDuelSeries.Any(series => series.Id == opponent.seriesIdx) &&
+                (opponent.seriesIdx != GxSeriesId || !ExcludedGxFreeDuelOpponents.Contains(opponent.id)) &&
                 DeckRepository.GetDecksForCharacter(opponent.id).Any(deck =>
                 deck.main?.Length >= 40 && deck.main.Length <= 60 &&
                 (deck.extra?.Length ?? 0) <= 15 && (deck.side?.Length ?? 0) <= 15))

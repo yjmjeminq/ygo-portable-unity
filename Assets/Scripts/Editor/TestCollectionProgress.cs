@@ -114,12 +114,17 @@ namespace YGOPortable.Editor
         private static void VerifyOpponentAccess()
         {
             var series = new[] { 1, 2, 5 };
+            var excludedGx = new HashSet<int>
+            {
+                108, 110, 123, 134, 199, 207, 209, 213, 214, 215, 225, 3100, 3101, 3102, 3103
+            };
             var opponentsWithDecks = DeckRepository.Characters.Where(character =>
                 OpponentDeckLevels.GetDecks(character.id).Count > 0).ToArray();
-            var opponents = opponentsWithDecks.Where(character => series.Contains(character.seriesIdx) && !character.isMeta2026).ToArray();
+            var opponents = opponentsWithDecks.Where(character => series.Contains(character.seriesIdx) &&
+                !character.isMeta2026 && (character.seriesIdx != 1 || !excludedGx.Contains(character.id))).ToArray();
             Require(series.All(id => opponents.Any(character => character.seriesIdx == id)) &&
                     CollectionProgress.UnlockedOpponentCount == opponents.Length,
-                "Free Duel must show the complete GX, 5D's, and VRAINS roster.");
+                "Free Duel must show the approved GX, 5D's, and VRAINS roster.");
             foreach (var opponent in opponents)
             {
                 var decks = OpponentDeckLevels.GetDecks(opponent.id);

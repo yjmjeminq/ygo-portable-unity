@@ -1,20 +1,16 @@
 {
-  "taskId": "free-duel-three-series-roster",
-  "stage": "GX, 5D's and VRAINS free duel roster and deck inventory",
-  "status": "roster filtering and list verified; graphical Unity check pending",
-  "lastPassedVerification": "runtime/editor C# in both configurations; 266 characters and 1,401 deck access checks",
-  "nextCommand": "python -B -X utf8 Tools/audit_lotd_reference.py ../YGO-PC-Full --include-cases",
+  "taskId": "gx-checklist-roster-review",
+  "stage": "GX roster decisions applied and deck target counts recorded",
+  "status": "approved GX roster applied; deck selection and new deck builds pending",
+  "lastPassedVerification": "both C# configurations passed; 46 workbook decisions match runtime access; 179 current and 111 planned GX decks",
+  "nextCommand": "python -B -X utf8 Logs/GxRosterReview/compile.py",
   "changedFiles": [
-    "Assets/Scripts/UI/GameAppController.cs",
-    "Assets/Scripts/UI/OpponentSelectUI.cs",
     "Assets/Scripts/Core/CollectionProgress.cs",
     "Assets/Scripts/Editor/TestCollectionProgress.cs",
-    "Assets/Scripts/Editor/TestDuelRematch.cs",
-    "Assets/Scripts/Editor/YgoProjectBuilder.cs",
     "Docs/FreeDuelOpponents.md",
     "PLAN.md",
     "AUTOMATION_STATE.json"
   ],
-  "evidence": "Logs/FreeDuelSeries",
-  "blocker": "Original LOTD CPU cannot yet be driven from the project benchmark through a verified mixed-policy interface"
+  "evidence": "Logs/GxRosterReview",
+  "blocker": null
 }
