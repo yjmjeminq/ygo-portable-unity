@@ -1,19 +1,18 @@
 {
-  "taskId": "free-duel-ai-defensive-positioning",
-  "stage": "AI baseline and lethal regression",
-  "status": "positioning updated; native duel validation pending",
-  "lastPassedVerification": "Unity Roslyn runtime and editor compilation; 22 managed positioning assertions passed",
-  "nextCommand": "python Tools/benchmark_duel_ai.py fixed-scenarios --fixed-regressions",
+  "taskId": "lotd-reference-background-benchmark",
+  "stage": "installed reference roster and standalone project engine",
+  "status": "roster and standalone duel smoke verified; original LOTD CPU bridge pending",
+  "lastPassedVerification": "657 unique candidate opponent/deck pairs, 850 exact deck files, 12 project-engine native duels",
+  "nextCommand": "python -B -X utf8 Tools/audit_lotd_reference.py ../YGO-PC-Full --include-cases",
   "changedFiles": [
-    "Assets/Scripts/AI/DuelCombat.cs",
-    "Assets/Scripts/AI/DuelTactics.cs",
-    "Assets/Scripts/AI/TacticalAI.cs",
-    "Assets/Scripts/Editor/TestDuelAiTactics.cs",
+    "Tools/audit_lotd_reference.py",
+    "Tools/run_lotd_background_smoke.py",
+    "Tools/LotdBackgroundSmoke.cs",
     "AI_REPORT.md",
     "PLAN.md",
     "ISSUES.md",
     "AUTOMATION_STATE.json"
   ],
-  "evidence": "Logs/WeakMonsterPosition",
-  "blocker": "Unity batch mode exited 198 during license validation"
+  "evidence": "Logs/LotdReferenceAudit",
+  "blocker": "Original LOTD CPU cannot yet be driven from the project benchmark through a verified mixed-policy interface"
 }
