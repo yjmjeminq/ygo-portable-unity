@@ -34,9 +34,7 @@ namespace YGOPortable.UI
     {
         public float AiStepDelay { get; set; } = 0.25f;
         private const double MasterMainPhaseMinimumSeconds = 0.6;
-        public AIDifficulty AiDifficulty { get; set; } = AIDifficulty.Master;
         internal ChainConfirmationMode ChainConfirmation { get; private set; } = ChainConfirmationMode.Auto;
-        private const string AiDifficultyPreference = "ygo.ai-difficulty.v1";
         private const string PersonalReplayPreference = "ygo.personal-duel-recording.v1";
         internal bool PersonalReplayEnabled { get; private set; }
         private LocalDuelReplayRecorder _personalReplay;
@@ -227,7 +225,6 @@ namespace YGOPortable.UI
             if (Application.isMobilePlatform) Application.targetFrameRate = 60;
             DuelAudio.EnsureInit(gameObject);
             PersonalReplayEnabled = PlayerPrefs.GetInt(PersonalReplayPreference, 0) != 0;
-            AiDifficulty = ReadAiDifficulty();
 
             if (!YgoNativeBridge.IsInitialized)
             {
@@ -607,18 +604,9 @@ namespace YGOPortable.UI
             _activeStoryEpisode = episode;
             _activeStoryPlan = plan;
             var opponent = DeckRepository.GetCharacter(episode.charId);
-            var (deck, level, levelCount) = _storyMode.GetOpponentMatch(episode);
-            float deckStrength = levelCount > 1 ? (level - 1f) / (levelCount - 1f) : (episode.chapter - 1f) / 4f;
-            bool gxRpg = _storyMode.IsGxRpg;
-            bool elite = levelCount > 0 && level >= Math.Min(9, levelCount);
-            float planningScale = elite || _storyMode.GetRaid(episode) != null ? ComboSearch.MaxPlanningScale :
-                gxRpg ? GxStoryPlanningScale(deck?.difficultyTier ?? 1) : Mathf.Lerp(1f, ComboSearch.MaxPlanningScale, deckStrength);
-            StartDuelMatch(opponent, deck, myDeck, playerGoesFirst, isStoryDuel: true, planningScale: planningScale,
-                opponentDifficulty: gxRpg || elite ? AIDifficulty.Master : AiDifficulty);
+            var (deck, _, _) = _storyMode.GetOpponentMatch(episode);
+            LaunchDuelMatch(opponent, deck, myDeck, playerGoesFirst, isStoryDuel: true);
         }
-
-        internal static float GxStoryPlanningScale(int difficultyTier) =>
-            Mathf.Lerp(1f, ComboSearch.MaxPlanningScale, (Mathf.Clamp(difficultyTier, 1, 4) - 1f) / 3f);
 
         internal void StartTournamentDuel(DimensionTournament run, UserDeck myDeck)
         {
@@ -628,16 +616,15 @@ namespace YGOPortable.UI
             _activeTournament = (current.seed, current.round, current.PlayerNode, current.Opponent);
             var opponent = DeckRepository.GetCharacter(current.Opponent);
             var deck = DimensionTournament.HighestDeck(current.Opponent);
-            StartDuelMatch(opponent, deck, myDeck, playerGoesFirst: true, isStoryDuel: false,
-                planningScale: ComboSearch.MaxPlanningScale, isTournamentDuel: true);
+            LaunchDuelMatch(opponent, deck, myDeck, playerGoesFirst: true, isTournamentDuel: true);
         }
 
         internal void StartRankedDuel(RankedMatch match)
         {
             if (_screen != AppScreen.Ranked || match == null || !_ranked.CanStart(match)) return;
             _activeRanked = match;
-            StartDuelMatch(match.Opponent.Character, match.Opponent.Deck, match.Deck, match.PlayerFirst,
-                isStoryDuel: false, planningScale: match.Opponent.PlanningScale, isRankedDuel: true);
+            LaunchDuelMatch(match.Opponent.Character, match.Opponent.Deck, match.Deck, match.PlayerFirst,
+                isRankedDuel: true);
         }
 
         internal void StartTagForceDuel(TagForceDuel duel, UserDeck player)
@@ -645,26 +632,19 @@ namespace YGOPortable.UI
             if (_screen != AppScreen.TagForceWorld || duel == null) return;
             var opponent = DeckRepository.GetCharacter(duel.Form.formCharId);
             _activeTagForce = duel;
-            StartDuelMatch(opponent, duel.Deck, player, playerGoesFirst: true, isStoryDuel: false,
-                planningScale: Mathf.Lerp(1f, ComboSearch.MaxPlanningScale,
-                    (duel.Level - 1f) / Mathf.Max(1, duel.Form.Decks.Count - 1)), isTagForceDuel: true);
+            LaunchDuelMatch(opponent, duel.Deck, player, playerGoesFirst: true, isTagForceDuel: true);
         }
 
         public void StartDuelMatch(OpponentCharacter oppChar, PresetDeckInfo oppDeck, UserDeck myDeck,
             bool playerGoesFirst, bool isStoryDuel = false) =>
-            StartDuelMatch(oppChar, oppDeck, myDeck, playerGoesFirst, isStoryDuel,
-                planningScale: isStoryDuel ? 1f : ComboSearch.MaxPlanningScale);
+            LaunchDuelMatch(oppChar, oppDeck, myDeck, playerGoesFirst, isStoryDuel);
 
-        private void StartDuelMatch(OpponentCharacter oppChar, PresetDeckInfo oppDeck, UserDeck myDeck,
-            bool playerGoesFirst, bool isStoryDuel, float planningScale, bool isTournamentDuel = false, bool isRankedDuel = false,
-            bool isTagForceDuel = false, AIDifficulty? opponentDifficulty = null, bool isBeyondDestiny = false)
+        private void LaunchDuelMatch(OpponentCharacter oppChar, PresetDeckInfo oppDeck, UserDeck myDeck,
+            bool playerGoesFirst, bool isStoryDuel = false, bool isTournamentDuel = false, bool isRankedDuel = false,
+            bool isTagForceDuel = false, bool isBeyondDestiny = false)
         {
             bool isCampaignMatch = isStoryDuel || isTournamentDuel || isRankedDuel || isTagForceDuel || isBeyondDestiny;
             if (isCampaignMatch && !OtherModesEnabled) return;
-            bool rpgOpponent = (isStoryDuel && _storyMode.IsRpgCampaign) ||
-                (isTagForceDuel && TagForceWorldUI.IsRpgPractice(_activeTagForce?.SeriesId));
-            AIDifficulty duelDifficulty = rpgOpponent ? AIDifficulty.Master : opponentDifficulty ?? AiDifficulty;
-            if (rpgOpponent) planningScale = ComboSearch.MaxPlanningScale;
             if (oppChar == null || oppDeck == null || oppDeck.charId != oppChar.id ||
                 (isStoryDuel && _activeStoryEpisode?.charId != oppChar.id) ||
                 (isTournamentDuel && _activeTournament?.Opponent != oppChar.id) ||
@@ -710,14 +690,13 @@ namespace YGOPortable.UI
                 try
                 {
                     _personalReplay = new LocalDuelReplayRecorder(Application.persistentDataPath, myDeck.id,
-                        oppChar.id, oppDeck.id, duelDifficulty.ToString(), ChainConfirmation.ToString());
+                        oppChar.id, oppDeck.id, nameof(AIDifficulty.Master), ChainConfirmation.ToString());
                 }
                 catch (Exception exception)
                 {
                     Debug.LogWarning($"[Personal replay] Could not enable local recording ({exception.GetType().Name}).");
                 }
             }
-            bool planCombos = duelDifficulty is AIDifficulty.Smart or AIDifficulty.Master;
             var raid = isStoryDuel ? _storyMode.GetRaid(_activeStoryEpisode) : null;
             string storyGimmick = isStoryDuel ? _activeStoryEpisode.gimmick : null;
             string ridingMachine = isStoryDuel ? _storyMode.RidingMachineFor(_activeStoryEpisode) : null;
@@ -733,11 +712,8 @@ namespace YGOPortable.UI
                     ridingMachine = "D-휠";
                 }
             }
-            _session = new DuelSession(recordPlanningReplay: planCombos, playerReplay: _personalReplay);
-            _ai = new TacticalAI(DuelAiPolicy.LoadIncluded(), LinkComboPolicy.LoadIncluded(),
-                searchCombos: planCombos, planningScale: planningScale,
-                responseLimit: rpgOpponent ? ComboSearch.RpgResponseLimit : ComboSearch.DefaultResponseLimit)
-                { Difficulty = duelDifficulty };
+            _session = new DuelSession(recordPlanningReplay: true, playerReplay: _personalReplay);
+            _ai = TacticalAI.CreateMasterOpponent(DuelAiPolicy.LoadIncluded(), LinkComboPolicy.LoadIncluded());
             _shownHumanPrompt = null;
             _timedAiPrompt = null;
             _resultShown = false;
@@ -1237,17 +1213,6 @@ namespace YGOPortable.UI
             return true;
         }
 
-        internal static AIDifficulty ReadAiDifficulty() =>
-            PlayerPrefs.GetInt(AiDifficultyPreference, (int)AIDifficulty.Master) == (int)AIDifficulty.Normal
-                ? AIDifficulty.Normal : AIDifficulty.Master;
-
-        internal void ToggleAiDifficulty()
-        {
-            AiDifficulty = AiDifficulty == AIDifficulty.Master ? AIDifficulty.Normal : AIDifficulty.Master;
-            PlayerPrefs.SetInt(AiDifficultyPreference, (int)AiDifficulty);
-            PlayerPrefs.Save();
-        }
-
         private bool AdvanceAiDecision(DuelPrompt prompt, float playbackDelta, double now)
         {
             if (!ReferenceEquals(_timedAiPrompt, prompt))
@@ -1260,11 +1225,10 @@ namespace YGOPortable.UI
             }
 
             _aiTimer += playbackDelta;
-            bool masterMainPhase = _ai.Difficulty == AIDifficulty.Master &&
-                prompt.messageType == YgoConstants.MSG_SELECT_IDLECMD;
+            bool mainPhase = prompt.messageType == YgoConstants.MSG_SELECT_IDLECMD;
             bool ready = _detachedAiPlanning == null ? _ai.AdvanceComboPlanning(_session, prompt) : PollDetachedPlanning(prompt);
             return ready && _aiTimer >= AiStepDelay &&
-                (!masterMainPhase || now - _aiPromptStartedAt >= MasterMainPhaseMinimumSeconds);
+                (!mainPhase || now - _aiPromptStartedAt >= MasterMainPhaseMinimumSeconds);
         }
 
         private bool PollDetachedPlanning(DuelPrompt prompt)

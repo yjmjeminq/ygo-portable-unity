@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using YGOPortable.AI;
 
 namespace YGOPortable.Core
 {
@@ -68,14 +67,12 @@ namespace YGOPortable.Core
         internal readonly PresetDeckInfo Deck;
         internal readonly int Level;
         internal readonly int Rating;
-        internal readonly float PlanningScale;
 
-        internal RankedOpponent(OpponentCharacter character, PresetDeckInfo deck, int level, float planningScale)
+        internal RankedOpponent(OpponentCharacter character, PresetDeckInfo deck, int level)
         {
             Character = character;
             Deck = deck;
             Level = level;
-            PlanningScale = planningScale;
             Rating = deck.isMeta2026 || character.isMeta2026 ? 1700 + Math.Abs(deck.id % 101) : 1410 + level * 19 + Math.Abs(deck.id % 76);
         }
     }
@@ -261,19 +258,14 @@ namespace YGOPortable.Core
                     // Use one current signature build per metagame archetype.
                     var signature = decks.LastOrDefault(deck => Playable(deck) && deck.isMeta2026) ??
                         DeckRepository.GetDecksForCharacter(character.id).LastOrDefault(deck => Playable(deck) && deck.isMeta2026);
-                    if (signature != null) candidates.Add(new RankedOpponent(character, signature, 10, ComboSearch.MaxPlanningScale));
+                    if (signature != null) candidates.Add(new RankedOpponent(character, signature, 10));
                     continue;
                 }
                 for (int i = bounds.Item1 - 1; i < Math.Min(bounds.Item2, decks.Count); i++)
                 {
                     var deck = decks[i];
                     if (!Playable(deck) || deck.isMeta2026 || (tier == 3 && !deck.featured && decks.Count < 9)) continue;
-                    float scale = tier switch
-                    {
-                        0 => 1f, 1 => 1.12f, 2 => 1.29f,
-                        3 => Math.Min(ComboSearch.MaxPlanningScale, 1.45f + (i - 6) * .10f), _ => ComboSearch.MaxPlanningScale,
-                    };
-                    candidates.Add(new RankedOpponent(character, deck, i + 1, scale));
+                    candidates.Add(new RankedOpponent(character, deck, i + 1));
                 }
             }
             if (tier == 4)

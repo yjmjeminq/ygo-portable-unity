@@ -17,14 +17,6 @@ static class LotdBackgroundSmoke
         public uint[] extra { get; set; }
     }
 
-    static TacticalAI CreatePilot()
-    {
-        var ai = (TacticalAI)Activator.CreateInstance(typeof(TacticalAI), BindingFlags.NonPublic | BindingFlags.Instance,
-            null, new object[] { null, null, false, 1f, 256 }, null);
-        ai.Difficulty = AIDifficulty.Normal;
-        return ai;
-    }
-
     public static int Main(string[] args)
     {
         string assets = args[0];
@@ -47,6 +39,13 @@ static class LotdBackgroundSmoke
         var cards = new Dictionary<uint, CardInfo>();
         using var json = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(assets, "cards_kr.json")));
         var options = new JsonSerializerOptions { IncludeFields = true };
+        string resources = Path.Combine(Path.GetDirectoryName(assets), "Resources");
+        T ReadPolicy<T>(string name) => JsonSerializer.Deserialize<T>(
+            File.ReadAllText(Path.Combine(resources, name + ".json")), options);
+        var policy = DuelAiPolicy.FromModel(ReadPolicy<DuelAiPolicy.Model>(DuelAiPolicy.ResourceName));
+        var links = LinkComboPolicy.FromModel(ReadPolicy<LinkComboPolicy.PlannerModel>(LinkComboPolicy.ResourceName));
+        if (policy == null || links == null)
+            throw new InvalidDataException("Both included Master AI policies must load.");
         foreach (var row in json.RootElement.GetProperty("cards").EnumerateArray())
         {
             var card = JsonSerializer.Deserialize<CardInfo>(row.GetRawText(), options);
@@ -56,13 +55,12 @@ static class LotdBackgroundSmoke
         {
             if (categories.ReadUInt32() != 0x43454759u || categories.ReadUInt32() != 1)
                 throw new InvalidDataException("Unexpected card effect category format");
-            var flags = typeof(CardInfo).GetProperty("DeckEffectCategories");
             uint size = categories.ReadUInt32();
             for (uint index = 0; index < size; index++)
             {
                 uint code = categories.ReadUInt32();
                 uint value = categories.ReadUInt32();
-                if (cards.TryGetValue(code, out var info)) flags.SetValue(info, value);
+                if (cards.TryGetValue(code, out var info)) info.DeckEffectCategories = value;
             }
         }
         typeof(CardDatabase).GetField("_byCode", BindingFlags.Static | BindingFlags.NonPublic).SetValue(null, cards);
@@ -80,10 +78,11 @@ static class LotdBackgroundSmoke
             {
                 foreach (bool first in new[] {true, false})
                 {
-                    using var duel = new DuelSession();
+                    using var duel = new DuelSession(recordPlanningReplay: true);
                     if (!duel.StartNewDuel(decks[0].main, decks[0].extra, decks[1].main, decks[1].extra,
                             p0GoesFirst: first, seed: new ulong[] {101UL + (uint)seed, 173, 211, 379})) return 5;
-                    var pilots = new[] {CreatePilot(), CreatePilot()};
+                    var pilots = new[] { TacticalAI.CreateMasterOpponent(policy, links),
+                        TacticalAI.CreateMasterOpponent(policy, links) };
                     int steps = 0;
                     while (!duel.IsFinished && duel.ActivePrompt is { } prompt && steps++ < 2000)
                     {
@@ -97,7 +96,8 @@ static class LotdBackgroundSmoke
                     {
                         seed, firstDeck = decks[first ? 0 : 1].name, finished = duel.IsFinished,
                         winner, winnerSeat = duel.Winner, turns = duel.TurnNumber,
-                        steps, retries = duel.RetryCount, nativeErrors
+                        steps, retries = duel.RetryCount, nativeErrors,
+                        planningBranches = pilots[0].SimulatedComboBranches + pilots[1].SimulatedComboBranches
                     }));
                     if (!duel.IsFinished || nativeErrors != 0) return 8;
                 }

@@ -29,7 +29,6 @@ namespace YGOPortable.Editor
             EventSystem.current = input;
             ((RectTransform)canvas.transform).sizeDelta = new Vector2(1600f, 900f);
             var app = canvas.AddComponent<GameAppController>();
-            app.AiDifficulty = AIDifficulty.Normal;
             var story = new StoryModeUI(app, canvas.transform, new StoryHandSequence(new int[40]));
             bool touchLayout = Environment.GetEnvironmentVariable("YGO_GX_QA_TOUCH") == "1";
             var world = new TagForceWorldUI(app, canvas.transform, touchFieldLayout: touchLayout);

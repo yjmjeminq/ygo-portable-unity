@@ -391,13 +391,10 @@ namespace YGOPortable.Editor
                 bool detachedPlanning = Environment.GetEnvironmentVariable("YGO_BENCH_DETACHED_PLANNING") == "1";
                 string previousOutput = Environment.GetEnvironmentVariable("YGO_BENCH_PREVIOUS_REPORT");
                 var previous = string.IsNullOrEmpty(previousOutput) ? null : LoadPilotFactory("AiBenchmarkPreviousFactory");
-                Pilot Candidate(int level, int tier = 1)
+                Pilot Candidate(int level)
                 {
                     if (referenceOnly) return baseline(level);
-                    var ai = gxSelfPlay || compareMasters
-                        ? new TacticalAI(general, links, searchCombos: true, planningScale: GameAppController.GxStoryPlanningScale(tier),
-                            responseLimit: ComboSearch.RpgResponseLimit) { Difficulty = AIDifficulty.Master }
-                        : new TacticalAI(general, links, searchCombos: true);
+                    var ai = TacticalAI.CreateMasterOpponent(general, links);
                     if (detachedPlanning && ai.Difficulty == AIDifficulty.Master)
                     {
                         DetachedAiPlanning pending = null;
@@ -451,7 +448,7 @@ namespace YGOPortable.Editor
                         {
                             int before = nativeErrors;
                             int rivalLevel = seat == 0 ? secondLevel : firstLevel;
-                            var rival = gxSelfPlay ? Candidate(rivalLevel, (seat == 0 ? second : first).difficultyTier) :
+                            var rival = gxSelfPlay ? Candidate(rivalLevel) :
                                 compareMasters ? beforeMaster((seat == 0 ? second : first).difficultyTier) :
                                 randomOpponent ? RandomLegalPilot.Create(randomSeed ^ (ulong)(1 - seat)) : baseline(rivalLevel);
                             var result = Play(index, seed, seat, scenario.Era, scenario.Method, first, second,
@@ -466,7 +463,7 @@ namespace YGOPortable.Editor
                         {
                             bool previousFirst = previous != null && ((index + seed + seat) & 1) == 0;
                             var prior = previousFirst ? PlaySeat(previous, seat) : null;
-                            var current = PlaySeat(level => Candidate(level, (seat == 0 ? first : second).difficultyTier), seat);
+                            var current = PlaySeat(Candidate, seat);
                             opening ??= current;
                             VerifyOpeningHands(opening, current);
                             if (previous != null)

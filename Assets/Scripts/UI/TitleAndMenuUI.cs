@@ -4,7 +4,6 @@ using System.IO;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
-using YGOPortable.AI;
 using YGOPortable.Core;
 
 namespace YGOPortable.UI
@@ -31,7 +30,6 @@ namespace YGOPortable.UI
         private static Sprite _gxAtlasPreview;
         private Button _settingsOpenButton;
         private Button _settingsCloseButton;
-        private Text _aiDifficultyLabel;
         private Text _duelArtStatus;
         private Text _duelArtToast;
         private Coroutine _duelArtToastTimer;
@@ -49,7 +47,6 @@ namespace YGOPortable.UI
         private void OpenSettings()
         {
             _menuControls.interactable = false;
-            RefreshAiDifficulty();
             RefreshDuelArtStatus();
             _duelArtToast.gameObject.SetActive(false);
             SettingsRoot.SetActive(true);
@@ -238,12 +235,6 @@ namespace YGOPortable.UI
             return DuelUiKit.CreateRpgButton(row, "Button", label, action, 25, primary: campaign, prominent: campaign);
         }
 
-        private void RefreshAiDifficulty()
-        {
-            _aiDifficultyLabel.text = _app.AiDifficulty == AIDifficulty.Master
-                ? "AI 난이도: 마스터 (최대 1초 수읽기)" : "AI 난이도: 보통";
-        }
-
         private void BuildSettingsOverlay(Transform parent)
         {
             var bg = DuelUiKit.FillRect("Overlay_Settings", parent);
@@ -281,7 +272,7 @@ namespace YGOPortable.UI
                 bgmLabel.text = DuelAudio.BgmVolume > 0.05f ? "배경음악 음량: 35%" : "배경음악: 음소거 (0%)";
             }, 15);
 
-            // AI Speed / Level Row
+            // AI playback interval.
             var row2 = DuelUiKit.CreateRect("AiRow", win, new Vector2(.08f, .608f), new Vector2(.92f, .686f), Vector2.zero, Vector2.zero);
             var aiLbl = DuelUiKit.AddText(row2, "L", $"AI 행동 간격: {_app.AiStepDelay:0.00}초", 17, TextAnchor.MiddleLeft, DuelUiKit.TextPrimary);
             var spdBtn = DuelUiKit.CreateRect("BtnSpd", row2, new Vector2(0.60f, 0.1f), new Vector2(1f, 0.9f), Vector2.zero, Vector2.zero);
@@ -291,22 +282,7 @@ namespace YGOPortable.UI
                 aiLbl.text = $"AI 행동 간격: {_app.AiStepDelay:0.00}초";
             }, 15);
 
-            var difficulty = DuelUiKit.CreateRect("AiDiffRow", win, new Vector2(.08f, .520f), new Vector2(.92f, .598f),
-                Vector2.zero, Vector2.zero);
-            var difficultyLabel = DuelUiKit.CreateRect("Label", difficulty, Vector2.zero, new Vector2(.59f, 1f),
-                Vector2.zero, Vector2.zero);
-            _aiDifficultyLabel = DuelUiKit.AddFittedText(difficultyLabel, "Text", "", 17, 12,
-                TextAnchor.MiddleLeft, DuelUiKit.TextPrimary);
-            RefreshAiDifficulty();
-            var toggleDifficulty = DuelUiKit.CreateRect("BtnDiff", difficulty, new Vector2(.60f, .1f),
-                new Vector2(1f, .9f), Vector2.zero, Vector2.zero);
-            DuelUiKit.CreateButton(toggleDifficulty, "B", "난이도 전환", () =>
-            {
-                _app.ToggleAiDifficulty();
-                RefreshAiDifficulty();
-            }, 15);
-
-            var replay = DuelUiKit.CreateRect("PersonalReplay", win, new Vector2(.08f, .432f), new Vector2(.92f, .510f),
+            var replay = DuelUiKit.CreateRect("PersonalReplay", win, new Vector2(.08f, .520f), new Vector2(.92f, .598f),
                 Vector2.zero, Vector2.zero);
             var replayLabel = DuelUiKit.AddFittedText(DuelUiKit.CreateRect("Label", replay,
                 new Vector2(0f, .40f), new Vector2(.59f, 1f), Vector2.zero, Vector2.zero), "Text",
@@ -322,7 +298,7 @@ namespace YGOPortable.UI
                     replayLabel.text = $"개인 대국 기록: {(_app.PersonalReplayEnabled ? "켜짐" : "꺼짐")}";
                 }, 15);
 
-            var artwork = DuelUiKit.CreateRect("DuelArtwork", win, new Vector2(.08f, .217f), new Vector2(.92f, .417f),
+            var artwork = DuelUiKit.CreateRect("DuelArtwork", win, new Vector2(.08f, .217f), new Vector2(.92f, .505f),
                 Vector2.zero, Vector2.zero);
             var status = DuelUiKit.CreateRect("DuelArtworkStatus", artwork, new Vector2(0f, .53f), new Vector2(.59f, 1f),
                 Vector2.zero, Vector2.zero);

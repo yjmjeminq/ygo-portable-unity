@@ -5,7 +5,6 @@ using UnityEditor;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
-using YGOPortable.AI;
 using YGOPortable.Core;
 using YGOPortable.UI;
 
@@ -61,9 +60,6 @@ namespace YGOPortable.Editor
                     pool.All(match => match.Level >= from[tier] && match.Level <= to[tier]) &&
                     (tier >= 4 ? meta == (tier == 4 ? 10 : 21) : meta == 0),
                     $"Tier {tier} missed a matching pool or admitted the wrong decks ({meta} meta).");
-                Require(pool.All(match => tier >= 4 ? match.PlanningScale == ComboSearch.MaxPlanningScale :
-                    tier != 3 || match.PlanningScale >= 1.45f && match.PlanningScale <= ComboSearch.MaxPlanningScale),
-                    "A high-ranked matchup used the wrong planning budget.");
                 var opponent = pool.First();
                 using var duel = new DuelSession();
                 Require(duel.StartNewDuel(deck.main, deck.extra, opponent.Deck.main, opponent.Deck.extra,

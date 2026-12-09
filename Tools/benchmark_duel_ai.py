@@ -150,8 +150,10 @@ namespace YGOPortable.Editor
                 "normal" => AIDifficulty.Normal,
                 _ => AIDifficulty.Master,
             };
+            float historicalScale = UnityEngine.Mathf.Lerp(1f, ComboSearch.MaxPlanningScale,
+                (UnityEngine.Mathf.Clamp(tier, 1, 4) - 1f) / 3f);
             var ai = new TacticalAI(DuelAiPolicy.LoadIncluded(), LinkComboPolicy.LoadIncluded(),
-                searchCombos: difficulty != AIDifficulty.Normal, planningScale: YGOPortable.UI.GameAppController.GxStoryPlanningScale(tier),
+                searchCombos: difficulty != AIDifficulty.Normal, planningScale: historicalScale,
                 responseLimit: ComboSearch.RpgResponseLimit) { Difficulty = difficulty };
             return AiMatchBenchmark.TimedPilot(ai.ComputeResponse, ai.AdvanceComboPlanning,
                 () => ai.SimulatedComboBranches, () => ai.ChosenComboAlternatives);

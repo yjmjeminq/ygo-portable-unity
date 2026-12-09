@@ -47,7 +47,7 @@ namespace YGOPortable.AI
         }
 
         [Serializable]
-        private sealed class Model
+        internal sealed class Model
         {
             public int version;
             public float[] weights;
@@ -56,7 +56,7 @@ namespace YGOPortable.AI
         }
 
         [Serializable]
-        private sealed class StyleModel
+        internal sealed class StyleModel
         {
             public DuelDeckStyle style;
             public float[] weights;
@@ -88,24 +88,28 @@ namespace YGOPortable.AI
             if (asset == null) return null;
             try
             {
-                var model = JsonUtility.FromJson<Model>(asset.text);
-                if (model?.version != Version) return null;
-                if (model.styles == null || model.styles.Length == 0)
-                    return new DuelAiPolicy(model.weights, model.decisions);
-                var styles = new DuelAiPolicy[StyleCount];
-                foreach (var profile in model.styles)
-                {
-                    if (profile == null || (uint)profile.style >= StyleCount || styles[(int)profile.style] != null)
-                        throw new ArgumentException("Invalid duel policy style.");
-                    styles[(int)profile.style] = new DuelAiPolicy(profile.weights, profile.decisions);
-                }
-                return new DuelAiPolicy(model.weights, model.decisions, styles);
+                return FromModel(JsonUtility.FromJson<Model>(asset.text));
             }
             catch (ArgumentException exception)
             {
                 Debug.LogWarning($"[Duel AI] Could not load the included policy. {exception.Message}");
                 return null;
             }
+        }
+
+        internal static DuelAiPolicy FromModel(Model model)
+        {
+            if (model?.version != Version) return null;
+            if (model.styles == null || model.styles.Length == 0)
+                return new DuelAiPolicy(model.weights, model.decisions);
+            var styles = new DuelAiPolicy[StyleCount];
+            foreach (var profile in model.styles)
+            {
+                if (profile == null || (uint)profile.style >= StyleCount || styles[(int)profile.style] != null)
+                    throw new ArgumentException("Invalid duel policy style.");
+                styles[(int)profile.style] = new DuelAiPolicy(profile.weights, profile.decisions);
+            }
+            return new DuelAiPolicy(model.weights, model.decisions, styles);
         }
 
         internal string ToJson() => JsonUtility.ToJson(new Model

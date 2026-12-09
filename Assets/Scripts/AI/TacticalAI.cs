@@ -93,6 +93,10 @@ namespace YGOPortable.AI
             _tacticalRules = true;
         }
 
+        internal static TacticalAI CreateMasterOpponent(DuelAiPolicy policy, LinkComboPolicy links) =>
+            new TacticalAI(policy, links, searchCombos: true, planningScale: ComboSearch.MaxPlanningScale)
+            { Difficulty = AIDifficulty.Master };
+
         public void ResetTurnState(int turn)
         {
             if (_lastTurn != turn)

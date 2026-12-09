@@ -1,4 +1,4 @@
-"""Run project Normal AI on two verified LOTD decks without launching Unity or LOTD."""
+"""Run project Master AI on two verified LOTD decks without launching Unity or LOTD."""
 
 import argparse
 import hashlib
@@ -45,7 +45,11 @@ def main():
     native = ROOT / "Assets/Plugins/x86_64/ygoengine.dll"
     print(json.dumps({
         "engine": "project OCGCore",
-        "pilots": ["project Normal", "project Normal"],
+        "pilots": ["project Master", "project Master"],
+        "policy_sha256": {
+            name: hashlib.sha256((ROOT / "Assets/Resources" / name).read_bytes()).hexdigest()
+            for name in ("DuelAiPolicy.json", "LinkComboPolicy.json")
+        },
         "assembly_sha256": hashlib.sha256(assembly.read_bytes()).hexdigest(),
         "native_sha256": hashlib.sha256(native.read_bytes()).hexdigest(),
         "decks": args.decks,
@@ -53,7 +57,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="ygo-lotd-background-") as directory:
         work = Path(directory)
         shutil.copyfile(assembly, work / assembly.name)
-        runner = work / "LotdBackgroundSmoke.dll"
+        runner = work / "Assembly-CSharp-Editor.dll"
         fixture = work / "decks.json"
         fixture.write_text(json.dumps([{"name": name, **all_decks[name]} for name in args.decks]), encoding="utf-8")
         runner.with_suffix(".runtimeconfig.json").write_text(json.dumps({
@@ -68,7 +72,7 @@ def main():
                         *(f"/r:{shared / (ref + '.dll')}" for ref in reduced_refs),
                         str(Path(__file__).with_name("LotdBackgroundSmoke.cs"))], check=True, timeout=30)
         subprocess.run([str(dotnet), str(runner), str(STREAMING), str(managed), str(native), str(fixture)],
-                       cwd=work, check=True, timeout=60)
+                       cwd=work, check=True, timeout=180)
 
 
 if __name__ == "__main__":

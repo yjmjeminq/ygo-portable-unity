@@ -29,7 +29,7 @@ namespace YGOPortable.AI
 
         // Keep the legacy serializer unchanged: planner preferences are an explicit v3 opt-in.
         [Serializable]
-        private sealed class PlannerModel
+        internal sealed class PlannerModel
         {
             public int version;
             public float[] weights;
@@ -90,21 +90,19 @@ namespace YGOPortable.AI
             }
         }
 
-        internal static LinkComboPolicy FromJson(string json)
-        {
-            var model = JsonUtility.FromJson<Model>(json);
-            return model?.version switch
+        internal static LinkComboPolicy FromJson(string json) => FromModel(JsonUtility.FromJson<PlannerModel>(json));
+
+        internal static LinkComboPolicy FromModel(PlannerModel model) =>
+            model?.version switch
             {
                 1 => new LinkComboPolicy(model.weights),
                 2 when model.goingSecondWeights != null => new LinkComboPolicy(model.weights, model.goingSecondWeights),
-                3 => FromPlannerJson(json),
+                3 => FromPlannerModel(model),
                 _ => null,
             };
-        }
 
-        private static LinkComboPolicy FromPlannerJson(string json)
+        private static LinkComboPolicy FromPlannerModel(PlannerModel model)
         {
-            var model = JsonUtility.FromJson<PlannerModel>(json);
             // JsonUtility can write null optional arrays as []; an absent seat must stay disabled.
             float[] Optional(float[] weights) => weights is { Length: > 0 } ? weights : null;
             var first = Optional(model.plannerWeights);

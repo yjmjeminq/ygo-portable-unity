@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using UnityEngine;
-using YGOPortable.AI;
 using YGOPortable.Core;
 
 namespace YGOPortable.UI
@@ -31,9 +30,7 @@ namespace YGOPortable.UI
                 id = $"{BeyondDestinyCampaign.Id}/{player.id}", name = player.title,
                 main = new List<uint>(player.main), extra = new List<uint>(player.extra), side = new List<uint>(player.side),
             };
-            StartDuelMatch(character, opponent, preset, playerGoesFirst: true, isStoryDuel: false,
-                planningScale: GxStoryPlanningScale(opponent.difficultyTier), opponentDifficulty: AIDifficulty.Master,
-                isBeyondDestiny: true);
+            LaunchDuelMatch(character, opponent, preset, playerGoesFirst: true, isBeyondDestiny: true);
         }
 
         internal static (DuelOpening Player, DuelOpening Opponent) BeyondDestinyOpening(BeyondDestinyCampaign.Encounter encounter)
