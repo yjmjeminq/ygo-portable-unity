@@ -260,25 +260,34 @@ namespace YGOPortable.UI
 
             Debug.Log("[GameApp] 5. Constructing TitleAndMenuUI...");
             _titleAndMenu = new TitleAndMenuUI(this, canvas.transform);
-            _saveSync = new GitHubSaveSync(this, Application.persistentDataPath, saveFiles,
-                CanApplyCloudSave, ReloadCloudSave);
-            _saveSyncMenu = new SaveSyncMenu(canvas.transform, _saveSync, () => CloseSaveSync());
+            if (OtherModesEnabled)
+            {
+                _saveSync = new GitHubSaveSync(this, Application.persistentDataPath, saveFiles,
+                    CanApplyCloudSave, ReloadCloudSave);
+                _saveSyncMenu = new SaveSyncMenu(canvas.transform, _saveSync, () => CloseSaveSync());
+            }
             _collectionShop = new CollectionShopUI(canvas.transform,
                 CloseCollectionShop,
                 _ => ShowScreen(AppScreen.MainMenu));
-            _secretPackToast = new SecretPackToast(canvas.transform);
-            _archetypeCodex = new ArchetypeCodexUI(canvas.transform, () => ShowScreen(AppScreen.MainMenu));
-            _storyMode = new StoryModeUI(this, canvas.transform);
-            _tournament = new DimensionTournamentUI(this, canvas.transform);
-            _ranked = new OfflineRankedUI(this, canvas.transform);
-            _tagForceWorld = new TagForceWorldUI(this, canvas.transform);
-            _beyondDestiny = new BeyondDestinyUI(this, canvas.transform);
+            if (OtherModesEnabled)
+            {
+                _secretPackToast = new SecretPackToast(canvas.transform);
+                _archetypeCodex = new ArchetypeCodexUI(canvas.transform, () => ShowScreen(AppScreen.MainMenu));
+                _storyMode = new StoryModeUI(this, canvas.transform);
+                _tournament = new DimensionTournamentUI(this, canvas.transform);
+                _ranked = new OfflineRankedUI(this, canvas.transform);
+                _tagForceWorld = new TagForceWorldUI(this, canvas.transform);
+                _beyondDestiny = new BeyondDestinyUI(this, canvas.transform);
+            }
 
             Debug.Log("[GameApp] 6. Constructing OpponentSelectUI...");
             _oppSelect = new OpponentSelectUI(this, canvas.transform);
 
-            Debug.Log("[GameApp] 7. Constructing DeckEditorUI...");
-            _deckEditor = new DeckEditorUI(this, canvas.transform);
+            if (OtherModesEnabled)
+            {
+                Debug.Log("[GameApp] 7. Constructing DeckEditorUI...");
+                _deckEditor = new DeckEditorUI(this, canvas.transform);
+            }
 
             Debug.Log("[GameApp] 8. Constructing DuelPromptModals...");
             _modals = new DuelPromptModals(canvas.transform, code => _duelField?.InspectCard(code), null,
@@ -354,6 +363,7 @@ namespace YGOPortable.UI
 
         internal void OpenGxRpgField()
         {
+            if (!OtherModesEnabled) return;
             if (!_tagForceWorld.PrepareRpgField(openIntro: true)) return;
             ShowScreen(AppScreen.TagForceWorld);
         }
@@ -368,6 +378,7 @@ namespace YGOPortable.UI
 
         internal void ReturnToRpgField(string message = "", bool afterStoryEvent = false)
         {
+            if (!OtherModesEnabled) return;
             if (afterStoryEvent && _tagForceWorld.BeginGxStoryReturn(ShowField)) return;
             ShowField();
 
@@ -390,7 +401,10 @@ namespace YGOPortable.UI
         private void CloseCollectionShop() => ShowScreen(_screen == AppScreen.StarterSelection ? AppScreen.Title :
             _rpgCardShopOpen ? AppScreen.TagForceWorld : AppScreen.MainMenu);
 
-        internal void OpenRpgRecap() => OpenRpgRecap(_tagForceWorld.RpgClears - 1);
+        internal void OpenRpgRecap()
+        {
+            if (OtherModesEnabled) OpenRpgRecap(_tagForceWorld.RpgClears - 1);
+        }
 
         internal void OpenRpgRecap(int episode, string cutscene = null)
         {
@@ -400,9 +414,20 @@ namespace YGOPortable.UI
             _storyMode.OpenFieldRecap(episode, cutscene);
         }
 
+        // Enable YGO_ENABLE_OTHER_MODES in the scripting defines to restore the full menu.
+        internal static readonly bool OtherModesEnabled =
+#if YGO_ENABLE_OTHER_MODES
+            true;
+#else
+            false;
+#endif
+
+        internal static bool CanOpenScreen(AppScreen screen) => OtherModesEnabled ||
+            screen is AppScreen.Title or AppScreen.MainMenu or AppScreen.OpponentSelect or AppScreen.Duel or AppScreen.StarterSelection;
+
         public void ShowScreen(AppScreen screen)
         {
-            if (!_initialized) return;
+            if (!_initialized || !CanOpenScreen(screen)) return;
             if (CollectionProgress.Initialized && !CollectionProgress.HasStarter && screen != AppScreen.Title)
                 screen = AppScreen.StarterSelection;
 
@@ -423,18 +448,18 @@ namespace YGOPortable.UI
             _titleAndMenu.MenuRoot.SetActive(screen == AppScreen.MainMenu);
             _collectionShop?.StarterRoot.SetActive(false);
             _collectionShop?.CloseShop();
-            _archetypeCodex.Close();
-            if (screen != AppScreen.Tournament) _tournament.Close();
-            if (screen != AppScreen.Ranked) _ranked.Close();
+            _archetypeCodex?.Close();
+            if (screen != AppScreen.Tournament) _tournament?.Close();
+            if (screen != AppScreen.Ranked) _ranked?.Close();
             if (screen is not (AppScreen.Campaigns or AppScreen.BeyondDestiny)) _beyondDestiny?.Close();
             if (screen != AppScreen.BeyondDestiny && !beyondDestinyDuel) StopBeyondDestinyAudio();
             if (fieldStoryDeckEditor) _tagForceWorld.Root.SetActive(false);
             else if (screen != AppScreen.TagForceWorld && !fieldStory) _tagForceWorld?.Close();
             if (screen == AppScreen.DeckEditor && _storyDeckEditorOpen) _storyMode.SuspendForDeckEditor();
-            else if (screen != AppScreen.StoryMode) _storyMode.Close();
+            else if (screen != AppScreen.StoryMode) _storyMode?.Close();
             _oppSelect.Root.SetActive(screen == AppScreen.OpponentSelect);
             _oppSelect.TurnOrderRoot.SetActive(false);
-            if (screen != AppScreen.DeckEditor) _deckEditor.Close();
+            if (screen != AppScreen.DeckEditor) _deckEditor?.Close();
             _duelField.Root.SetActive(screen == AppScreen.Duel);
 
             if (screen == AppScreen.Duel)
@@ -634,11 +659,12 @@ namespace YGOPortable.UI
             bool playerGoesFirst, bool isStoryDuel, float planningScale, bool isTournamentDuel = false, bool isRankedDuel = false,
             bool isTagForceDuel = false, AIDifficulty? opponentDifficulty = null, bool isBeyondDestiny = false)
         {
+            bool isCampaignMatch = isStoryDuel || isTournamentDuel || isRankedDuel || isTagForceDuel || isBeyondDestiny;
+            if (isCampaignMatch && !OtherModesEnabled) return;
             bool rpgOpponent = (isStoryDuel && _storyMode.IsRpgCampaign) ||
                 (isTagForceDuel && TagForceWorldUI.IsRpgPractice(_activeTagForce?.SeriesId));
             AIDifficulty duelDifficulty = rpgOpponent ? AIDifficulty.Master : opponentDifficulty ?? AiDifficulty;
             if (rpgOpponent) planningScale = ComboSearch.MaxPlanningScale;
-            bool isCampaignMatch = isStoryDuel || isTournamentDuel || isRankedDuel || isTagForceDuel || isBeyondDestiny;
             if (oppChar == null || oppDeck == null || oppDeck.charId != oppChar.id ||
                 (isStoryDuel && _activeStoryEpisode?.charId != oppChar.id) ||
                 (isTournamentDuel && _activeTournament?.Opponent != oppChar.id) ||
@@ -1084,7 +1110,7 @@ namespace YGOPortable.UI
             var page = _saveSyncMenu?.Root.activeSelf == true ? _saveSyncMenu.Root : _screen switch
             {
                 AppScreen.Title => _titleAndMenu.TitleRoot,
-                AppScreen.MainMenu => _titleAndMenu.SettingsRoot.activeInHierarchy
+                AppScreen.MainMenu => _titleAndMenu.SettingsRoot?.activeInHierarchy == true
                     ? _titleAndMenu.SettingsRoot : _titleAndMenu.MenuRoot,
                 AppScreen.OpponentSelect => _oppSelect.TurnOrderRoot.activeInHierarchy ? _oppSelect.TurnOrderRoot : _oppSelect.Root,
                 AppScreen.StarterSelection => _collectionShop?.StarterRoot,
@@ -1104,7 +1130,7 @@ namespace YGOPortable.UI
         private void HandleMenuInput(DeckPadFrame frame, bool escape)
         {
             bool cloudSave = _saveSyncMenu?.Root.activeSelf == true;
-            bool settings = _titleAndMenu.SettingsRoot.activeInHierarchy;
+            bool settings = _titleAndMenu.SettingsRoot?.activeInHierarchy == true;
             bool choosingTurnOrder = _oppSelect.TurnOrderRoot.activeInHierarchy;
             bool selectingOpponent = _screen == AppScreen.OpponentSelect;
             bool selectingDecks = selectingOpponent && _oppSelect.IsDeckSetupOpen;

@@ -1,0 +1,17 @@
+{
+  "taskId": "free-duel-only-ai-design",
+  "stage": "AI baseline and lethal regression",
+  "status": "design recorded; Play Mode pending",
+  "lastPassedVerification": "Unity Roslyn C# compile and 14 screen-entry checks per configuration",
+  "nextCommand": "python Tools/benchmark_duel_ai.py fixed-scenarios --fixed-regressions",
+  "changedFiles": [
+    "Assets/Scripts/UI/GameAppController.cs",
+    "Assets/Scripts/UI/TitleAndMenuUI.cs",
+    "AI_REPORT.md",
+    "PLAN.md",
+    "ISSUES.md",
+    "AUTOMATION_STATE.json"
+  ],
+  "evidence": "Logs/FreeDuelOnly",
+  "blocker": "Unity batch mode exited 198 during license validation"
+}

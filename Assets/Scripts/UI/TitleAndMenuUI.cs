@@ -43,7 +43,7 @@ namespace YGOPortable.UI
             _app = app;
             BuildTitleScreen(canvasParent);
             BuildMainMenuScreen(canvasParent);
-            BuildSettingsOverlay(canvasParent);
+            if (GameAppController.OtherModesEnabled) BuildSettingsOverlay(canvasParent);
         }
 
         private void OpenSettings()
@@ -59,23 +59,24 @@ namespace YGOPortable.UI
 
         internal void CloseSettings(bool restoreFocus = true)
         {
-            if (_importingDuelVisuals) return;
+            if (SettingsRoot == null || _importingDuelVisuals) return;
             SettingsRoot.SetActive(false);
             _menuControls.interactable = true;
-            if (restoreFocus) EventSystem.current?.SetSelectedGameObject(_settingsOpenButton.gameObject);
+            if (restoreFocus && _settingsOpenButton != null)
+                EventSystem.current?.SetSelectedGameObject(_settingsOpenButton.gameObject);
         }
 
         internal void SetSaveSyncOpen(bool open)
         {
             _titleControls.interactable = !open;
-            _settingsControls.interactable = !open && !_importingDuelVisuals;
-            _menuControls.interactable = !open && !SettingsRoot.activeSelf;
+            if (_settingsControls != null) _settingsControls.interactable = !open && !_importingDuelVisuals;
+            _menuControls.interactable = !open && SettingsRoot?.activeSelf != true;
         }
 
         internal void RefreshWallet()
         {
-            _shopBalance.text = $"보유 {CollectionProgress.Balance:N0} DP";
-            _championBadge.SetActive(CollectionProgress.IsRankedChampion);
+            if (_shopBalance != null) _shopBalance.text = $"보유 {CollectionProgress.Balance:N0} DP";
+            if (_championBadge != null) _championBadge.SetActive(CollectionProgress.IsRankedChampion);
         }
 
         internal void FocusMainMenu(AppScreen previousScreen)
@@ -90,7 +91,7 @@ namespace YGOPortable.UI
                 AppScreen.Ranked => _rankedButton,
                 _ => _freeDuelButton,
             };
-            EventSystem.current?.SetSelectedGameObject(selected.gameObject);
+            EventSystem.current?.SetSelectedGameObject((selected ?? _freeDuelButton).gameObject);
         }
 
         private void BuildTitleScreen(Transform parent)
@@ -107,9 +108,12 @@ namespace YGOPortable.UI
                 new Vector2(0.625f, 0.292f), Vector2.zero, Vector2.zero);
             MenuButtonMotion.Attach(DuelUiKit.CreateButton(start, "Button", "게임 시작",
                 () => _app.ShowScreen(AppScreen.MainMenu), 25, true));
-            var cloud = DuelUiKit.CreateRect("CloudSave", root, new Vector2(.72f, .078f),
-                new Vector2(.91f, .148f), Vector2.zero, Vector2.zero);
-            DuelUiKit.CreateButton(cloud, "Button", "클라우드 저장", _app.OpenSaveSync, 19);
+            if (GameAppController.OtherModesEnabled)
+            {
+                var cloud = DuelUiKit.CreateRect("CloudSave", root, new Vector2(.72f, .078f),
+                    new Vector2(.91f, .148f), Vector2.zero, Vector2.zero);
+                DuelUiKit.CreateButton(cloud, "Button", "클라우드 저장", _app.OpenSaveSync, 19);
+            }
         }
 
         private void BuildMainMenuScreen(Transform parent)
@@ -123,6 +127,17 @@ namespace YGOPortable.UI
             var logo = DuelUiKit.CreateRect("Logo", content, new Vector2(.115f, .701f), new Vector2(.452f, .937f),
                 Vector2.zero, Vector2.zero);
             AddLogo(logo);
+            if (!GameAppController.OtherModesEnabled)
+            {
+                var freeMenu = DuelUiKit.CreateMenuPanel(content, "Menu", new Vector2(.062f, .352f), new Vector2(.503f, .673f));
+                RpgUiStyle.Panel(freeMenu);
+                _freeDuelButton = AddMenuEntry(freeMenu, "FreeDuel", .60f, "프리 듀얼",
+                    () => _app.ShowScreen(AppScreen.OpponentSelect), campaign: true, height: .24f);
+                AddMenuEntry(freeMenu, "ReturnToTitle", .18f, "타이틀로 돌아가기",
+                    () => _app.ShowScreen(AppScreen.Title), campaign: false, height: .21f);
+                return;
+            }
+
             var menu = DuelUiKit.CreateMenuPanel(content, "Menu", new Vector2(.062f, .115f), new Vector2(.503f, .701f));
             RpgUiStyle.Panel(menu);
             int row = 0;
@@ -215,9 +230,10 @@ namespace YGOPortable.UI
                 TextAnchor.MiddleCenter, Color.white, FontStyle.Bold);
         }
 
-        private static Button AddMenuEntry(Transform parent, string name, float y, string label, Action action, bool campaign)
+        private static Button AddMenuEntry(Transform parent, string name, float y, string label, Action action,
+            bool campaign, float height = .10f)
         {
-            var row = DuelUiKit.CreateRect(name, parent, new Vector2(0.097f, y), new Vector2(0.91f, y + .10f),
+            var row = DuelUiKit.CreateRect(name, parent, new Vector2(0.097f, y), new Vector2(0.91f, y + height),
                 Vector2.zero, Vector2.zero);
             return DuelUiKit.CreateRpgButton(row, "Button", label, action, 25, primary: campaign, prominent: campaign);
         }
