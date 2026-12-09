@@ -256,10 +256,12 @@ namespace YGOPortable.AI
                     card.code != effect.code || used?.Contains((effect.code, effect.sequence, effect.description)) == true) continue;
                 ulong index = effect.description & 0xfffff;
                 if (effect.description >> 20 != effect.code) continue;
+                // The engine offers these in the replay, but the payment would use the rival's hidden hand.
+                if (effect.code is Dragoon or DuelAiPolicy.HeraldOfUltimateness or DuelAiPolicy.HeraldOfPerfection) continue;
                 if (effect.code == Baronne && index == 1 || effect.code == Blazar && index <= 2 ||
                     effect.code == Apollousa && index == 0 ||
-                    effect.code is Dragoon or CyberInfinity or Dragonlord or Savage or CrystalWing or Rulkallos or
-                        BlueEyesUltimateSpirit or DuelAiPolicy.HeraldOfUltimateness or DuelAiPolicy.HeraldOfPerfection or
+                    effect.code == Savage && index == 1 || effect.code == Quasar && index == 0 ||
+                    effect.code is CyberInfinity or Dragonlord or CrystalWing or Rulkallos or BlueEyesUltimateSpirit or
                         80453041 or 82135803 or 79559912 ||
                     CanIdentifyPublicNegation(effect, (int)index))
                     return i;

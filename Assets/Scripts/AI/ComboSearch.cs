@@ -31,6 +31,7 @@ namespace YGOPortable.AI
         private const uint PhotonJumper = 97639441, MicroCoder = 2347477, JunkAnchor = 25148255, JunkSynchron = 63977008;
         private const uint RedDragonArchfiend = 70902743, Almiraj = 60303245;
         private const uint NegatesEffects = 1u << 8;
+        private const uint RemovesCards = (1u << 0) | (1u << 1) | (1u << 2) | (1u << 3);
         private static readonly HashSet<uint> HandDisruption = new()
         {
             14558127, 23434538, 97268402, 10045474, 24224830, 73642296, 27204311, 94145021,
@@ -176,6 +177,13 @@ namespace YGOPortable.AI
             internal readonly List<SelectionOverride> selectedTargets = new();
         }
 
+        private sealed class EntitiesPlacement
+        {
+            internal (int step, ulong state, double score, Position before) checkpoint;
+            internal uint? slot;
+            internal bool payoff;
+        }
+
         private readonly struct SelectionOverride
         {
             internal readonly ulong State;
@@ -202,10 +210,11 @@ namespace YGOPortable.AI
             }
         }
 
-        private readonly struct Position
+        internal readonly struct Position
         {
             internal readonly int rank, opposingCards, interaction, pressure, defense, defenders, monsters, hand;
             internal readonly int pendulumFollowUps;
+            private readonly int establishedAttackers;
             internal readonly bool lethal;
             internal readonly bool exposedToBattleLethal;
             internal readonly bool HasSetup;
@@ -229,12 +238,12 @@ namespace YGOPortable.AI
                         rivalAttackTotal += Math.Max(0, monster.attack);
                     }
                 }
-                int attackers = 0, establishedAttackers = 0, weakestAttack = int.MaxValue;
+                int attackers = 0, weakestAttack = int.MaxValue;
                 bool activeArchfiend = false;
                 HasSetup = false;
                 exposedToBattleLethal = false;
                 hand = own.hand.Count;
-                rank = interaction = pressure = defense = defenders = monsters = 0;
+                rank = interaction = pressure = defense = defenders = monsters = establishedAttackers = 0;
                 bool hasContract = own.szone.Any(card => card?.IsFaceUp == true && !card.effectsDisabled &&
                     DddTurnPlan.IsDarkContract(card.code));
                 foreach (var monster in own.mzone)
@@ -279,7 +288,7 @@ namespace YGOPortable.AI
             internal bool ImprovesOn(Position before) =>
                 (lethal && !before.lethal) || opposingCards < before.opposingCards || interaction > before.interaction ||
                 (interaction >= before.interaction && rank >= before.rank &&
-                    (pressure > before.pressure || defense > before.defense ||
+                    (pressure > before.pressure || defense > before.defense || establishedAttackers > before.establishedAttackers ||
                         (rank >= 3 && rank > before.rank && pressure > 0) ||
                         (hand > before.hand && monsters >= before.monsters) || pendulumFollowUps > before.pendulumFollowUps));
         }
@@ -548,7 +557,11 @@ namespace YGOPortable.AI
                 if (recovering)
                 {
                     double defenseValue = AdditionalDefense(line.ending);
-                    valid &= (line.complete || line.verifiedDraw) && (line.won || (line.score + defenseValue > heldScore + .08 &&
+                    // A verified End on a stable board is the alternative to spending established resources.
+                    bool holdingSetup = held.HasSetup && line.moves.Count == 1 && line.moves[0].action == 7 &&
+                        line.measuredTurnEnd && !line.needsHiddenInformation && !line.ending.exposedToBattleLethal;
+                    valid &= holdingSetup || (line.complete || line.verifiedDraw) && (line.won ||
+                        (line.score + defenseValue > heldScore + .08 &&
                         (line.verifiedDraw || defenseValue > 0 || line.ending.ImprovesOn(held))));
                 }
                 double Value(Line candidate) => candidate.score + AdditionalDefense(candidate.ending) + (candidate.ending.HasSetup ? .48 : 0);
@@ -649,12 +662,39 @@ namespace YGOPortable.AI
             var initial = default(Position);
             (int step, ulong state, double score, Position before)? start = null;
             (int step, ulong state, double score, Position before)? checkpoint = null;
+            List<EntitiesPlacement> entitiesPlacements = null;
+            EntitiesPlacement FindEntitiesPayoff(ChainLinkInfo link, int effect) =>
+                link is { code: DddTurnPlan.Entities, IsCardActivation: false, negated: false } && link.triggerPlayer == player &&
+                link.description == ((ulong)DddTurnPlan.Entities << 20 | (uint)effect)
+                    ? entitiesPlacements?.FindLast(placement => placement.slot == link.triggerSeq) : null;
+            void TrackFirstEntitiesPlacement()
+            {
+                entitiesPlacements = new List<EntitiesPlacement>();
+                trial.OnChainActivated += link =>
+                {
+                    if (link is { code: DddTurnPlan.Entities, IsCardActivation: true } && link.triggerPlayer == player &&
+                        entitiesPlacements?.FindLast(placement => placement.slot == null) is { } placement)
+                        placement.slot = link.triggerSeq;
+                };
+                trial.OnChainResolved += link =>
+                {
+                    if (FindEntitiesPayoff(link, 1) is { } placement) placement.payoff = true;
+                };
+                trial.OnLifePointChange += (seat, delta, _, _) =>
+                {
+                    if (seat == player && delta > 0 && FindEntitiesPayoff(trial.SelectionChainLink, 0) is { } placement)
+                        placement.payoff = true;
+                };
+            }
             (int step, ulong state, double score, Position before)? safeArchfiendCheckpoint = null;
             (int step, ulong state, double score, Position before)? spend = null;
             var safeSets = new List<(int Step, ulong State, double Score, Position Before, uint Code, int SetIndex)>();
             List<(int Step, ulong State, double Score, Position Before, uint Code, int CopiesOnField)> handSupportSummons = null;
             trial.OnCardMoved += move =>
             {
+                if (entitiesPlacements != null && move.fromCon != player && move.toLoc == YgoConstants.LOCATION_REMOVED &&
+                    FindEntitiesPayoff(trial.SelectionChainLink, 2) is { } entities)
+                    entities.payoff = true;
                 if (checkDraw && (move.fromLoc is YgoConstants.LOCATION_MZONE or YgoConstants.LOCATION_SZONE ||
                     move.toLoc is YgoConstants.LOCATION_MZONE or YgoConstants.LOCATION_SZONE))
                     drawBoardChanged = true;
@@ -709,6 +749,10 @@ namespace YGOPortable.AI
                 {
                     if (HasPrivateOpponentChoices(prompt)) break;
                     byte[] choiceResponse = ai.ComputeResponse(trial, prompt);
+                    if (entitiesPlacements != null && prompt.messageType == YgoConstants.MSG_SELECT_CHAIN &&
+                        choiceResponse.Length == sizeof(int) &&
+                        DddTurnPlan.PreferEntitiesPayoffOverDraw(trial, prompt, BitConverter.ToInt32(choiceResponse, 0)) is int payoff)
+                        choiceResponse = BitConverter.GetBytes(payoff);
                     if (TryTargetOptions(trial, prompt, choiceResponse, out ulong selectionState, out int[] targetAlternatives))
                     {
                         int nextSelection = line.selectedTargets.Count;
@@ -797,6 +841,13 @@ namespace YGOPortable.AI
                 int[] alternatives = options.Where(option => option != move).ToArray();
                 if (alternatives.Length != 0)
                     line.forks.Add((line.moves.Select(entry => entry.action).ToArray(), alternatives));
+                if (master && (move & 0xffff) == 5 &&
+                    DddTurnPlan.IsEntitiesPlacement(trial.Players[player], prompt.activatable[move >> 16]))
+                {
+                    if (entitiesPlacements == null) TrackFirstEntitiesPlacement();
+                    entitiesPlacements.Add(new EntitiesPlacement
+                        { checkpoint = (line.moves.Count, state, line.score, line.ending) });
+                }
                 line.moves.Add((state, move));
                 checkDraw = master && (move & 0xffff) == 5 &&
                     IsPublicFieldDraw(trial.Players[player], prompt.activatable[move >> 16]);
@@ -885,6 +936,22 @@ namespace YGOPortable.AI
                 if (line.moves.Count > 1 && start.HasValue && !line.ending.ImprovesOn(initial) &&
                     line.score < start.Value.score - .08)
                     stop ??= start;
+            }
+            if (entitiesPlacements != null && !line.won)
+            {
+                foreach (var placement in entitiesPlacements)
+                {
+                    if (placement.checkpoint.step >= settledMoves) break;
+                    int upkeep = placement.slot.HasValue ? DddTurnPlan.EntitiesUpkeep(finalOwn, placement.slot.Value) : 2000;
+                    if (upkeep == 0) continue;
+                    // The draw-and-discard trigger cannot prove a net gain across an unknown draw boundary.
+                    if (!placement.payoff || line.needsHiddenInformation)
+                    {
+                        if (stop == null || placement.checkpoint.step < stop.Value.step) stop = placement.checkpoint;
+                        break;
+                    }
+                    line.score -= upkeep / 5200.0;
+                }
             }
             int stopAction = KeepSetup;
             foreach (var candidate in safeSets)
@@ -1250,12 +1317,23 @@ namespace YGOPortable.AI
                 bool utilityLinkOne = card.IsLink && card.level <= 1 &&
                     monster.code is Almiraj or 41999284 or 34755994 or 73539069 or 14812471 or 2463794;
                 bool developed = (card.IsExtra && !utilityLinkOne) || (card.type & YgoConstants.TYPE_RITUAL) != 0;
+                bool readyInteraction = developed && DuelAiPolicy.HasReadyMonsterInteraction(duel, player, monster, card,
+                    inspectPrivateCards: true);
+                bool genericInteraction = developed && !monster.effectsDisabled && monster.code != Gilgamesh &&
+                    !(monster.code == 2857636 && opposingSpells == 0) && LinkComboPolicy.IsInteractive(card);
+                bool availableRemoval = genericInteraction && !readyInteraction && breakingBoard &&
+                    opposingMonsters + opposingSpells > 0 && (card.DeckEffectCategories & RemovesCards) != 0 &&
+                    duel.ActivePrompt is { messageType: YgoConstants.MSG_SELECT_IDLECMD } removal && removal.playerId == player &&
+                    removal.activatable.Any(effect => effect.location == YgoConstants.LOCATION_MZONE &&
+                        effect.controller == player && effect.sequence == monster.sequence && effect.code == monster.code &&
+                        DuelTactics.CanActivate(duel, removal, effect));
                 if (developed)
                 {
                     score += master ? .58 : .75;
                     if (!card.IsLink && card.level >= 4) score += master ? .22 : .35;
                     if (!card.IsLink && card.level >= 7) score += master ? .28 : .45;
-                    if (!card.IsLink && card.level >= 9) score += master ? .25 : .45;
+                    if (!card.IsLink && card.level >= 9 && (readyInteraction || availableRemoval))
+                        score += master ? .25 : .45;
                 }
                 if (card.IsLink) score += (utilityLinkOne ? .12 : card.level * .28) + (card.level >= 5 ? 1.65 : card.level >= 4 ? .55 : 0);
                 if (monster.effectsDisabled) continue;
@@ -1268,11 +1346,15 @@ namespace YGOPortable.AI
                     score += breakingBoard ? 1.55 : 2.22;
                 else if (DuelTactics.CanNegateWithIllusionOfChaos(monster, own, rival))
                     score += breakingBoard ? .85 : 1.62;
-                else if (monster.code != Gilgamesh && !(monster.code == 2857636 && opposingSpells == 0) &&
-                    developed && LinkComboPolicy.IsInteractive(card))
-                    score += master
-                        ? (breakingBoard ? .55 : (card.DeckEffectCategories & NegatesEffects) != 0 ? 1.15 : .85)
-                        : (breakingBoard ? .85 : (card.DeckEffectCategories & NegatesEffects) != 0 ? 1.62 : 1.23);
+                else if (genericInteraction)
+                {
+                    if (readyInteraction)
+                        score += master
+                            ? (breakingBoard ? .55 : (card.DeckEffectCategories & NegatesEffects) != 0 ? 1.15 : .85)
+                            : (breakingBoard ? .85 : (card.DeckEffectCategories & NegatesEffects) != 0 ? 1.62 : 1.23);
+                    else if (availableRemoval)
+                        score += master ? .55 : .85;
+                }
 
                 if (!breakingBoard && HasPassiveProtection(card)) score += .36;
 
@@ -1286,10 +1368,8 @@ namespace YGOPortable.AI
                 if (monster?.IsFaceUp == true) score -= Math.Max(0, monster.IsDefense ? monster.defense : monster.attack) / 4300.0;
             if (breakingBoard && opposingMonsters == 0 && attack > 0)
             {
-                // The battle simulation rewards a resolved win (100). Still reward open-board lethal pressure
-                // so pre-battle checkpoints and truncated branches prefer clearing the board for game.
-                if (master) score += attack >= rival.lp ? 2.5 : Math.Min(1.0, (double)attack / Math.Max(8000, rival.lp));
-                else score += attack >= rival.lp ? 8 : (double)attack / Math.Max(8000, rival.lp);
+                // Attack total is only pressure until the engine confirms a winning battle line.
+                score += (master ? .65 : .90) * Math.Min(2.0, (double)attack / Math.Max(1, rival.lp));
             }
             return score;
         }

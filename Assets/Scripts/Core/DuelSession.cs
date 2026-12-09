@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using UnityEngine;
+using Stopwatch = System.Diagnostics.Stopwatch;
 
 namespace YGOPortable.Core
 {
@@ -301,6 +302,7 @@ namespace YGOPortable.Core
         private const byte TriggeredEffectFlag = 1 << 0;
         private const byte EventSpecificEffectFlag = 1 << 1;
         private const int MaxReplayResponses = 768;
+        private static readonly long NativeReplayLimitTicks = Stopwatch.Frequency * 750 / 1000;
 
         private readonly bool _recordPlanningReplay;
         private readonly LocalDuelReplayRecorder _playerReplay;
@@ -308,6 +310,7 @@ namespace YGOPortable.Core
         private uint[][] _startingMainDecks;
         private int[] _startingExtraCounts;
         private PlanningReplay _planningReplay;
+        private PlanningReplay _restoringPlanningReplay;
         private bool _loadingPlanningReplay;
         private int _speculatingPlayer = -1;
         private (byte Player, uint Code, uint Location, uint Sequence, ulong Description)? _expectedPlanningReaction;
@@ -329,6 +332,7 @@ namespace YGOPortable.Core
             internal string storyGimmick;
             internal UserDeck destinyDeck;
             internal uint[] opponentDestiny;
+            internal volatile bool blockedBySlowNativeProcess;
         }
 
         private readonly List<(byte Message, byte Player, byte[] Bytes)> _planningResponses = new();
@@ -663,18 +667,18 @@ namespace YGOPortable.Core
 
         internal IEnumerable<DuelSession> ReplayForPlanning(Func<bool> expired, Func<bool> sliceDue)
         {
-            if (_planningReplay == null || RetryCount != 0) yield break;
-            foreach (var result in RestorePlanningReplay(_planningReplay, _planningResponses,
+            if (_planningReplay is not { blockedBySlowNativeProcess: false } replay || RetryCount != 0) yield break;
+            foreach (var result in RestorePlanningReplay(replay, _planningResponses,
                 TurnNumber, CurrentPhase, expired, sliceDue))
                 yield return result;
         }
 
         internal Func<Func<bool>, DuelSession> CapturePlanningReplay()
         {
-            if (_planningReplay == null || RetryCount != 0 || ActivePrompt == null || IsFinished) return null;
+            if (_planningReplay is not { blockedBySlowNativeProcess: false } replay ||
+                RetryCount != 0 || ActivePrompt == null || IsFinished) return null;
             // Deck metadata is owned by the replay from start-up. Recorded buffers are copied on submission.
             // Only the history container changes as the live duel progresses.
-            var replay = _planningReplay;
             var responses = _planningResponses.ToArray();
             int turn = TurnNumber, phase = CurrentPhase;
             return expired =>
@@ -692,13 +696,14 @@ namespace YGOPortable.Core
             IReadOnlyList<(byte Message, byte Player, byte[] Bytes)> responses, int turn, int phase,
             Func<bool> expired, Func<bool> sliceDue, bool retainReplay = false)
         {
-            if (expired()) yield break;
-            var copy = new DuelSession { _loadingPlanningReplay = true };
+            bool CannotRestore() => replay.blockedBySlowNativeProcess || expired();
+            if (CannotRestore()) yield break;
+            var copy = new DuelSession { _loadingPlanningReplay = true, _restoringPlanningReplay = replay };
             bool ready = false;
             try
             {
                 if (sliceDue()) yield return null;
-                if (expired()) yield break;
+                if (CannotRestore()) yield break;
                 bool started = false;
                 foreach (bool? progress in copy.StartDuelInSlices(replay.firstDeck, replay.firstExtra, replay.secondDeck, replay.secondExtra,
                     replay.first, replay.startingLp, replay.seed, replay.destinyDeck,
@@ -706,13 +711,13 @@ namespace YGOPortable.Core
                 {
                     if (progress.HasValue) { started = progress.Value; break; }
                     yield return null;
-                    if (expired()) yield break;
+                    if (CannotRestore()) yield break;
                 }
                 if (!started) yield break;
                 foreach (var response in responses)
                 {
                     if (sliceDue()) yield return null;
-                    if (expired() || copy.IsFinished) yield break;
+                    if (CannotRestore() || copy.IsFinished) yield break;
                     if (copy.ActivePrompt == null)
                         foreach (bool paused in copy.StepUntilPromptInSlices(sliceDue))
                             yield return null;
@@ -723,15 +728,17 @@ namespace YGOPortable.Core
                     if (copy.RetryCount != 0) yield break;
                 }
                 if (sliceDue()) yield return null;
-                if (expired()) yield break;
+                if (CannotRestore()) yield break;
                 if (copy.ActivePrompt == null)
                     foreach (bool paused in copy.StepUntilPromptInSlices(sliceDue))
                         yield return null;
                 copy._loadingPlanningReplay = false;
-                if (copy.IsFinished || copy.ActivePrompt == null || copy.TurnNumber != turn || copy.CurrentPhase != phase)
+                copy._restoringPlanningReplay = null;
+                if (CannotRestore() || copy.IsFinished || copy.ActivePrompt == null || copy.TurnNumber != turn || copy.CurrentPhase != phase)
                     yield break;
                 foreach (bool paused in copy.RefreshZonesInSlices(sliceDue))
                     yield return null;
+                if (CannotRestore()) yield break;
                 if (retainReplay)
                 {
                     copy._planningReplay = replay;
@@ -742,8 +749,16 @@ namespace YGOPortable.Core
             }
             finally
             {
+                copy._restoringPlanningReplay = null;
                 if (!ready) copy.Dispose();
             }
+        }
+
+        internal void RecordPlanningNativeProcess(long elapsedTicks)
+        {
+            // A replay must complete every historical native process call before it can explore a branch.
+            if (elapsedTicks >= NativeReplayLimitTicks && (_restoringPlanningReplay ?? _planningReplay) is { } replay)
+                replay.blockedBySlowNativeProcess = true;
         }
 
         internal void BeginSpeculation(int player, bool stopAfterTurn = false)
@@ -918,7 +933,7 @@ namespace YGOPortable.Core
             bool processed = false;
             try
             {
-                if (_planningReplay != null)
+                if (_planningReplay is { blockedBySlowNativeProcess: false })
                 {
                     if (prevPrompt == null || buffer == null || buffer.Length == 0 || _planningResponses.Count >= MaxReplayResponses)
                     {
@@ -1109,13 +1124,20 @@ namespace YGOPortable.Core
             while (!IsFinished && guard < 256)
             {
                 if (sliceDue?.Invoke() == true) yield return true;
+                if (_restoringPlanningReplay is { blockedBySlowNativeProcess: true }) yield break;
                 guard++;
+                long replayStarted = (_restoringPlanningReplay ?? _planningReplay) is { blockedBySlowNativeProcess: false }
+                    ? Stopwatch.GetTimestamp() : 0;
 #if UNITY_EDITOR
                 long processingStarted = PlanningOperationStart();
 #endif
                 int status = YgoNativeBridge.YGO_Process(NativePtr);
+                if (replayStarted != 0) RecordPlanningNativeProcess(Stopwatch.GetTimestamp() - replayStarted);
 #if UNITY_EDITOR
                 RecordPlanningOperation("native process", processingStarted);
+#endif
+                if (_restoringPlanningReplay is { blockedBySlowNativeProcess: true }) yield break;
+#if UNITY_EDITOR
                 long messagesStarted = PlanningOperationStart();
 #endif
                 byte[] msgBytes = YgoNativeBridge.GetMessageBuffer(NativePtr);

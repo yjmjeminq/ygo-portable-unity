@@ -23,7 +23,7 @@ namespace YGOPortable.AI
         private const uint GiftCard = 39526584, DarkCure = 3701074, NurseReficule = 67316075, BadReaction = 40633297;
         private const uint DestroyerPhoenix = 60461804, Deadnader = 34909328;
         internal const uint AncientGearAdvance = 4064925, NightmarePain = 65261141, CyberdarkInferno = 44352516;
-        private const uint GraveSquirmer = 24215921, EternalSoul = 48680970;
+        private const uint GraveSquirmer = 24215921, EternalSoul = 48680970, BetrayalSilvia = 38511382;
         internal const uint VolcanicEmperor = 46412900, MiracleExcluder = 30875635;
         private const uint VanityEmptiness = 5851097, TourGuide = 10802915;
         internal const ulong ExoddBlazeEquipEffect = ((ulong)402416 << 20) | 2;
@@ -162,7 +162,7 @@ namespace YGOPortable.AI
 
         internal static bool CanActivate(DuelSession duel, DuelPrompt prompt, SelectableCardItem effect)
         {
-            if (DddTurnPlan.AddsLethalUpkeep(duel, prompt, effect)) return false;
+            if (DddTurnPlan.ShouldAvoidContractPlacement(duel, prompt, effect)) return false;
             if (HasLethalSpecialSummonBurn(duel, prompt.playerId) && SpecialSummonsOnResolution(effect)) return false;
             var last = duel.CurrentChain.LastOrDefault();
             if (effect.code == WingedKuribohLevel6 && ChooseWingedKuribohTiming(duel, prompt, effect) is bool useWinged)
@@ -260,6 +260,11 @@ namespace YGOPortable.AI
             ulong effectIndex = effect.description & 0xfffff;
             bool firstEffect = cardEffect && effectIndex == 0;
             bool summonTrigger = effect.isTriggeredEffect || prompt.IsTriggerActivationConfirmation;
+            if (effect.code == BetrayalSilvia && effect.location == YgoConstants.LOCATION_SZONE &&
+                (firstEffect || !cardEffect) && prompt.messageType == YgoConstants.MSG_SELECT_BATTLECMD)
+                return rival.mzone.Any(card => card is { IsFaceUp: true, effectsDisabled: false } &&
+                        (card.type & YgoConstants.TYPE_EFFECT) != 0) ||
+                    rival.szone.Any(card => card is { IsFaceUp: true, effectsDisabled: false });
             if (effect.description == ExoddBlazeEquipEffect && effect.location == YgoConstants.LOCATION_MZONE)
             {
                 int opposingTraps = rival.szone.Take(5).Count(card => card != null);
@@ -1350,7 +1355,7 @@ namespace YGOPortable.AI
         }
 
         internal static bool IsEstablishedFieldAce(LiveCardState card) => card != null &&
-            card.code is not (DuelAiPolicy.Albion or DuelAiPolicy.Lubellion or Sunrise or 49867899 or 2463794) &&
+            card.code is not (DuelAiPolicy.Albion or DuelAiPolicy.Lubellion or 49867899 or 2463794) &&
             (DuelAiPolicy.IsEstablishedRitualAce(card) ||
                 card.code is 80453041 or 87182127 or 1948619 || card.attack >= 2500 ||
                 CardDatabase.Get(card.code) is { IsExtra: true } info &&
@@ -1450,9 +1455,9 @@ namespace YGOPortable.AI
             bool canAttack = duel.TurnNumber > 1 && duel.TurnPlayer == prompt.playerId &&
                 duel.CurrentPhase is YgoConstants.PHASE_MAIN1 or YgoConstants.PHASE_BATTLE;
 
-            if (canAttack && DuelCombat.IsYubel(card.code) && DuelCombat.HasNightmarePain(duel.Players[prompt.playerId]) &&
-                rivalStrongest > 0) return (int)YgoConstants.POS_FACEUP_ATTACK;
-            if (canAttack && DuelCombat.CanTestLethalPosition(duel, prompt.playerId, card.atk))
+            if (canAttack && DuelCombat.FindNightmarePainTarget(duel.Players[prompt.playerId], rival, card.code, card.atk, 1) != null)
+                return (int)YgoConstants.POS_FACEUP_ATTACK;
+            if (canAttack && DuelCombat.CanAddVisibleLethalAttacker(duel, prompt.playerId, card))
                 return (int)YgoConstants.POS_FACEUP_ATTACK;
 
             if (rivalStrongest > Math.Max(0, card.atk))
@@ -1480,14 +1485,14 @@ namespace YGOPortable.AI
             var own = duel.Players[prompt.playerId];
             bool knownBurst = RisksRevealedBattleLethal(duel, prompt.playerId, card.atk, card.atk);
             if (knownBurst && (compareWithBattle || !prompt.canBp ||
-                !DuelCombat.CanTestLethalPosition(duel, prompt.playerId, card.atk)))
+                !DuelCombat.CanAddVisibleLethalAttacker(duel, prompt.playerId, card)))
                 return FindSettableIndex(prompt, summon);
 
             // A Normal Summon cannot be manually repositioned on the turn it is summoned.
             // Keep real starters and immediate material lines available for planning.
             if (!lethalOnly && prompt.canEp && card.atk <= FragileAttack && CanPresentNewBattleThreat(rival) &&
                 own.extra.Count == 0 && !ComboSearch.CanDevelop(prompt) && !LinkComboPolicy.IsInteractive(card) &&
-                (!prompt.canBp || (!DuelCombat.CanTestLethalPosition(duel, prompt.playerId, card.atk) &&
+                (!prompt.canBp || (!DuelCombat.CanAddVisibleLethalAttacker(duel, prompt.playerId, card) &&
                     !(rival.mzone.Any(monster => monster != null) && AddsFavorableBattle(own, rival, card)))))
                 return FindSettableIndex(prompt, summon);
 
@@ -1613,7 +1618,7 @@ namespace YGOPortable.AI
                 bool strongerMaterial = monster.attack >= 1800 &&
                     monster.attack >= Math.Max(0, incoming.atk) + 500 &&
                     monster.defense >= Math.Max(0, incoming.def) + 500;
-                if (monster.IsFaceUp && (developedMaterial || strongerMaterial))
+                if (monster.IsFaceUp && (IsEstablishedFieldAce(monster) || developedMaterial || strongerMaterial))
                     established = true;
                 else
                     disposable++;

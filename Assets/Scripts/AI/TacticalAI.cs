@@ -71,6 +71,7 @@ namespace YGOPortable.AI
         private bool _checkedDirectAttackOrder;
         private DuelPrompt _preparedBattlePrompt;
         private (int Attacker, uint? Target)? _preparedBattleLethal;
+        private int _verifiedBattleEffect = -1;
         private int? _verifiedDirectAttacker;
         private bool _verifiedBattleTarget;
         private DuelPrompt _effectWinPrompt;
@@ -335,9 +336,11 @@ namespace YGOPortable.AI
             (!UsesTacticalRules || DuelTactics.CanExtend(ExtensionRisk(session, prompt), session.Players[prompt.playerId], command, item)) &&
             (command is not (0 or 3) || projected || !UsesTacticalRules ||
                 !DuelTactics.NeedsRitualTributeProjection(session.Players[prompt.playerId], item)) &&
+            (command is not (0 or 3) || projected || !UsesTacticalRules ||
+                Difficulty != AIDifficulty.Master && (command == 3 || _comboSearch == null) ||
+                !DuelTactics.NeedsTributeProjection(session, prompt, item)) &&
             (command != 0 || projected || !UsesTacticalRules || (!ComboSearch.NeedsProvenNormalSummon(item.code) &&
-                (_comboSearch == null || (!DuelTactics.RisksEndPhaseDestruction(session, prompt) &&
-                    !DuelTactics.NeedsTributeProjection(session, prompt, item))))) &&
+                (_comboSearch == null || !DuelTactics.RisksEndPhaseDestruction(session, prompt)))) &&
             (command != 0 || !UsesTacticalRules || item.code != Kaibaman || CanRevealThreeBlueEyes(session, prompt.playerId)) &&
             (command is not (0 or 3) || !UsesTacticalRules || !DuelDeckStrategy.IsExodiaPiece(item.code) ||
                 DuelDeckStrategy.For(session, prompt.playerId) != DuelDeckStyle.Lock) &&
@@ -352,6 +355,8 @@ namespace YGOPortable.AI
             (command != 5 || (CanActivate(session, prompt, item, projected) && CanPlayFieldSpell(session, prompt, item) &&
                 (projected || Difficulty != AIDifficulty.Master || !UsesTacticalRules ||
                     !DuelAiPolicy.NeedsAceFusionProjection(session.Players[prompt.playerId], item)) &&
+                (projected || _comboProjection || Difficulty != AIDifficulty.Master || !UsesTacticalRules ||
+                    !DddTurnPlan.IsEntitiesPlacement(session.Players[prompt.playerId], item)) &&
                 (projected || Difficulty != AIDifficulty.Master || !UsesTacticalRules ||
                     item.code is not (DuelTactics.ForbiddenDroplet or DuelAiPolicy.SuperPoly) ||
                     DuelTactics.CanSpendUnplannedBreaker(session, prompt, item,
@@ -477,6 +482,9 @@ namespace YGOPortable.AI
             _preparedBattlePrompt = prompt;
             _verifiedDirectAttacker = null;
             _verifiedBattleTarget = false;
+            _verifiedBattleEffect = -1;
+            bool canLeave = prompt.canM2 || prompt.canEp;
+            if (canLeave && _battleActions >= 25) yield break;
             var clock = Stopwatch.StartNew();
             long sliceStarted = 0;
             bool SliceDue() => clock.ElapsedMilliseconds - sliceStarted >= ComboSearch.PlanningSliceMilliseconds;
@@ -494,8 +502,17 @@ namespace YGOPortable.AI
                 yield break;
             }
 
-            bool canLeave = prompt.canM2 || prompt.canEp;
-            if ((canLeave && _battleActions >= 25) || NextBattleEffect(session, prompt) >= 0) yield break;
+            if (NextBattleEffect(session, prompt) >= 0) yield break;
+            int investment = NextBattleEffect(session, prompt, requiresProjection: true);
+            if (investment >= 0)
+            {
+                foreach (bool verified in DuelCombat.VerifyBattleEffectUpgrade(session, prompt, investment, this, SliceDue))
+                {
+                    if (verified) { _verifiedBattleEffect = investment; yield break; }
+                    yield return true;
+                    sliceStarted = clock.ElapsedMilliseconds;
+                }
+            }
             int index = DuelCombat.ChooseAttacker(session, prompt, !canLeave);
             if (index < 0 || DuelCombat.AllocateExtraBattleRemoval(session, prompt, index, _attackerSequence) is not { } allocation ||
                 allocation.Attacker == index) yield break;
@@ -1063,8 +1080,10 @@ namespace YGOPortable.AI
 
         private static string BattleEffectKey(SelectableCardItem item) => $"bpact:{item.code}:{item.description}:{item.sequence}";
 
-        private int NextBattleEffect(DuelSession duel, DuelPrompt prompt) =>
-            prompt.activatable.FindIndex(item => CanActivate(duel, prompt, item) && !_effectCounts.ContainsKey(BattleEffectKey(item)));
+        private int NextBattleEffect(DuelSession duel, DuelPrompt prompt, bool requiresProjection = false) =>
+            prompt.activatable.FindIndex(item => CanActivate(duel, prompt, item) && !_effectCounts.ContainsKey(BattleEffectKey(item)) &&
+                requiresProjection == (UsesTacticalRules && Difficulty == AIDifficulty.Master &&
+                    DuelAiPolicy.NeedsAceFusionProjection(duel.Players[prompt.playerId], item)));
 
         private byte[] BuildBattleCmd(DuelSession s, DuelPrompt p, bool fallback)
         {
@@ -1073,6 +1092,8 @@ namespace YGOPortable.AI
             _attackerSequence = uint.MaxValue;
             _plannedAttackTargetSequence = uint.MaxValue;
             bool canLeaveBattle = p.canM2 || p.canEp;
+            if (canLeaveBattle && (fallback || _battleActions > 25))
+                return BitConverter.GetBytes(p.canM2 ? 2 : 3);
             bool prepared = ReferenceEquals(_preparedBattlePrompt, p);
             if (UsesTacticalRules && !fallback && (prepared ? _preparedBattleLethal :
                 DuelCombat.FindLethal(s, p, _comboProjection ? uint.MaxValue : previousAttacker)) is { } lethal)
@@ -1089,10 +1110,11 @@ namespace YGOPortable.AI
                 _plannedAttackTargetSequence = lethal.Target ?? uint.MaxValue;
                 return BitConverter.GetBytes((attacker << 16) | 1);
             }
-            if (canLeaveBattle && (fallback || _battleActions > 25))
-                return BitConverter.GetBytes(p.canM2 ? 2 : 3);
-
-            int effect = NextBattleEffect(s, p);
+            int effect = prepared && _verifiedBattleEffect >= 0 ? _verifiedBattleEffect : NextBattleEffect(s, p);
+            if (effect < 0 && !prepared && !_skipSpeculation && _comboSearch != null &&
+                NextBattleEffect(s, p, requiresProjection: true) is int investment && investment >= 0 &&
+                DuelCombat.VerifyBattleEffectUpgrade(s, p, investment, this, () => false).Any(verified => verified))
+                effect = investment;
             if (effect >= 0)
             {
                 BumpKey(BattleEffectKey(p.activatable[effect]));
@@ -1181,7 +1203,10 @@ namespace YGOPortable.AI
                 }
 
                 if (bestIdx >= 0)
+                {
+                    _attackerSequence = p.attackable[bestIdx].sequence;
                     return BitConverter.GetBytes((bestIdx << 16) | 1);
+                }
             }
 
             return BitConverter.GetBytes(p.canM2 ? 2 : 3);
@@ -1497,6 +1522,21 @@ namespace YGOPortable.AI
         private byte[] BuildSelectUnselect(DuelSession s, DuelPrompt p)
         {
             _unselectCount++;
+            // Bullet Train gives the option to cancel, but declaring the attack requires two cards.
+            var monsters = s.Players[p.playerId].mzone;
+            if (p.SelectionHint == DuelTactics.SendToGrave && p.min == 0 && p.max == 2 &&
+                s.CurrentPhase == YgoConstants.PHASE_BATTLE_START && s.SelectionChainLink == null &&
+                _attackerSequence < monsters.Length && DuelCombat.HasBulletTrainAttackCost(monsters[_attackerSequence]) &&
+                p.unselectCandidates.Count < 2 && p.candidates.Count >= 2 - p.unselectCandidates.Count &&
+                p.candidates.All(card => card.controller == p.playerId && card.location is
+                    YgoConstants.LOCATION_MZONE or YgoConstants.LOCATION_SZONE or
+                    YgoConstants.LOCATION_FZONE or YgoConstants.LOCATION_PZONE))
+            {
+                int cost = Enumerable.Range(0, p.candidates.Count).OrderByDescending(i =>
+                    DuelTactics.SelectionPriority(s, p.playerId, p.candidates[i], DuelTactics.SendToGrave)).First();
+                if (p.unselectCandidates.Count == 1) _unselectCount = 0;
+                return PackTwoInts(1, cost);
+            }
             if (UsesTacticalRules && _unselectCount <= 4 && p.SelectionHint == 506 &&
                 s.SelectionChainLink is { code: MelffyFootsteps } source && source.triggerPlayer == p.playerId &&
                 p.candidates.Count > 0 && p.candidates.All(item => item.controller == p.playerId && item.location == YgoConstants.LOCATION_DECK))

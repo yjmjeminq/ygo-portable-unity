@@ -364,16 +364,8 @@ namespace YGOPortable.AI
             var field = duel.Players[player];
             int count = 0;
             foreach (var monster in field.mzone)
-            {
-                if (monster is not { IsFaceUp: true, effectsDisabled: false } ||
-                    CardDatabase.Get(monster.code) is not { } info || duel.HasSpentBaronneNegate(monster)) continue;
-                var roles = BoardRoleCache.GetValue(info, card => new BoardRoles(card));
-                if (!roles.Interacts || roles.SpendsOverlay && monster.overlayCodes.Count == 0 ||
-                    roles.NeedsDiscard && field.hand.Count == 0 ||
-                    roles.FairyCost && inspectPrivateCards && !field.hand.Any(card => (card.race & YgoConstants.RACE_FAIRY) != 0))
-                    continue;
-                count++;
-            }
+                if (monster != null && CardDatabase.Get(monster.code) is { } info &&
+                    HasReadyMonsterInteraction(duel, player, monster, info, inspectPrivateCards)) count++;
             foreach (var card in field.szone)
             {
                 if (card == null || card.effectsDisabled || !inspectPrivateCards && !card.IsFaceUp ||
@@ -384,6 +376,17 @@ namespace YGOPortable.AI
                 if (info.IsTrap || (info.type & YgoConstants.TYPE_QUICKPLAY) != 0) count++;
             }
             return count;
+        }
+
+        internal static bool HasReadyMonsterInteraction(DuelSession duel, byte player, LiveCardState monster,
+            CardInfo info, bool inspectPrivateCards)
+        {
+            if (!monster.IsFaceUp || monster.effectsDisabled || duel.HasSpentBaronneNegate(monster)) return false;
+            var hand = duel.Players[player].hand;
+            var roles = BoardRoleCache.GetValue(info, card => new BoardRoles(card));
+            return roles.Interacts && (!roles.SpendsOverlay || monster.overlayCodes.Count > 0) &&
+                (!roles.NeedsDiscard || hand.Count > 0) &&
+                (!roles.FairyCost || !inspectPrivateCards || hand.Any(card => (card.race & YgoConstants.RACE_FAIRY) != 0));
         }
 
         internal static int ReadyHandInterruptions(PlayerFieldSnapshot player)

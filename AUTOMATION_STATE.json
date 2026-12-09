@@ -12,5 +12,17 @@
     "AUTOMATION_STATE.json"
   ],
   "evidence": "Logs/GxRosterReview",
-  "blocker": null
+  "blocker": null,
+  "activeAiBenchmark": {
+    "taskId": "ai-revalidation-20261209",
+    "stage": "compare fixed Master against previous Master and LOTD decks",
+    "status": "running",
+    "baseline": "4fe8de8",
+    "lastPassedVerification": "two native attack loops rerun in both seats (4/4), legacy ace and targeting seeds (2/2), 45 tactics, 8 frozen regressions, GX native and two Korean chain data checks; both C# configurations compiled",
+    "nextCommand": "Read summary.json in production-final-v4 and representative-final-v3; compare to observations.json; use known-seed-fixes-v4 for replay evidence",
+    "evidence": "Logs/AiBenchmark/Headless20261209",
+    "liveRuns": ["production-self-v1", "production-holdout-v2", "production-final-v4", "representative-final-v3", "LOTD native deck archive sweep"],
+    "pending": ["complete latest roster sweep and report performance versus previous", "close both archive sweeps", "verify original LOTD CPU comparison path"],
+    "blockers": ["Unity headless entitlement error 198", "original LOTD CPU seat interface unavailable in inspected tools"]
+  }
 }

@@ -14,6 +14,7 @@ namespace YGOPortable.AI
         private const uint UtopiaDragonar = 95134948;
         private const uint NightmarePain = 65261141;
         private const uint LovingDefender = 47172959;
+        internal const uint BulletTrain = 52481437;
         private const ulong ReduceAttackerToZero = ((ulong)UtopiaDragonar << 20) | 1;
 
         internal static bool OpenLethal(DuelSession duel, byte player)
@@ -37,6 +38,15 @@ namespace YGOPortable.AI
         internal static bool ReflectsAttack(LiveCardState defender, bool pain) => defender.IsFaceUp &&
             (pain && IsYubel(defender.code) || !defender.effectsDisabled &&
                 (defender.code == LovingDefender || defender.IsAttack && defender.code is 78371393 or 4779091 or 31764700));
+
+        internal static LiveCardState FindNightmarePainTarget(PlayerFieldSnapshot own, PlayerFieldSnapshot rival,
+            uint attackerCode, int attack, int minimumDamage)
+        {
+            if (!IsYubel(attackerCode) || !HasNightmarePain(own) || ForcesReflectorTargets(rival)) return null;
+            bool rivalPain = HasNightmarePain(rival);
+            return rival.mzone.FirstOrDefault(defender => defender?.IsFaceUp == true &&
+                !ReflectsAttack(defender, rivalPain) && BattleDefense(defender) - Math.Max(0, attack) >= minimumDamage);
+        }
 
         internal static bool BattleTrickImprovesOutcome(DuelSession duel, byte player, DuelTactics.BattleTrick trick)
         {
@@ -143,6 +153,24 @@ namespace YGOPortable.AI
             return availableAttack < damageThreshold && availableAttack + addedAttack >= damageThreshold;
         }
 
+        internal static bool CanAddVisibleLethalAttacker(DuelSession duel, byte player, CardInfo candidate)
+        {
+            var own = duel.Players[player];
+            var rival = duel.Players[1 - player];
+            if (rival.lp <= 0) return false;
+            bool reflectedLethal = FindNightmarePainTarget(own, rival, candidate.code, candidate.atk, rival.lp) != null;
+            if (!reflectedLethal && (candidate.atk <= 0 || VisibleAttackTotal(own) + candidate.atk < rival.lp)) return false;
+            if (CanCloseBattleFromMain(duel, player)) return false;
+            if (reflectedLethal) return true;
+
+            bool openField = rival.mzone.All(card => card == null);
+            var added = new LiveCardState { code = candidate.code, attack = candidate.atk, type = candidate.type,
+                position = YgoConstants.POS_FACEUP_ATTACK };
+            var attackers = VisibleBattleAttackers(own, openField).Append((index: own.mzone.Length, live: added, direct: openField))
+                .OrderBy(entry => entry.live.attack).ToArray();
+            return FindLethal(rival, attackers).HasValue;
+        }
+
         internal static (int Attacker, uint? Target)? FindLethal(DuelSession duel, DuelPrompt prompt,
             uint previousAttacker = uint.MaxValue)
         {
@@ -151,19 +179,100 @@ namespace YGOPortable.AI
             var attackers = prompt.attackable.Select((option, index) =>
                     (index, live: GetMonster(own, option.sequence), direct: option.directAttackable))
                 .Where(entry => entry.live?.attack > 0).OrderBy(entry => entry.live.attack).ToArray();
-            return FindLethal(rival, attackers, previousAttacker);
+            var conventional = attackers.Any(entry => HasBulletTrainAttackCost(entry.live))
+                ? FindLethal(rival, attackers.Where(entry => !HasBulletTrainAttackCost(entry.live)).ToArray(), previousAttacker)
+                : null;
+            conventional ??= FindLethal(rival, attackers, previousAttacker);
+            if (conventional.HasValue || rival.lp <= 0 || !HasNightmarePain(own)) return conventional;
+            for (int i = 0; i < prompt.attackable.Count; i++)
+                if (GetMonster(own, prompt.attackable[i].sequence) is { } attacker &&
+                    FindNightmarePainTarget(own, rival, attacker.code, attacker.attack, rival.lp) is { } target)
+                    return (i, target.sequence);
+            return null;
         }
+
+        internal static bool HasBulletTrainAttackCost(LiveCardState attacker) =>
+            attacker is { code: BulletTrain, IsFaceUp: true, effectsDisabled: false };
 
         internal static bool CanCloseBattleFromMain(DuelSession duel, byte player)
         {
             var own = duel.Players[player];
             var rival = duel.Players[1 - player];
-            if (rival.lp <= 0 || VisibleAttackTotal(own) < rival.lp) return false;
+            if (rival.lp <= 0) return false;
+            if (own.mzone.Any(card => card is { IsFaceUp: true, IsAttack: true } &&
+                FindNightmarePainTarget(own, rival, card.code, card.attack, rival.lp) != null)) return true;
+            if (VisibleAttackTotal(own) < rival.lp) return false;
             bool openField = rival.mzone.All(card => card == null);
-            var attackers = own.mzone.Select((live, index) => (index, live, direct: openField))
-                .Where(entry => entry.live?.IsFaceUp == true && entry.live.IsAttack && entry.live.attack > 0)
-                .OrderBy(entry => entry.live.attack).ToArray();
-            return FindLethal(rival, attackers).HasValue;
+            return FindLethal(rival, VisibleBattleAttackers(own, openField).OrderBy(entry => entry.live.attack).ToArray()).HasValue;
+        }
+
+        private static IEnumerable<(int index, LiveCardState live, bool direct)> VisibleBattleAttackers(
+            PlayerFieldSnapshot field, bool openField) => field.mzone.Select((live, index) => (index, live, direct: openField))
+            .Where(entry => entry.live is { IsFaceUp: true, IsAttack: true, attack: > 0 });
+
+        internal static IEnumerable<bool> VerifyBattleEffectUpgrade(DuelSession duel, DuelPrompt prompt, int effectIndex,
+            TacticalAI advisor, Func<bool> sliceDue)
+        {
+            var clock = Stopwatch.StartNew();
+            bool Expired() => clock.ElapsedMilliseconds >= EffectReplayBudgetMilliseconds;
+            DuelSession snapshot = null;
+            foreach (var copy in duel.ReplayForPlanning(Expired, sliceDue))
+            {
+                if (copy != null) { snapshot = copy; break; }
+                yield return false;
+                if (Expired()) yield break;
+            }
+            using var trial = snapshot;
+            byte player = prompt.playerId;
+            if (trial?.ActivePrompt is not { messageType: YgoConstants.MSG_SELECT_BATTLECMD } start ||
+                start.playerId != player || effectIndex >= start.activatable.Count ||
+                start.activatable[effectIndex].description != prompt.activatable[effectIndex].description)
+                yield break;
+
+            bool spentAce = false;
+            trial.OnCardMoved += move => spentAce |= move.fromCon == player &&
+                DuelAiPolicy.SpentEstablishedFieldAce(move, trial.SelectionChainLink);
+            double before = ComboSearch.BoardValue(trial, player, canBattle: false, master: true);
+            var pilot = advisor.ForkForComboSearch();
+            trial.BeginSpeculation(player, stopAfterTurn: true);
+            byte[] response = BitConverter.GetBytes(effectIndex << 16);
+            for (int step = 0; step < 24 && !Expired(); step++)
+            {
+                foreach (bool paused in trial.SubmitPlanningResponse(response, sliceDue))
+                {
+                    yield return false;
+                    if (Expired()) yield break;
+                }
+                if (trial.RetryCount != 0 || trial.SpeculationUncertain) yield break;
+                if (trial.IsFinished)
+                {
+                    if (trial.Winner == player) yield return true;
+                    yield break;
+                }
+                if (trial.ActivePrompt is not { } next || trial.TurnNumber != duel.TurnNumber) yield break;
+                if (next.playerId != player)
+                {
+                    if (next.messageType != YgoConstants.MSG_SELECT_CHAIN || next.forced) yield break;
+                    response = BitConverter.GetBytes(DuelTactics.FindPublicPlanningNegate(trial, next, player));
+                    continue;
+                }
+                if (next.candidates.Any(card => card.controller != player &&
+                    card.location is YgoConstants.LOCATION_HAND or YgoConstants.LOCATION_DECK or YgoConstants.LOCATION_EXTRA))
+                    yield break;
+                if (next.messageType is YgoConstants.MSG_SELECT_BATTLECMD or YgoConstants.MSG_SELECT_IDLECMD)
+                {
+                    double after = ComboSearch.BoardValue(trial, player, canBattle: false, master: true);
+                    if (!spentAce || ComboSearch.IsPaidAceUpgrade(before, after, finalPositionVerified: true, gainsLethal: false))
+                    {
+                        yield return true;
+                        yield break;
+                    }
+                    if (next.messageType != YgoConstants.MSG_SELECT_BATTLECMD || FindLethal(trial, next) == null)
+                        yield break;
+                }
+                response = pilot.ComputeResponse(trial, next);
+                if (response.Length == 0) yield break;
+            }
         }
 
         internal static bool VerifyEffectWin(DuelSession duel, DuelPrompt prompt, int firstAction, TacticalAI advisor,
@@ -620,16 +729,15 @@ namespace YGOPortable.AI
                 return -(total >= own.lp ? 200000 : 100000) - total;
             }
             int rivalLp = rival.lp;
+            int defense = BattleDefense(defender);
+            // The face-up Spell redirects battle damage independently of the attacker's own effects.
+            int reflected = IsYubel(attacker.code) && HasNightmarePain(own)
+                ? Math.Max(0, defense - Math.Max(0, attacker.attack)) : 0;
+            if (reflected > 0 && reflected >= rivalLp) return Lethal + reflected;
             if (attacker.code is LovingDefender or 31764700 && !attacker.effectsDisabled && defender.attack > 0)
                 return defender.attack >= rivalLp ? Lethal + defender.attack : 1500 + defender.attack;
-            if (defender.IsAttack && IsYubel(attacker.code) && HasNightmarePain(own) && defender.attack > attacker.attack &&
-                !attacker.effectsDisabled)
-            {
-                int reflected = defender.attack - attacker.attack;
-                return reflected >= rivalLp ? Lethal + reflected : 900 + reflected;
-            }
+            if (reflected > 0) return 900 + reflected;
 
-            int defense = BattleDefense(defender);
             int difference = attacker.attack - defense;
             int damage = defender.IsDefense ? 0 : difference;
             if (damage > 0 && damage >= rivalLp) return Lethal + damage;
