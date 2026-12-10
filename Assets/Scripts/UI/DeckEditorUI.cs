@@ -490,7 +490,8 @@ namespace YGOPortable.UI
             ClearCardVisual(ref _padVisualSlot);
             _pointerSlot = _inspectedSource = null;
             _cardCrafting ??= new CardCraftingUI(Root.transform, ReturnFromCardCrafting,
-                openSecretPack: _app == null ? null : _app.OpenSecretPackShop);
+                openSecretPack: _app != null && GameAppController.CanOpenScreen(AppScreen.CardShop)
+                    ? _app.OpenSecretPackShop : null);
             _cardCrafting.Root.transform.SetAsLastSibling();
             _editorContent.SetActive(false);
             _cardCrafting.Show(code, action);

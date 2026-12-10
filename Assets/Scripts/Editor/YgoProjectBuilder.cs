@@ -705,21 +705,27 @@ namespace YGOPortable.Editor
                 }
 
                 ui.Root.SetActive(false);
-                if (GameAppController.OtherModesEnabled)
-                {
-                    var app = canvas.AddComponent<GameAppController>();
-                    var menu = new TitleAndMenuUI(app, canvas.transform);
-                    menu.TitleRoot.SetActive(false);
-                    var settings = ButtonAt(menu.MenuRoot, "Menu/Settings/Button");
-                    Submit(settings);
-                    var close = ButtonAt(menu.SettingsRoot, "SettingsWin/Close/BtnClose");
-                    AssertTrue(menu.SettingsRoot.activeSelf && !settings.IsInteractable() && events.currentSelectedGameObject == close.gameObject,
-                        "Settings did not take focus or prevent navigation to the main menu.");
-                    Submit(close);
-                    AssertTrue(!menu.SettingsRoot.activeSelf && settings.IsInteractable() && events.currentSelectedGameObject == settings.gameObject,
-                        "Closing settings should restore main menu focus.");
-                    VerifyMenuPadInput(app, menu, ui, events, settings, canvas.transform);
-                }
+                var app = canvas.AddComponent<GameAppController>();
+                var menu = new TitleAndMenuUI(app, canvas.transform);
+                menu.TitleRoot.SetActive(false);
+                var deckEditor = ButtonAt(menu.MenuRoot, "Menu/DeckEditor/Button");
+                var settings = ButtonAt(menu.MenuRoot, "Menu/Settings/Button");
+                AssertTrue(GameAppController.CanOpenScreen(AppScreen.DeckEditor) && deckEditor.IsInteractable(),
+                    "The deck editor must remain accessible when other duel modes are disabled.");
+                if (!GameAppController.OtherModesEnabled)
+                    AssertTrue(menu.MenuRoot.transform.Find("Menu/GxRpgWorld") == null &&
+                        menu.MenuRoot.transform.Find("Menu/Ranked") == null &&
+                        !GameAppController.CanOpenScreen(AppScreen.Campaigns) &&
+                        !GameAppController.CanOpenScreen(AppScreen.Ranked),
+                        "Restoring deck and settings access must preserve the free duel menu.");
+                Submit(settings);
+                var close = ButtonAt(menu.SettingsRoot, "SettingsWin/Close/BtnClose");
+                AssertTrue(menu.SettingsRoot.activeSelf && !settings.IsInteractable() && events.currentSelectedGameObject == close.gameObject,
+                    "Settings did not take focus or prevent navigation to the main menu.");
+                Submit(close);
+                AssertTrue(!menu.SettingsRoot.activeSelf && settings.IsInteractable() && events.currentSelectedGameObject == settings.gameObject,
+                    "Closing settings should restore main menu focus.");
+                VerifyMenuPadInput(app, menu, ui, events, deckEditor, settings, canvas.transform);
                 Debug.Log("[VERIFY OPPONENT NAVIGATION] Opponent paging, coin toss, manual order after wins and automatic order after losses passed.");
             }
             finally
@@ -736,7 +742,7 @@ namespace YGOPortable.Editor
         }
 
         private static void VerifyMenuPadInput(GameAppController app, TitleAndMenuUI menu, OpponentSelectUI opponents,
-            EventSystem events, Button settings, Transform canvas)
+            EventSystem events, Button deckEditorButton, Button settings, Transform canvas)
         {
             const BindingFlags privateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
             var appType = typeof(GameAppController);
@@ -764,6 +770,25 @@ namespace YGOPortable.Editor
             Pad("Cancel");
             AssertTrue(!menu.SettingsRoot.activeSelf && events.currentSelectedGameObject == settings.gameObject,
                 "Gamepad cancel did not return from Settings to its previous focus.");
+
+            var deckEditor = new DeckEditorUI(app, canvas, mobileLayout: true);
+            var modals = new DuelPromptModals(canvas, null, null);
+            var duelField = new DuelFieldUI(app, canvas, modals);
+            duelField.Root.SetActive(false);
+            appType.GetField("_deckEditor", privateInstance).SetValue(app, deckEditor);
+            appType.GetField("_modals", privateInstance).SetValue(app, modals);
+            appType.GetField("_duelField", privateInstance).SetValue(app, duelField);
+            appType.GetField("_initialized", privateInstance).SetValue(app, true);
+            events.SetSelectedGameObject(deckEditorButton.gameObject);
+            Pad("Submit");
+            var deckPicker = deckEditor.Root.transform.Find("MobileSafeArea/DeckPicker");
+            AssertTrue(deckPicker.gameObject.activeInHierarchy && !menu.MenuRoot.activeSelf,
+                "Confirming Deck Editor did not open the mobile saved-deck picker.");
+            deckPicker.Find("Back/Button").GetComponent<Button>().onClick.Invoke();
+            AssertTrue(menu.MenuRoot.activeInHierarchy && !deckEditor.Root.activeSelf &&
+                events.currentSelectedGameObject == deckEditorButton.gameObject,
+                "Returning from the deck picker did not restore its main menu entry and focus.");
+            Debug.Log("[VERIFY MAIN MENU] Settings open and close, mobile deck picker and return focus passed.");
 
             menu.MenuRoot.SetActive(false);
             screen.SetValue(app, AppScreen.OpponentSelect);
@@ -800,6 +825,7 @@ namespace YGOPortable.Editor
                 "Controller cancel should return to the selected character.");
 
             opponents.Root.SetActive(false);
+            if (!GameAppController.OtherModesEnabled) return;
             var codex = new ArchetypeCodexUI(canvas, () => { });
             appType.GetField("_archetypeCodex", privateInstance).SetValue(app, codex);
             screen.SetValue(app, AppScreen.ArchetypeCodex);

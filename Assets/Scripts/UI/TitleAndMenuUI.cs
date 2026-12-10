@@ -41,7 +41,7 @@ namespace YGOPortable.UI
             _app = app;
             BuildTitleScreen(canvasParent);
             BuildMainMenuScreen(canvasParent);
-            if (GameAppController.OtherModesEnabled) BuildSettingsOverlay(canvasParent);
+            BuildSettingsOverlay(canvasParent);
         }
 
         private void OpenSettings()
@@ -126,12 +126,16 @@ namespace YGOPortable.UI
             AddLogo(logo);
             if (!GameAppController.OtherModesEnabled)
             {
-                var freeMenu = DuelUiKit.CreateMenuPanel(content, "Menu", new Vector2(.062f, .352f), new Vector2(.503f, .673f));
+                var freeMenu = DuelUiKit.CreateMenuPanel(content, "Menu", new Vector2(.062f, .265f), new Vector2(.503f, .673f));
                 RpgUiStyle.Panel(freeMenu);
-                _freeDuelButton = AddMenuEntry(freeMenu, "FreeDuel", .60f, "프리 듀얼",
-                    () => _app.ShowScreen(AppScreen.OpponentSelect), campaign: true, height: .24f);
-                AddMenuEntry(freeMenu, "ReturnToTitle", .18f, "타이틀로 돌아가기",
-                    () => _app.ShowScreen(AppScreen.Title), campaign: false, height: .21f);
+                _freeDuelButton = AddMenuEntry(freeMenu, "FreeDuel", .74f, "프리 듀얼",
+                    () => _app.ShowScreen(AppScreen.OpponentSelect), campaign: true, height: .17f);
+                _deckEditorButton = AddMenuEntry(freeMenu, "DeckEditor", .525f, "덱 편집",
+                    () => _app.ShowScreen(AppScreen.DeckEditor), campaign: false, height: .17f);
+                _settingsOpenButton = AddMenuEntry(freeMenu, "Settings", .31f, "환경 설정",
+                    OpenSettings, campaign: false, height: .17f);
+                AddMenuEntry(freeMenu, "ReturnToTitle", .095f, "타이틀로 돌아가기",
+                    () => _app.ShowScreen(AppScreen.Title), campaign: false, height: .17f);
                 return;
             }
 
@@ -330,9 +334,12 @@ namespace YGOPortable.UI
             var info = DuelUiKit.CreateRect("Rule", win, new Vector2(.08f, .125f), new Vector2(.51f, .20f),
                 Vector2.zero, Vector2.zero);
             DuelUiKit.AddFittedText(info, "Text", "신 마스터 룰 2020", 17, 12, TextAnchor.MiddleLeft, DuelUiKit.TextMuted);
-            var cloud = DuelUiKit.CreateRect("CloudSave", win, new Vector2(.56f, .125f), new Vector2(.92f, .20f),
-                Vector2.zero, Vector2.zero);
-            DuelUiKit.CreateButton(cloud, "Button", "클라우드 저장", _app.OpenSaveSync, 16);
+            if (GameAppController.OtherModesEnabled)
+            {
+                var cloud = DuelUiKit.CreateRect("CloudSave", win, new Vector2(.56f, .125f), new Vector2(.92f, .20f),
+                    Vector2.zero, Vector2.zero);
+                DuelUiKit.CreateButton(cloud, "Button", "클라우드 저장", _app.OpenSaveSync, 16);
+            }
 
             // Close & Quit
             var closeRt = DuelUiKit.CreateRect("Close", win, new Vector2(0.55f, 0.03f), new Vector2(0.92f, 0.12f), Vector2.zero, Vector2.zero);
@@ -361,8 +368,11 @@ namespace YGOPortable.UI
         {
             CardArtLoader.Reload();
             DuelVisualAssets.ReloadCutIns();
-            var sleeve = CardArtLoader.GetCardBackSprite();
-            foreach (Transform card in _shopCardBacks) card.GetComponent<Image>().sprite = sleeve;
+            if (_shopCardBacks != null)
+            {
+                var sleeve = CardArtLoader.GetCardBackSprite();
+                foreach (Transform card in _shopCardBacks) card.GetComponent<Image>().sprite = sleeve;
+            }
             RefreshDuelArtStatus();
             ShowDuelArtNotice(CardArtLoader.HasExternalDuelArt ? "일러스트를 다시 불러왔습니다."
                 : CardDataPack.Root != null && CardArtLoader.IsDuelArtActive ? "카드 데이터 ZIP의 일러스트를 다시 불러왔습니다."

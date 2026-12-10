@@ -280,11 +280,8 @@ namespace YGOPortable.UI
             Debug.Log("[GameApp] 6. Constructing OpponentSelectUI...");
             _oppSelect = new OpponentSelectUI(this, canvas.transform);
 
-            if (OtherModesEnabled)
-            {
-                Debug.Log("[GameApp] 7. Constructing DeckEditorUI...");
-                _deckEditor = new DeckEditorUI(this, canvas.transform);
-            }
+            Debug.Log("[GameApp] 7. Constructing DeckEditorUI...");
+            _deckEditor = new DeckEditorUI(this, canvas.transform);
 
             Debug.Log("[GameApp] 8. Constructing DuelPromptModals...");
             _modals = new DuelPromptModals(canvas.transform, code => _duelField?.InspectCard(code), null,
@@ -420,7 +417,8 @@ namespace YGOPortable.UI
 #endif
 
         internal static bool CanOpenScreen(AppScreen screen) => OtherModesEnabled ||
-            screen is AppScreen.Title or AppScreen.MainMenu or AppScreen.OpponentSelect or AppScreen.Duel or AppScreen.StarterSelection;
+            screen is AppScreen.Title or AppScreen.MainMenu or AppScreen.OpponentSelect or AppScreen.DeckEditor
+                or AppScreen.Duel or AppScreen.StarterSelection;
 
         public void ShowScreen(AppScreen screen)
         {

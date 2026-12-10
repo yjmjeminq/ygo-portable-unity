@@ -100,7 +100,6 @@ namespace YGOPortable.Editor
         private static void VerifyDifficultySettings(GameAppController controller, Transform root)
         {
             var menu = new TitleAndMenuUI(controller, root);
-            if (!GameAppController.OtherModesEnabled) return;
             var panel = menu.SettingsRoot.transform.Find("SettingsWin");
             var speed = (RectTransform)panel.Find("AiRow");
             var replay = (RectTransform)panel.Find("PersonalReplay");
