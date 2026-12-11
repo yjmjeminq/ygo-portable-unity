@@ -17,12 +17,12 @@ from urllib.request import Request, urlopen
 import zipfile
 
 if __package__:
-    from .ipa_local_visuals import prepare_local_interface
-    from .package_card_data import card_data_filenames, package_card_data
+    from .ipa_local_visuals import ipa_app_path, prepare_local_interface, stream_digest
+    from .package_card_data import card_data_filenames, card_data_files, package_card_data, write_card_data
     from .package_duel_visuals import DEFAULT_SOURCE
 else:
-    from ipa_local_visuals import prepare_local_interface
-    from package_card_data import card_data_filenames, package_card_data
+    from ipa_local_visuals import ipa_app_path, prepare_local_interface, stream_digest
+    from package_card_data import card_data_filenames, card_data_files, package_card_data, write_card_data
     from package_duel_visuals import DEFAULT_SOURCE
 
 
@@ -237,18 +237,26 @@ def export_project(editor, snapshot, library, output, log, *, full=False):
         raise BuildError(f"Unity에서 iOS 프로젝트를 내보내지 못했습니다. 로그 파일 {log}")
 
 
-def verify_ipa(ipa, snapshot):
-    if ipa.stat().st_size >= LIGHT_IPA_LIMIT:
+def bundle_card_data(ipa, files):
+    with zipfile.ZipFile(ipa, "a", compresslevel=3) as package:
+        app = ipa_app_path(package)
+        if f"{app}/_CodeSignature/CodeResources" in package.NameToInfo or f"{app}/embedded.mobileprovision" in package.NameToInfo:
+            raise BuildError("카드 데이터는 개인 서명 전의 IPA에 추가해야 합니다.")
+        raw = f"{app}/Data/Raw/"
+        for name in files:
+            if raw + name in package.NameToInfo:
+                raise BuildError(f"IPA에 이미 카드 파일이 있습니다. {name}")
+        write_card_data(package, raw, files)
+
+
+def verify_ipa(ipa, snapshot, bundled_files=None):
+    if bundled_files is None and ipa.stat().st_size >= LIGHT_IPA_LIMIT:
         raise BuildError("경량 IPA가 1 GB를 넘습니다. 기본 번들에서 대용량 에셋을 확인하세요.")
     with zipfile.ZipFile(ipa) as package:
         if package.testzip() is not None:
             raise BuildError("IPA 압축 파일이 손상되었습니다.")
-        apps = [n for n in package.namelist()
-                if re.fullmatch(r"Payload/[^/]+\.app/Info\.plist", n)]
-        if len(apps) != 1:
-            raise BuildError("IPA 안에서 아이폰 앱을 찾을 수 없습니다.")
-        app = apps[0].removesuffix("/Info.plist")
-        settings = plistlib.loads(package.read(apps[0]))
+        app = ipa_app_path(package)
+        settings = plistlib.loads(package.read(f"{app}/Info.plist"))
         if settings.get("CFBundleIdentifier") != BUNDLE_ID:
             raise BuildError("IPA의 번들 ID가 기존 앱과 일치하지 않습니다.")
         if settings.get("CFBundleDisplayName") != "YGO Portable" or not all(
@@ -256,10 +264,19 @@ def verify_ipa(ipa, snapshot):
         ):
             raise BuildError("IPA의 파일 앱 연동 설정을 확인할 수 없습니다.")
         raw = f"{app}/Data/Raw/"
-        card_files = set(card_data_filenames(snapshot)) | {"cards.cdb", "cards_ko.cdb"}
-        if any(name.startswith(raw) and (name[len(raw):] in card_files or
-                                        name.startswith(raw + "DuelVisuals/")) for name in package.namelist()):
-            raise BuildError("외부 ZIP용 카드 데이터 또는 일러스트가 IPA에 포함되었습니다.")
+        required = set(card_data_filenames(snapshot))
+        if bundled_files is not None and not (required | {"DuelVisuals/cardart.pack"}) <= bundled_files.keys():
+            raise BuildError("통합 IPA에 필요한 카드 데이터 또는 일러스트 원본이 빠졌습니다.")
+        card_files = required | {"cards.cdb", "cards_ko.cdb"}
+        actual = [item.filename[len(raw):] for item in package.infolist()
+                  if not item.is_dir() and item.filename.startswith(raw) and
+                  (item.filename[len(raw):] in card_files or item.filename.startswith(raw + "DuelVisuals/"))]
+        if len(actual) != len(set(actual)) or set(actual) != set(bundled_files or ()):
+            raise BuildError("IPA의 카드 파일 목록이 선택한 빌드 구성과 다릅니다.")
+        for name, path in (bundled_files or {}).items():
+            with package.open(raw + name) as bundled, path.open("rb") as source:
+                if stream_digest(bundled) != stream_digest(source):
+                    raise BuildError(f"IPA에 포함된 카드 파일이 원본과 다릅니다. {name}")
         binaries = (settings["CFBundleExecutable"], "Frameworks/UnityFramework.framework/UnityFramework")
         for name in binaries:
             with package.open(f"{app}/{name}") as executable:
@@ -270,8 +287,9 @@ def verify_ipa(ipa, snapshot):
                 raise BuildError(f"IPA에 포함된 {name} 파일이 작업 폴더와 다릅니다.")
 
 
-def ipa_filename(run_number, stamp):
-    return f"YGO-Portable-unsigned-externalcards-run{run_number}-{stamp}-KST.ipa"
+def ipa_filename(run_number, stamp, *, bundle_cards=False):
+    edition = "all-in-one" if bundle_cards else "externalcards"
+    return f"YGO-Portable-unsigned-{edition}-run{run_number}-{stamp}-KST.ipa"
 
 
 def save_verified_ipa(source, destination):
@@ -304,16 +322,20 @@ def snapshot_project(snapshot):
 
 
 def build(editor, github, branch, revision, scratch, *, full=False, local_cutins=None,
-          local_interface=None, drive_folder=None, package_cards=True):
+          local_interface=None, drive_folder=None, package_cards=True, bundle_cards=False):
     snapshot = scratch / "Project"
     snapshot_project(snapshot)
 
     out_dir = PROJECT / "Builds/iOS/IPA"
     out_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.datetime.now(KOREA_TIME).strftime("%Y%m%d-%H%M%S")
-    if package_cards:
+    bundled_files = None
+    interface = prepare_local_interface(local_interface) if local_interface else None
+    if bundle_cards:
+        bundled_files = card_data_files(snapshot, local_cutins, interface)
+        print(f"    IPA에 내장할 카드 데이터와 일러스트 {len(bundled_files):,}개를 확인했습니다.")
+    elif package_cards:
         card_zip = out_dir / f"CardData-{stamp}-KST.zip"
-        interface = prepare_local_interface(local_interface) if local_interface else None
         package_card_data(snapshot, local_cutins, card_zip, interface=interface)
         print(f"    외부 카드 데이터 ZIP {card_zip} ({card_zip.stat().st_size / 1_000_000:,.1f} MB)")
         if drive_folder is not None and drive_folder.is_dir():
@@ -357,11 +379,16 @@ def build(editor, github, branch, revision, scratch, *, full=False, local_cutins
     ipa = scratch / "YGO-Portable-unsigned.ipa"
     with zipfile.ZipFile(artifact_zip) as artifact, artifact.open(ipa.name) as source, ipa.open("wb") as output:
         shutil.copyfileobj(source, output)
-    verify_ipa(ipa, snapshot)
-    destination = out_dir / ipa_filename(run["run_number"], stamp)
+    if bundle_cards:
+        bundle_card_data(ipa, bundled_files)
+    verify_ipa(ipa, snapshot, bundled_files)
+    destination = out_dir / ipa_filename(run["run_number"], stamp, bundle_cards=bundle_cards)
     save_verified_ipa(ipa, destination)
     print(f"\n완료 {destination} ({destination.stat().st_size / 1_000_000:,.1f} MB)")
-    print(f"GitHub 다운로드 https://github.com/{github.repository}/actions/runs/{run['id']}/artifacts/{artifact_id}")
+    if bundle_cards:
+        print(f"GitHub 빌드 기록 https://github.com/{github.repository}/actions/runs/{run['id']}")
+    else:
+        print(f"GitHub 다운로드 https://github.com/{github.repository}/actions/runs/{run['id']}/artifacts/{artifact_id}")
     print("아이폰에서 기존 방식으로 서명해 설치하는 미서명 IPA입니다.")
     if drive_folder is not None:
         if not drive_folder.is_dir():
@@ -375,11 +402,13 @@ def main():
     parser = argparse.ArgumentParser(description="Windows Unity와 GitHub Actions로 테스트용 IPA를 만듭니다.")
     parser.add_argument("--check", action="store_true", help="빌드 없이 설치 상태와 GitHub 연결을 확인합니다.")
     parser.add_argument("--full", action="store_true", help="IPA에 태그포스 캐릭터 스프라이트 원본 해상도를 유지합니다.")
-    parser.add_argument("--ipa-only", action="store_true", help="설치된 카드 데이터 ZIP을 재사용할 때 IPA만 만듭니다.")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--ipa-only", action="store_true", help="설치된 카드 데이터 ZIP을 재사용할 때 IPA만 만듭니다.")
+    mode.add_argument("--bundle-cards", action="store_true", help="카드 데이터와 일러스트를 내장한 단일 IPA를 만듭니다.")
     parser.add_argument("--local-cutins", type=Path, metavar="DUEL_VISUALS",
-                        help="카드 데이터 ZIP에 넣을 PC의 DuelVisuals 폴더입니다.")
+                        help="카드 데이터에 포함할 PC의 DuelVisuals 폴더입니다.")
     parser.add_argument("--local-interface", type=Path, metavar="DUEL_VISUALS",
-                        help="카드 데이터 ZIP에 슬리브·페이즈·카드 아이콘을 추가합니다.")
+                        help="카드 데이터에 슬리브·페이즈·카드 아이콘을 추가합니다.")
     options = parser.parse_args()
     if options.ipa_only and (options.local_cutins or options.local_interface):
         parser.error("--local-cutins와 --local-interface는 카드 데이터 ZIP을 함께 만들 때 사용할 수 있습니다.")
@@ -399,7 +428,7 @@ def main():
     drive_folder = local_build_folder("ygo.ipaDriveFolder")
     local_cutins = options.local_cutins or local_build_folder("ygo.ipaDuelVisuals") or DEFAULT_SOURCE
     if not options.ipa_only:
-        print(f"    카드 데이터 ZIP의 일러스트 폴더 {local_cutins}")
+        print(f"    카드 일러스트 폴더 {local_cutins}")
     if drive_folder is not None:
         drive_status = "연결됨" if drive_folder.is_dir() else "연결 필요"
         print(f"    Google Drive 폴더 {drive_folder} ({drive_status})")
@@ -410,7 +439,8 @@ def main():
     scratch = Path(tempfile.mkdtemp(prefix="ygo-ipa-", dir=temp_root)).resolve()
     try:
         build(editor, github, branch, revision, scratch, full=options.full, local_cutins=local_cutins,
-              local_interface=options.local_interface, drive_folder=drive_folder, package_cards=not options.ipa_only)
+              local_interface=options.local_interface, drive_folder=drive_folder, package_cards=not options.ipa_only,
+              bundle_cards=options.bundle_cards)
     finally:
         # Remove only the temporary directory allocated for this build.
         if scratch.resolve().parent == temp_root and scratch.name.startswith("ygo-ipa-"):

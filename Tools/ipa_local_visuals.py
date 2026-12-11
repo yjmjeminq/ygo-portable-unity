@@ -95,15 +95,15 @@ def prepare_local_interface(directory):
     return visuals
 
 
-def _app_visual_path(package):
+def ipa_app_path(package):
     apps = [name[:-len("/Info.plist")] for name in package.namelist()
             if re.fullmatch(r"Payload/[^/]+[.]app/Info[.]plist", name)]
     if len(apps) != 1:
         raise ValueError("The IPA must contain one iPhone app.")
-    return apps[0] + "/Data/Raw/DuelVisuals/"
+    return apps[0]
 
 
-def _digest(handle):
+def stream_digest(handle):
     sha = hashlib.sha256()
     for chunk in iter(lambda: handle.read(1024 * 1024), b""):
         sha.update(chunk)
@@ -112,7 +112,7 @@ def _digest(handle):
 
 def append_local_visuals(ipa, sources):
     with zipfile.ZipFile(ipa, "a") as package:
-        prefix = _app_visual_path(package)
+        prefix = ipa_app_path(package) + "/Data/Raw/DuelVisuals/"
         existing = set(package.namelist())
         if "cardart.pack" in sources and any(name.startswith(prefix) for name in existing):
             raise ValueError("The IPA already contains a duel visuals package.")
@@ -123,8 +123,8 @@ def append_local_visuals(ipa, sources):
             package.write(source, prefix + relative, compress_type=zipfile.ZIP_STORED)
 
     with zipfile.ZipFile(ipa) as package:
-        prefix = _app_visual_path(package)
+        prefix = ipa_app_path(package) + "/Data/Raw/DuelVisuals/"
         for relative, source in sources.items():
             with source.open("rb") as original, package.open(prefix + relative) as bundled:
-                if _digest(original) != _digest(bundled):
+                if stream_digest(original) != stream_digest(bundled):
                     raise ValueError(f"The packaged file did not match {relative}.")

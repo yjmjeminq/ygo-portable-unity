@@ -22,13 +22,7 @@ def card_data_filenames(project):
     return (project / "Assets/Resources/CardDataPackFiles.txt").read_text(encoding="utf-8").split()
 
 
-def package_card_data(project, visuals, destination, *, overwrite=False, interface=None):
-    destination = destination.absolute()
-    if destination.suffix.lower() != ".zip":
-        raise ValueError(f"카드 데이터 파일은 ZIP이어야 합니다. {destination}")
-    if destination.exists() and not overwrite:
-        raise FileExistsError(f"이미 카드 데이터 ZIP이 있습니다. {destination}")
-
+def card_data_files(project, visuals, interface=None):
     streaming = project / "Assets/StreamingAssets"
     files = {name: streaming / name for name in card_data_filenames(project)}
     prepare_local_visuals(visuals)
@@ -39,16 +33,30 @@ def package_card_data(project, visuals, destination, *, overwrite=False, interfa
     for name, file in files.items():
         if not file.is_file() or file.stat().st_size == 0:
             raise ValueError(f"카드 데이터 원본이 없거나 비어 있습니다. {name}")
+    return files
 
+
+def write_card_data(archive, prefix, files):
+    for name, source in files.items():
+        compress = source.suffix.lower() in (".json", ".bin", ".idx", ".tsv", ".wav") or name == "cardscripts.pack"
+        archive.write(source, prefix + name,
+                      compress_type=zipfile.ZIP_DEFLATED if compress else zipfile.ZIP_STORED)
+
+
+def package_card_data(project, visuals, destination, *, overwrite=False, interface=None):
+    destination = destination.absolute()
+    if destination.suffix.lower() != ".zip":
+        raise ValueError(f"카드 데이터 파일은 ZIP이어야 합니다. {destination}")
+    if destination.exists() and not overwrite:
+        raise FileExistsError(f"이미 카드 데이터 ZIP이 있습니다. {destination}")
+
+    files = card_data_files(project, visuals, interface)
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(prefix=".card-data-", suffix=".part", dir=destination.parent, delete=False) as temp:
         partial = Path(temp.name)
     try:
         with zipfile.ZipFile(partial, "w", compresslevel=3) as archive:
-            for name, source in files.items():
-                compress = source.suffix.lower() in (".json", ".bin", ".idx", ".tsv", ".wav") or name == "cardscripts.pack"
-                archive.write(source, CARD_DATA_PREFIX + name,
-                              compress_type=zipfile.ZIP_DEFLATED if compress else zipfile.ZIP_STORED)
+            write_card_data(archive, CARD_DATA_PREFIX, files)
         with zipfile.ZipFile(partial) as archive:
             failure = archive.testzip()
             if failure:
