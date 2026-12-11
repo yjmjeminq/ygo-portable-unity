@@ -19,6 +19,13 @@ namespace YGOPortable.AI
         private const uint Baxia = 83755611;
         private const uint Baronne = 84815190;
 
+        private const uint JunkArmor = 91215724;
+        private const uint JunkSynchron = 63977008;
+        private const uint JunkSpeeder = 77075360;
+        private const uint JunkBerserker = 59771339;
+        private const uint WheelSynchron = 60283232;
+        private const ulong WheelExtraNormalSummon = (ulong)WheelSynchron << 20;
+
         private const uint BlackWhirlwind = 91351370;
         private const uint Blizzard = 22835145;
         private const uint Gale = 2009101;
@@ -184,6 +191,41 @@ namespace YGOPortable.AI
             return nothung ?? raikiri ?? normalStarter ?? extension ?? Synchro(ArmedWing);
         }
 
+        internal static int? ChooseJunkBerserkerCost(DuelSession session, DuelPrompt prompt)
+        {
+            if (prompt.messageType != YgoConstants.MSG_SELECT_CARD || prompt.SelectionHint != DuelTactics.Banish ||
+                prompt.min != 1 || prompt.max != 1 || prompt.candidates.Count < 2 ||
+                session.TurnNumber <= 1 || session.TurnPlayer != prompt.playerId || session.CurrentPhase != YgoConstants.PHASE_MAIN1 ||
+                session.SelectionChainLink is not { code: JunkBerserker, negated: false, triggerLoc: YgoConstants.LOCATION_MZONE } source ||
+                source.triggerPlayer != prompt.playerId || !IsDescription(source.description, JunkBerserker, 0) ||
+                prompt.candidates.Any(card => card.controller != prompt.playerId || card.location != YgoConstants.LOCATION_GRAVE))
+                return null;
+
+            var own = session.Players[prompt.playerId];
+            var rival = session.Players[1 - prompt.playerId];
+            var defenders = rival.mzone.Where(card => card != null).ToArray();
+            if (source.triggerSeq >= own.mzone.Length || own.mzone[source.triggerSeq] is not
+                { code: JunkBerserker, IsFaceUp: true, IsAttack: true, effectsDisabled: false, attack: > 0 } ||
+                defenders.Length != 1 || defenders[0] is not { IsFaceUp: true, IsAttack: true, attack: > 0 } target ||
+                DuelCombat.ReflectsAttack(target, DuelCombat.HasNightmarePain(rival)) ||
+                !DuelCombat.CanDestroyByBattle(target, extraDeckAttacker: true) ||
+                CardDatabase.Get(JunkSynchron) is not { } synchron || synchron.atk < target.attack ||
+                own.grave.Count(card => card.code == JunkSynchron) < 2)
+                return null;
+
+            string targetEffect = CardDatabase.Get(target.code)?.desc ?? string.Empty;
+            if (!target.effectsDisabled && (targetEffect.Contains("효과를 받지 않는다", StringComparison.Ordinal) ||
+                targetEffect.Contains("효과를 받지않는다", StringComparison.Ordinal) ||
+                targetEffect.Contains("unaffected by", StringComparison.OrdinalIgnoreCase))) return null;
+
+            var defaultCost = prompt.candidates.OrderByDescending(card =>
+                DuelTactics.SelectionPriority(session, prompt.playerId, card, DuelTactics.Banish)).First();
+            if (CardDatabase.Get(defaultCost.code)?.atk >= target.attack) return null;
+
+            // Pay with a spare revival card for the extra battle damage and retain the other copy.
+            return Find(prompt.candidates, card => card.code == JunkSynchron);
+        }
+
         internal static int? ChooseCard(DuelSession session, DuelPrompt prompt)
         {
             if (prompt.messageType != YgoConstants.MSG_SELECT_CARD || prompt.min != 1 || prompt.max != 1 ||
@@ -194,6 +236,18 @@ namespace YGOPortable.AI
             bool OnlyFrom(uint location) => prompt.candidates.All(card =>
                 card.controller == prompt.playerId && card.location == location);
             var own = session.Players[prompt.playerId];
+            if (source.code == JunkArmor && source.triggerLoc == YgoConstants.LOCATION_MZONE &&
+                IsDescription(source.description, JunkArmor, 1) && OnlyFrom(YgoConstants.LOCATION_DECK) &&
+                session.TurnPlayer == prompt.playerId &&
+                session.CurrentPhase is YgoConstants.PHASE_MAIN1 or YgoConstants.PHASE_MAIN2 &&
+                own.mzone.All(card => card == null) && own.hand.Any(card => card.code == JunkSynchron) &&
+                own.grave.Any(card => card.code == JunkArmor) && own.extra.Any(card => card.code == JunkSpeeder) &&
+                !session.HasActivatedMonsterEffect(prompt.playerId, WheelExtraNormalSummon))
+            {
+                // Wheel can Normal Summon the held Junk Synchron, whose revival of Armor enables Speeder.
+                return Find(prompt.candidates, card => card.code == WheelSynchron);
+            }
+
             if (IsSwordsoul(own))
             {
                 if (OnlyFrom(YgoConstants.LOCATION_DECK) &&

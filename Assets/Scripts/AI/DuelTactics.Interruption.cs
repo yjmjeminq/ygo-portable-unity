@@ -167,6 +167,20 @@ namespace YGOPortable.AI
                 !own.mzone.Any(card => IsActive(card, NurseReficule)) && !own.szone.Any(card => IsActive(card, BadReaction)))
                 return false;
 
+            const uint gracefulCharity = 79571449;
+            if (effect.code == AshBlossom && opposingEffect && source is { code: gracefulCharity, IsCardActivation: true } &&
+                duel.TurnNumber == 2 && duel.TurnPlayer != player && duel.CurrentPhase == YgoConstants.PHASE_MAIN1 &&
+                rival.hand.Count >= 3 && rival.mzone.All(card => card == null) && rival.grave.Count == 0 &&
+                own.mzone.Any(card => card is { code: DuelAiPolicy.Vishnu, IsFaceUp: true, effectsDisabled: false }) &&
+                own.grave.Any(card => (card.type & (YgoConstants.TYPE_RITUAL | YgoConstants.TYPE_MONSTER)) ==
+                    (YgoConstants.TYPE_RITUAL | YgoConstants.TYPE_MONSTER)) &&
+                !duel.HasActivatedMonsterEffect(player, ((ulong)DuelAiPolicy.Vishnu << 20) | 1) &&
+                own.hand.Count(card => ComboSearch.IsHandDisruption(card.code)) == 1)
+            {
+                // Vishnu can already answer destruction. Save the only Ash for the opponent's first engine play.
+                return false;
+            }
+
             if (effect.code == AshBlossom || duel.TurnPlayer == player || effect.isTriggeredEffect || prompt.IsTriggerActivationConfirmation)
                 return true;
             bool targetsOwnMonster = opposingEffect && source.PublicTargets?.Any(target => target.Controller == player &&

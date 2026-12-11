@@ -185,6 +185,12 @@ namespace YGOPortable.AI
                 _comboSearch?.TakePlannedSelection(session, prompt, position);
                 return BitConverter.GetBytes(position);
             }
+            if (UsesTacticalRules && Difficulty == AIDifficulty.Master && _comboSearch?.HasVerifiedWin != true &&
+                SynchroTurnPlan.ChooseJunkBerserkerCost(session, prompt) is int berserkerCost)
+            {
+                _comboSearch?.TakePlannedSelection(session, prompt, berserkerCost);
+                return PackIndexList(new[] { berserkerCost });
+            }
             if (_comboSearch?.TakePlannedSelection(session, prompt) is int selected)
             {
                 if (prompt.messageType == YgoConstants.MSG_SELECT_UNSELECT_CARD) _unselectCount++;
@@ -1549,6 +1555,8 @@ namespace YGOPortable.AI
                 DuelTactics.ChooseBattleTrickTarget(s, p) is int combatTarget && combatTarget >= 0)
                 return PackIndexList(new[] { combatTarget });
             uint effect = SelectionEffect(s, p);
+            if (UsesTacticalRules && ChooseCyberDragonDuplicationCopies(s, p) is int[] duplicated)
+                return PackIndexList(duplicated);
             if (UsesTacticalRules && effect == DuelTactics.MeklordAssembly && p.candidates.Count > 0 && p.min == 1 && p.max == 1)
             {
                 var own = s.Players[p.playerId];
@@ -1685,6 +1693,30 @@ namespace YGOPortable.AI
             pickCount = Math.Max(1, Math.Min(ranked.Count, pickCount));
 
             return PackIndexList(ranked.Take(pickCount).Select(x => x.idx));
+        }
+
+        private static int[] ChooseCyberDragonDuplicationCopies(DuelSession duel, DuelPrompt prompt)
+        {
+            const uint duplication = 63995093, cyberDragon = 70095154, nova = 58069384, infinity = 10443957;
+            if (prompt.messageType != YgoConstants.MSG_SELECT_CARD || prompt.SelectionHint != 509 ||
+                prompt.min != 1 || prompt.max != 2 || prompt.candidates.Count < 2 ||
+                duel.SelectionChainLink is not { code: duplication, negated: false } source ||
+                source.triggerPlayer != prompt.playerId || source.triggerLoc != YgoConstants.LOCATION_SZONE ||
+                source.PublicTargets is not { Count: 1 } targets ||
+                prompt.candidates.Any(card => card.controller != prompt.playerId ||
+                    card.location != YgoConstants.LOCATION_DECK || card.code != cyberDragon)) return null;
+
+            var target = targets[0];
+            var own = duel.Players[prompt.playerId];
+            if (target.Controller != prompt.playerId || target.Location != YgoConstants.LOCATION_MZONE || target.Sequence >= 5 ||
+                own.mzone[target.Sequence] is not { IsFaceUp: true, effectsDisabled: false, attack: <= 500 } machine ||
+                (machine.race & YgoConstants.RACE_MACHINE) == 0 ||
+                own.mzone.Take(5).Count(card => card == null) < 2 ||
+                !own.extra.Any(card => card.code == nova) || !own.extra.Any(card => card.code == infinity)) return null;
+
+            // The native effect summons the group simultaneously, including under Maxx "C".
+            // Two legal Level 5 copies complete Nova's material pair instead of stopping at one body.
+            return new[] { 0, 1 };
         }
 
         private int? ChooseIdleRecovery(DuelSession duel, DuelPrompt prompt, int defaultPick)

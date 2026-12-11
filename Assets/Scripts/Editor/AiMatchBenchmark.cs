@@ -236,6 +236,7 @@ namespace YGOPortable.Editor
             public bool ordinaryTimingSeparated;
             public uint method;
             public uint[] initial;
+            public DevelopmentAudit development;
             public double decisionMs, slowestMs, maxPlanMs, maxPlanningSliceMs, boardTotal, earlyBoard;
             public string maxPlanningSliceAt;
             public int detachedRequested, detachedAccepted;
@@ -248,6 +249,15 @@ namespace YGOPortable.Editor
             public LinkMaterialDowngradeTrace[] linkMaterialDowngradeTraces;
             public FieldCostTrace[] fieldCosts;
             public AceMaterialTradeTrace[] aceMaterialTrades;
+        }
+
+        [Serializable]
+        private sealed class DevelopmentAudit
+        {
+            public uint[] targets;
+            public int completedMainTurns, targetTurns, interruptedTurns, recoveredTurns;
+            public bool firstMainCompleted, firstTurnHeldTarget;
+            public int firstTurnReadyInteractions;
         }
 
         [Serializable]
@@ -535,8 +545,10 @@ namespace YGOPortable.Editor
             int before = nativeErrors();
             var first = decks[original.sides[0].deck];
             var second = decks[original.sides[1].deck];
-            var replayed = Play(original.matchup, original.seed, original.candidate, original.era, original.method,
-                first, second, pilot, pilot, original.openingOnly);
+            uint[][] developmentTargets = original.sides.Any(side => side.development != null)
+                ? original.sides.Select(side => side.development?.targets).ToArray() : null;
+            var replayed = PlayWithDevelopmentAudit(original.matchup, original.seed, original.candidate, original.era, original.method,
+                first, second, pilot, pilot, original.openingOnly, captureReplays: false, developmentTargets: developmentTargets);
             replayed.nativeErrors = nativeErrors() - before;
             bool same = next == original.replay.Length && replayed.turns == original.turns &&
                 replayed.winner == original.winner && replayed.capped == original.capped &&
@@ -1279,7 +1291,14 @@ namespace YGOPortable.Editor
         }
 
         private static Match Play(int matchup, int seed, int candidate, string era, uint method,
-            PresetDeckInfo first, PresetDeckInfo second, Pilot firstPilot, Pilot secondPilot, bool openingOnly, bool captureReplays = false)
+            PresetDeckInfo first, PresetDeckInfo second, Pilot firstPilot, Pilot secondPilot, bool openingOnly,
+            bool captureReplays = false) =>
+            PlayWithDevelopmentAudit(matchup, seed, candidate, era, method, first, second, firstPilot, secondPilot,
+                openingOnly, captureReplays, developmentTargets: null);
+
+        private static Match PlayWithDevelopmentAudit(int matchup, int seed, int candidate, string era, uint method,
+            PresetDeckInfo first, PresetDeckInfo second, Pilot firstPilot, Pilot secondPilot, bool openingOnly,
+            bool captureReplays, uint[][] developmentTargets)
         {
             var result = new Match { matchup = matchup, seed = seed, candidate = candidate, era = era, method = method, openingOnly = openingOnly,
                 sides = new[] { new Side { deck = first.id }, new Side { deck = second.id } } };
@@ -1326,6 +1345,7 @@ namespace YGOPortable.Editor
             uint fieldActionCode = 0, lastChoiceCode = 0;
             int responseIndex = 0, activeResponseStep = -1;
             using var duel = new DuelSession(recordPlanningReplay: true);
+            AttachDevelopmentAudit(duel, result.sides, developmentTargets);
             StartFixture(duel, matchup, seed, first, second);
             for (int player = 0; player < 2; player++)
             {
@@ -1989,6 +2009,138 @@ namespace YGOPortable.Editor
                 if (failures[player].Count >= 40) return;
                 failures[player].Add($"{kind}\tT{turn ?? duel.TurnNumber}\t{detail}\t{string.Join(" | ", duel.Logs.TakeLast(6))}");
             }
+        }
+
+        private static void AttachDevelopmentAudit(DuelSession duel, Side[] sides, uint[][] targets)
+        {
+            if (targets == null) return;
+            for (int seat = 0; seat < sides.Length; seat++)
+                if (targets[seat] is { Length: > 0 } codes)
+                    sides[seat].development = new DevelopmentAudit { targets = codes.Distinct().ToArray() };
+
+            int player = -1, interruptions = 0;
+            var recoveredSlots = new HashSet<(uint Code, uint Sequence)>();
+            (int Seat, int NextTurn, int Interruptions, (uint Code, uint Sequence)[] Recovered)? completed = null;
+            void SampleInterruptions()
+            {
+                if (player != duel.TurnPlayer || duel.CurrentPhase is not (YgoConstants.PHASE_MAIN1 or YgoConstants.PHASE_MAIN2) ||
+                    duel.TurnInterruptions <= interruptions) return;
+                interruptions = duel.TurnInterruptions;
+                recoveredSlots.Clear();
+            }
+
+            duel.OnPhaseChanged += (phase, seat) =>
+            {
+                if (phase == YgoConstants.PHASE_MAIN1 && sides[seat].development != null)
+                    player = seat;
+            };
+            duel.OnChainResolved += _ => SampleInterruptions();
+            duel.OnCardMoved += move =>
+            {
+                if (player < 0) return;
+                SampleInterruptions();
+                if (interruptions == 0) return;
+                bool remainedInZone = move.fromCon == move.toCon && move.fromLoc == move.toLoc && move.fromSeq == move.toSeq;
+                if (remainedInZone) return;
+                bool wasOwnField = move.fromCon == player && move.fromLoc == YgoConstants.LOCATION_MZONE;
+                bool transferred = wasOwnField && recoveredSlots.Remove((move.code, move.fromSeq));
+                if (move.toCon == player && move.toLoc == YgoConstants.LOCATION_MZONE && (!wasOwnField || transferred) &&
+                    (move.toPos & YgoConstants.POS_FACEUP) != 0 && sides[player].development.targets.Contains(move.code))
+                    recoveredSlots.Add((move.code, move.toSeq));
+            };
+            duel.OnTurnStarted += (turn, _) =>
+            {
+                if (player < 0) return;
+                completed = (player, turn, interruptions, recoveredSlots.ToArray());
+                player = -1;
+                interruptions = 0;
+                recoveredSlots.Clear();
+            };
+            // The new-turn packet can arrive in the same batch as the previous End Phase's removals.
+            // Sample after the native field refresh so a returned or destroyed monster does not count as held.
+            duel.OnFieldArrivalBoundary += () =>
+            {
+                if (completed is not { } turn) return;
+                completed = null;
+                var audit = sides[turn.Seat].development;
+                var field = duel.Players[turn.Seat];
+                var held = field.mzone.Where(card => card is { IsFaceUp: true } && audit.targets.Contains(card.code)).ToArray();
+                audit.completedMainTurns++;
+                if (held.Length != 0) audit.targetTurns++;
+                if (turn.Interruptions > 0)
+                {
+                    audit.interruptedTurns++;
+                    if (held.Any(card => turn.Recovered.Contains((card.code, card.sequence)))) audit.recoveredTurns++;
+                }
+                if (turn.NextTurn <= 3)
+                {
+                    audit.firstMainCompleted = true;
+                    audit.firstTurnHeldTarget = held.Length != 0;
+                    audit.firstTurnReadyInteractions = DuelAiPolicy.ReadyInteractionCount(duel, (byte)turn.Seat, inspectPrivateCards: true);
+                }
+            };
+        }
+
+        internal static void VerifyCuratedDevelopmentAudit()
+        {
+            const uint stratos = 40044918, reinforcement = 32807846, ash = 14558127, filler = 69140098;
+            var ownDeck = TestDuelAiTactics.Deck(stratos, reinforcement, filler);
+            var rivalDeck = Enumerable.Repeat(filler, 37).Concat(Enumerable.Repeat(ash, 3)).ToArray();
+            var empty = Array.Empty<uint>();
+            foreach (bool summonAfterInterruption in new[] { false, true })
+            {
+                using var duel = new DuelSession();
+                var sides = new[] { new Side(), new Side() };
+                AttachDevelopmentAudit(duel, sides, new[] { new[] { stratos }, null });
+                bool ready = false;
+                for (ulong seed = 1; seed <= 60 && !ready; seed++)
+                {
+                    if (!duel.StartNewDuel(ownDeck, empty, rivalDeck, empty, seed: new[] { seed, 29UL, 71UL, 97UL }))
+                        throw new InvalidOperationException("Could not start the development audit fixture.");
+                    ready = duel.Players[0].hand.Any(card => card.code == stratos) &&
+                        duel.Players[0].hand.Any(card => card.code == reinforcement) &&
+                        duel.Players[1].hand.Any(card => card.code == ash);
+                }
+                if (!ready) throw new InvalidOperationException("The development audit did not draw both sides of the fixture.");
+                TestDuelAiTactics.Drive(duel, TestDuelAiTactics.IsIdle);
+                if (!summonAfterInterruption) SummonStratos();
+                TestDuelAiTactics.SubmitIdle(duel, 5, reinforcement);
+                var reaction = TestDuelAiTactics.Drive(duel, prompt => prompt.playerId == 1 &&
+                    prompt.messageType == YgoConstants.MSG_SELECT_CHAIN && prompt.candidates.Any(card => card.code == ash));
+                duel.SubmitResponseInt(reaction.candidates.FindIndex(card => card.code == ash));
+                TestDuelAiTactics.Drive(duel, TestDuelAiTactics.IsIdle);
+                if (summonAfterInterruption) SummonStratos();
+                duel.SubmitResponseInt(7);
+                TestDuelAiTactics.Drive(duel, _ => duel.TurnNumber == 2);
+                var audit = sides[0].development;
+                if (duel.RetryCount != 0 || !audit.firstMainCompleted || !audit.firstTurnHeldTarget ||
+                    audit.completedMainTurns != 1 || audit.targetTurns != 1 || audit.interruptedTurns != 1 ||
+                    audit.recoveredTurns != (summonAfterInterruption ? 1 : 0) || sides[1].development != null)
+                    throw new InvalidOperationException("The audit confused a surviving target with a new arrival after Ash.");
+
+                void SummonStratos()
+                {
+                    TestDuelAiTactics.SubmitIdle(duel, 0, stratos);
+                    TestDuelAiTactics.Drive(duel, TestDuelAiTactics.IsIdle);
+                }
+            }
+
+            const uint asura = 2134346;
+            using var retirement = new DuelSession();
+            var afterEndPhase = new[] { new Side(), new Side() };
+            AttachDevelopmentAudit(retirement, afterEndPhase, new[] { new[] { asura }, null });
+            if (!retirement.StartNewDuel(TestDuelAiTactics.Deck(asura), empty, TestDuelAiTactics.Deck(filler), empty,
+                seed: new[] { 11UL, 29UL, 71UL, 97UL }))
+                throw new InvalidOperationException("Could not start the End Phase retention fixture.");
+            TestDuelAiTactics.Drive(retirement, TestDuelAiTactics.IsIdle);
+            TestDuelAiTactics.SubmitIdle(retirement, 0, asura);
+            TestDuelAiTactics.Drive(retirement, TestDuelAiTactics.IsIdle);
+            retirement.SubmitResponseInt(7);
+            TestDuelAiTactics.Drive(retirement, _ => retirement.TurnNumber == 2);
+            var end = afterEndPhase[0].development;
+            if (retirement.RetryCount != 0 || !end.firstMainCompleted || end.firstTurnHeldTarget || end.targetTurns != 0 ||
+                retirement.Players[0].mzone.Any(card => card != null))
+                throw new InvalidOperationException("The audit counted a Spirit monster returned to hand during the End Phase.");
         }
 
         private static SelectableCardItem ChosenCard(DuelPrompt prompt, int command)

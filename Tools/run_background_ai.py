@@ -61,21 +61,28 @@ def snapshot_previous(revision, work):
                 text = bundle.extractfile(entry).read().decode("utf-8-sig")
                 target = previous / name
                 target.write_text(text.replace("namespace YGOPortable.AI", "namespace YGOPortable.BenchmarkPrevious"),
-                                  encoding="utf-8")
+                                  encoding="utf-8", newline="")
                 sources.append(target)
     return commit, previous, sorted(sources)
 
 
-def build_runtime(unity, bee_response, work, previous_sources):
+def build_runtime(unity, bee_response, work, previous_sources, *, detached_previous=False, baseline_control=False):
     runtime = work / "Assembly-CSharp.dll"
     compiler = [str(unity / "NetCoreRuntime/dotnet.exe"), str(unity / "DotNetSdkRoslyn/csc.dll")]
     options = [line for line in bee_response.read_text(encoding="utf-8-sig").splitlines()
                if not line.startswith(("-out:", "-refout:", '"Assets/'))]
-    sources = sorted(SCRIPTS.rglob("*.cs"))
+    baseline_sources = {path.name: path for path in previous_sources} if baseline_control else {}
+    sources = sorted(path for path in SCRIPTS.rglob("*.cs")
+                     if not baseline_control or path.parent != SCRIPTS / "AI")
+    sources.extend(SCRIPTS / "AI" / name for name in sorted(baseline_sources))
     source_hashes = {}
     snapshots = []
     for path in [*sources, DRIVER, CARD_LOADER]:
-        contents = path.read_bytes()
+        if path.parent == SCRIPTS / "AI" and baseline_control:
+            contents = baseline_sources[path.name].read_bytes().replace(
+                b"namespace YGOPortable.BenchmarkPrevious", b"namespace YGOPortable.AI")
+        else:
+            contents = path.read_bytes()
         relative = path.relative_to(ROOT)
         snapshot = work / "source" / relative
         snapshot.parent.mkdir(parents=True, exist_ok=True)
@@ -111,7 +118,8 @@ def build_runtime(unity, bee_response, work, previous_sources):
     framework_refs = sorted(path for path in shared.glob("*.dll") if
                             path.name in ("netstandard.dll", "mscorlib.dll") or
                             (path.name.startswith(("System.", "Microsoft.")) and ".Native" not in path.name))
-    compile_sources(compiler, work / "runner.rsp", ["/nologo", "/nostdlib+", "/optimize+",
+    runner_defines = ["/define:YGO_BENCH_DETACHED_PREVIOUS"] if detached_previous else []
+    compile_sources(compiler, work / "runner.rsp", ["/nologo", "/nostdlib+", "/optimize+", *runner_defines,
                     f"/out:{quoted(runner)}", "/main:YGOPortable.Editor.BackgroundMatchDriver",
                     "/r:" + quoted(runtime), *engine_refs,
                     *("/r:" + quoted(path) for path in framework_refs), *(quoted(path) for path in evaluator),
@@ -163,13 +171,18 @@ def main():
     parser.add_argument("fixtures", type=Path, help="JSONL with Id, Seed, Seat, Era, Rival, Method, First, Second")
     parser.add_argument("output", type=Path, help="Fresh output directory")
     parser.add_argument("--baseline", default="HEAD", help="Git revision of the previous Master AI")
+    parser.add_argument("--baseline-control", action="store_true",
+                        help="Compile the baseline AI in both seats with the working-tree engine and benchmark")
     parser.add_argument("--jobs", type=int, choices=range(1, 9), default=3)
     parser.add_argument("--unity-data", type=Path, help="Unity Editor Data directory")
     parser.add_argument("--assets", type=Path, default=ROOT / "Assets/StreamingAssets",
                         help="StreamingAssets snapshot with its sibling Resources policy directory")
     parser.add_argument("--bee-response", type=Path, help="Existing current Unity Assembly-CSharp.rsp template")
-    parser.add_argument("--detached-candidate", action="store_true",
-                        help="Use the gameplay planning worker for the candidate with 60 Hz polling")
+    planning = parser.add_mutually_exclusive_group()
+    planning.add_argument("--detached-candidate", action="store_true",
+                          help="Use the gameplay planning worker for the candidate with 60 Hz polling")
+    planning.add_argument("--detached-both", action="store_true",
+                          help="Use both revisions' gameplay planning workers with the same 60 Hz polling; requires Rival=previous")
     args = parser.parse_args()
     output = args.output.resolve()
     fixture_path = args.fixtures.resolve(strict=True)
@@ -177,6 +190,10 @@ def main():
     expected = {(row["Id"], row["Seed"], row["Seat"]): row["Rival"] for row in map(json.loads, fixtures)}
     if not fixtures or len(expected) != len(fixtures) or any(seat not in (0, 1) for _, _, seat in expected):
         parser.error("Select nonempty fixtures with unique (Id, Seed, Seat) keys and seats 0 or 1.")
+    if args.detached_both and set(expected.values()) != {"previous"}:
+        parser.error("--detached-both requires Rival=previous in every fixture.")
+    if args.baseline_control and set(expected.values()) != {"previous"}:
+        parser.error("--baseline-control requires Rival=previous in every fixture.")
     output.mkdir(parents=True)
     templates = sorted((path for path in (ROOT / "Library/Bee/artifacts").glob("*.dag/Assembly-CSharp.rsp")
                         if path.with_name("Assembly-CSharp-Editor.rsp").is_file()),
@@ -188,19 +205,29 @@ def main():
     version = re.search(r"^m_EditorVersion: (\S+)", project_version, re.MULTILINE)[1]
     unity = args.unity_data or Path(r"C:\Program Files\Unity\Hub\Editor") / version / "Editor/Data"
     commit, previous, sources = snapshot_previous(args.baseline, output)
-    runner, current = build_runtime(unity, response, output, sources)
+    if args.detached_both and not any(path.name == "DetachedAiPlanning.cs" for path in sources):
+        parser.error(f"--detached-both needs a baseline with detached planning. {commit[:12]} has no DetachedAiPlanning.cs.")
+    assets = args.assets.resolve(strict=True)
+    if args.baseline_control and any(json.loads((assets.parent / "Resources" / name).read_text(encoding="utf-8-sig")) !=
+                                     json.loads((previous / name).read_text(encoding="utf-8-sig")) for name in POLICIES):
+        parser.error("--baseline-control needs baseline and current policy assets to be identical.")
+    runner, current = build_runtime(unity, response, output, sources, detached_previous=args.detached_both,
+                                    baseline_control=args.baseline_control)
     print(f"Compiled Windows runtime and benchmark runner in {output}", flush=True)
     native = ROOT / "Assets/Plugins/x86_64/ygoengine.dll"
-    assets = args.assets.resolve(strict=True)
     worker_env = os.environ.copy()
-    worker_env["YGO_BENCH_DETACHED_PLANNING"] = "1" if args.detached_candidate else "0"
-    if args.detached_candidate:
+    detached_candidate = args.detached_candidate or args.detached_both
+    worker_env["YGO_BENCH_DETACHED_PLANNING"] = "1" if detached_candidate else "0"
+    worker_env["YGO_BENCH_DETACHED_PREVIOUS"] = "1" if args.detached_both else "0"
+    if detached_candidate:
         worker_env["YGO_BENCH_FRAME_RATE"] = "60"
     inputs = [native, *(assets / name for name in CARD_INPUTS), *(assets.parent / "Resources" / name for name in POLICIES)]
     (output / "manifest.json").write_text(json.dumps({
-        "baselineCommit": commit, "unityVersion": version, "fixtureSha256": sha256(fixture_path),
+        "baselineCommit": commit, "candidateCommit": commit if args.baseline_control else None,
+        "unityVersion": version, "fixtureSha256": sha256(fixture_path),
         "fixtures": len(fixtures), "engine": "project OCGCore", "sources": current,
-        "candidatePlanning": "detached" if args.detached_candidate else "synchronous",
+        "candidatePlanning": "detached" if detached_candidate else "synchronous",
+        "rivalPlanning": "detached" if args.detached_both else "synchronous",
         "planningPollRate": int(worker_env.get("YGO_BENCH_FRAME_RATE", "0") or "0"),
         "inputs": {(path.relative_to(ROOT) if path.is_relative_to(ROOT) else path).as_posix():
                    sha256(path) for path in inputs},

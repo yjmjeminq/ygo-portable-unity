@@ -65,6 +65,8 @@ namespace YGOPortable.Editor
             VerifyNativeAccesscodeBattleWin();
             VerifyMasterInterruptionTiming();
             VerifyPublicPlanningNegation();
+            VerifyCuratedDevelopmentAudit();
+            VerifyNativeArmedDragonRecruit();
             VerifyDetachedPlanningReplay();
             VerifySlowNativeReplayGuard();
             VerifyCostedBreakerPriority();
@@ -73,7 +75,10 @@ namespace YGOPortable.Editor
             VerifyNativeFieldNegation(DuelTactics.EffectVeiler);
             VerifyTriggerOrder();
             VerifyNativeTriggerProtection();
+            VerifyJunkArmorWheelContinuation();
+            VerifyJunkBerserkerBattleCost();
             VerifyAshCommitment();
+            VerifyNativeGracefulAshTiming();
             VerifyBaitAgainstBaronne();
             VerifySummonBudget();
             VerifyRevealedSweeper();
@@ -89,6 +94,9 @@ namespace YGOPortable.Editor
             VerifyNativeRitualAcePreservation();
             VerifyNativeRitualWithSpareMaterials();
             VerifyNativeExtraDeckAceTrades();
+            VerifyNativeHeroFlameShootOpening();
+            VerifyNativeCyberDragonDuplication();
+            VerifyNativeInfinityAbsorptionTargets();
             VerifyMaleficParadigmPlacesSupportingField();
             VerifySkyIrisKeepsOpeningRitualScale();
             VerifyAdditionalRitualAces();
@@ -741,6 +749,196 @@ namespace YGOPortable.Editor
                     (fieldAlreadyActive ? own.hand.Any(card => card.code == world) :
                         own.szone[YgoConstants.FIELD_ZONE_SEQUENCE] is { code: world, IsFaceUp: true }),
                     "Malefic Truth Dragon did not survive its native summon with the selected Field Spell destination.");
+            }
+        }
+
+        private static void VerifyJunkArmorWheelContinuation()
+        {
+            const uint armor = 91215724, synchron = 63977008, wheel = 60283232, speeder = 77075360;
+            const uint macroCosmos = 30241314;
+            const ulong wheelExtraNormal = (ulong)wheel << 20;
+
+            using var duel = OpenArmor();
+            var target = duel.ActivePrompt;
+            var own = duel.Players[0];
+            int wheelIndex = target.candidates.FindIndex(card => card.code == wheel);
+            var activated = (HashSet<(byte, ulong)>)typeof(DuelSession)
+                .GetField("_activatedMonsterEffects", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(duel);
+            activated.Add((0, wheelExtraNormal));
+            Require(SynchroTurnPlan.ChooseCard(duel, target) == null,
+                "Junk Armor projected another Wheel Normal Summon after its once-per-turn use.");
+            activated.Remove((0, wheelExtraNormal));
+
+            byte[] choice = TacticalAI.CreateMasterOpponent(DuelAiPolicy.LoadIncluded(), LinkComboPolicy.LoadIncluded())
+                .ComputeResponse(duel, target);
+            Require(choice.SequenceEqual(TacticalAI.EncodePlannedSelection(target, wheelIndex)),
+                "Junk Armor did not pick the legal Wheel line with a held Junk Synchron and Speeder available.");
+            duel.SubmitResponse(choice);
+            var wheelIdle = Drive(duel, IsIdle);
+            Require(wheelIdle.summonable.All(card => card.code != synchron) &&
+                wheelIdle.activatable.Any(card => card.code == wheel && card.description == wheelExtraNormal),
+                "The first Normal Summon should be spent while Wheel's additional Normal Summon remains legal.");
+
+            SubmitIdle(duel, 5, wheel);
+            var wheelTarget = Drive(duel, prompt => prompt.messageType == YgoConstants.MSG_SELECT_CARD &&
+                prompt.candidates.Any(card => card.code == synchron && card.location == YgoConstants.LOCATION_HAND));
+            duel.SubmitResponse(TacticalAI.EncodePlannedSelection(wheelTarget,
+                wheelTarget.candidates.FindIndex(card => card.code == synchron)));
+            Drive(duel, prompt => prompt.messageType == YgoConstants.MSG_SELECT_EFFECTYN && prompt.promptCardCode == synchron);
+            Require(duel.HasActivatedMonsterEffect(0, wheelExtraNormal), "The native Wheel use was not recorded.");
+            duel.SubmitResponseInt(1);
+            var revive = Drive(duel, prompt => prompt.messageType == YgoConstants.MSG_SELECT_CARD &&
+                prompt.candidates.Any(card => card.code == armor && card.location == YgoConstants.LOCATION_GRAVE));
+            duel.SubmitResponse(TacticalAI.EncodePlannedSelection(revive, revive.candidates.FindIndex(card => card.code == armor)));
+            var summon = Drive(duel, IsIdle);
+            Require(summon.spSummonable.Any(card => card.code == speeder), "The revived Junk Armor did not enable Speeder.");
+            SubmitIdle(duel, 1, speeder);
+            Drive(duel, _ => own.mzone.Any(card => card?.code == speeder));
+            Require(duel.RetryCount == 0, "The native Speeder continuation was rejected.");
+
+            using var noHeldJunk = OpenArmor(withHeldJunk: false);
+            Require(SynchroTurnPlan.ChooseCard(noHeldJunk, noHeldJunk.ActivePrompt) == null,
+                "Junk Armor projected the Wheel line without Junk Synchron in hand.");
+            using var noSpeeder = OpenArmor(withSpeeder: false);
+            Require(SynchroTurnPlan.ChooseCard(noSpeeder, noSpeeder.ActivePrompt) == null,
+                "Junk Armor projected the Wheel line without Speeder in the Extra Deck.");
+            using var noRevival = OpenArmor(banishTribute: true);
+            Require(noRevival.Players[0].banished.Any(card => card.code == armor) &&
+                SynchroTurnPlan.ChooseCard(noRevival, noRevival.ActivePrompt) == null,
+                "Junk Armor projected reviving Armor after its native tribute was banished.");
+
+            DuelSession OpenArmor(bool withHeldJunk = true, bool withSpeeder = true, bool banishTribute = false)
+            {
+                var main = withHeldJunk ? Deck(armor, synchron, wheel, GeminiElf) :
+                    Deck(armor, wheel, GeminiElf).Append(synchron).ToArray();
+                for (ulong attempt = 0; attempt < 16; attempt++)
+                {
+                    var native = new DuelSession();
+                    try
+                    {
+                        Require(native.StartNewDuel(main, withSpeeder ? new[] { speeder } : Empty,
+                            Deck(GeminiElf), Empty, seed: new[] { 17UL + attempt, 29UL, 71UL, 97UL },
+                            opponentOpening: banishTribute ? new DuelOpening(8000, 5, macroCosmos) : null),
+                            "Could not start the Junk Armor native duel.");
+                        var first = Drive(native, IsIdle);
+                        if (first.summonable.Any(card => card.code == armor) &&
+                            native.Players[0].hand.Any(card => card.code == synchron) == withHeldJunk)
+                        {
+                            SubmitIdle(native, 0, armor);
+                            Drive(native, IsIdle);
+                            SubmitIdle(native, 5, armor);
+                            var select = Drive(native, prompt => prompt.messageType == YgoConstants.MSG_SELECT_CARD &&
+                                prompt.SelectionHint == 509);
+                            if (select.candidates.Any(card => card.code == wheel) && select.candidates.Any(card => card.code == synchron))
+                                return native;
+                        }
+                    }
+                    catch
+                    {
+                        native.Dispose();
+                        throw;
+                    }
+                    native.Dispose();
+                }
+                throw new InvalidOperationException("No seeded Junk Armor opening offered both target monsters.");
+            }
+        }
+
+        private static void VerifyJunkBerserkerBattleCost()
+        {
+            const uint synchron = 63977008, meister = 73218792, converter = 11069680;
+            const uint quickdraw = 20932152, berserker = 59771339, rosePrincess = 58062306, charity = 79571449;
+            const uint howitzer = 87182127;
+            foreach (var test in new[]
+            {
+                (defender: rosePrincess, attack: true, afterBattle: false, expected: synchron),
+                (defender: meister, attack: true, afterBattle: false, expected: meister),
+                (defender: howitzer, attack: true, afterBattle: false, expected: meister),
+                (defender: rosePrincess, attack: false, afterBattle: false, expected: meister),
+                (defender: rosePrincess, attack: true, afterBattle: true, expected: meister),
+            })
+            {
+                bool checkedCost = false;
+                for (ulong attempt = 0; attempt < 24 && !checkedCost; attempt++)
+                {
+                    using var duel = new DuelSession();
+                    Require(duel.StartNewDuel(Deck(charity, synchron, meister, converter, quickdraw), new[] { berserker },
+                        Deck(GeminiElf), Empty, p0GoesFirst: false, seed: new[] { 17UL + attempt, 29UL, 71UL, 97UL },
+                        opponentOpening: new DuelOpening(2500, 5, test.defender)), "Could not start the Berserker native duel.");
+                    Drive(duel, IsIdle);
+                    duel.SubmitResponseInt(7);
+                    var setup = Drive(duel, IsIdle);
+                    if (setup.activatable.All(card => card.code != charity)) continue;
+                    SubmitIdle(duel, 5, charity);
+                    var discard = Drive(duel, prompt => prompt.messageType == YgoConstants.MSG_SELECT_CARD &&
+                        prompt.SelectionHint == DuelTactics.Discard && prompt.min == 2);
+                    int[] costs = Enumerable.Range(0, discard.candidates.Count)
+                        .Where(index => discard.candidates[index].code == synchron).Take(2).ToArray();
+                    if (costs.Length != 2 || new[] { quickdraw, meister, converter }.Any(code =>
+                        duel.Players[1].hand.All(card => card.code != code))) continue;
+                    duel.SubmitResponse(DuelSession.PackCardSelection(costs));
+                    Drive(duel, IsIdle);
+                    SubmitIdle(duel, 1, quickdraw);
+                    Drive(duel, IsIdle, meister);
+                    SubmitIdle(duel, 0, converter);
+                    Drive(duel, IsIdle);
+                    SubmitIdle(duel, 1, berserker);
+                    var position = Drive(duel, prompt => prompt.messageType == YgoConstants.MSG_SELECT_POSITION &&
+                        prompt.promptCardCode == berserker);
+                    uint selected = test.attack ? YgoConstants.POS_FACEUP_ATTACK : YgoConstants.POS_FACEUP_DEFENSE;
+                    Require((position.allowedPositions & selected) != 0, "The Berserker test could not choose the required position.");
+                    duel.SubmitResponseInt((int)selected);
+                    Drive(duel, IsIdle);
+                    if (test.afterBattle)
+                    {
+                        duel.SubmitResponseInt(6);
+                        var battle = Drive(duel, prompt => prompt.messageType == YgoConstants.MSG_SELECT_BATTLECMD);
+                        Require(battle.canM2, "The Berserker test did not reach Main Phase 2.");
+                        duel.SubmitResponseInt(2);
+                        Drive(duel, IsIdle);
+                    }
+
+                    SubmitIdle(duel, 5, berserker);
+                    var cost = Drive(duel, prompt => prompt.messageType == YgoConstants.MSG_SELECT_CARD &&
+                        prompt.SelectionHint == DuelTactics.Banish);
+                    Require(cost.candidates.Count(card => card.code == synchron) == 2 &&
+                        cost.candidates.Any(card => card.code == meister), "The native Berserker cost is missing a control option.");
+                    var master = TacticalAI.CreateMasterOpponent(DuelAiPolicy.LoadIncluded(), LinkComboPolicy.LoadIncluded());
+                    int index = cost.candidates.FindIndex(card => card.code == test.expected);
+                    var response = master.ComputeResponse(duel, cost);
+                    Require(response.SequenceEqual(TacticalAI.EncodePlannedSelection(cost, index)),
+                        $"Berserker chose the wrong cost (defender {test.defender}, attack {test.attack}, Main2 {test.afterBattle}).");
+                    if (test.expected == synchron)
+                    {
+                        duel.SubmitResponse(response);
+                        Drive(duel, IsIdle, rosePrincess);
+                        Require(duel.Players[0].mzone.Any(card => card is { code: rosePrincess, attack: 0 }) &&
+                            duel.Players[1].grave.Count(card => card.code == synchron) == 1,
+                            "Berserker did not resolve the attack reduction and retain a Junk Synchron for recovery.");
+                        duel.SubmitResponseInt(6);
+                        var battle = Drive(duel, prompt => prompt.messageType == YgoConstants.MSG_SELECT_BATTLECMD);
+                        Require(battle.attackable.Count == 1 && battle.attackable[0].code == berserker,
+                            "The tested battle did not offer Berserker's lethal attack.");
+                        duel.SubmitResponseInt(1);
+                        for (int step = 0; step < 8 && !duel.IsFinished && duel.RetryCount == 0; step++)
+                        {
+                            if (duel.ActivePrompt == null) duel.StepUntilPrompt();
+                            else duel.SubmitResponse(master.ComputeResponse(duel, duel.ActivePrompt));
+                        }
+                        Require(duel.IsFinished && duel.Winner == 1 && duel.RetryCount == 0,
+                            "Berserker's stronger cost failed to deliver actual lethal damage.");
+                    }
+                    else if (test.defender == howitzer)
+                    {
+                        duel.SubmitResponse(response);
+                        Drive(duel, IsIdle, howitzer);
+                        Require(duel.Players[0].mzone.Any(card => card is { code: howitzer, attack: 1000 }) &&
+                            duel.Players[1].grave.Count(card => card.code == synchron) == 2,
+                            "Berserker spent a Junk Synchron on an unaffected target.");
+                    }
+                    checkedCost = true;
+                }
+                Require(checkedCost, "No seeded Berserker opening produced the required hand and grave costs.");
             }
         }
 
@@ -1416,6 +1614,69 @@ namespace YGOPortable.Editor
             void Set(string name, object value) => typeof(DuelSession).GetProperty(name).SetValue(duel, value);
             SelectableCardItem FastEffect(uint code) => new() { code = code, description = (ulong)code << 20,
                 location = YgoConstants.LOCATION_MZONE };
+        }
+
+        private static void VerifyCuratedDevelopmentAudit() => AiMatchBenchmark.VerifyCuratedDevelopmentAudit();
+
+        private static void VerifyNativeArmedDragonRecruit()
+        {
+            const uint thunder3 = 57030525, thunder5 = 21546416, thunder7 = 94141712, thunder10 = 58153103;
+            uint[] armed =
+            {
+                34611551, 34611551, 34611551, thunder3, thunder3, thunder3, thunder5, thunder5, thunder5, thunder7,
+                thunder7, thunder10, thunder10, 19153590, 19153590, 97091969, 97091969, 61606250, 61606250, 98007437,
+                98007437, 57605303, 980973, 980973, 46384672, 73879377, 59464593, 48800175, 15381421, 15381421,
+                6853254, 75220074, 46221535, 49181828, 55144522, 79571449, 18144506, 12580477, 4031928, Ash,
+            };
+            ulong seed = 179426549UL + 6101UL * 104729 + 42209UL * 8089;
+            for (int scenario = 0; scenario < 3; scenario++)
+            {
+                using var duel = new DuelSession(recordPlanningReplay: true);
+                uint[] own = scenario switch
+                {
+                    0 => armed,
+                    1 => armed.Select(code => code is thunder7 or 73879377 ? GeminiElf : code).ToArray(),
+                    _ => armed.Select(code => code switch
+                    {
+                        thunder7 or thunder10 => 83764718u,
+                        75220074 => thunder7,
+                        _ => code,
+                    }).ToArray(),
+                };
+                Require(duel.StartNewDuel(own, new uint[] { 44405066, 95685352 },
+                    Enumerable.Repeat(GeminiElf, 42).ToArray(), Empty,
+                    seed: new[] { seed * 29 + 101, seed * 47 + 7, seed * 71 + 13, seed * 97 + 3 }),
+                    "Could not start the reviewed Armed Dragon opening.");
+                Drive(duel, IsIdle);
+                SubmitIdle(duel, 0, thunder3);
+                Drive(duel, IsIdle);
+                SubmitIdle(duel, 5, thunder3);
+                var cost = Drive(duel, prompt => prompt.SelectionHint == DuelTactics.SendToGrave &&
+                    prompt.messageType == YgoConstants.MSG_SELECT_CARD);
+                int seyfert = cost.candidates.FindIndex(card => card.code == 15381421);
+                Require(seyfert >= 0, "The reviewed opening lost its initial evolution cost.");
+                duel.SubmitResponse(DuelSession.PackCardSelection(seyfert));
+                var recruit = Drive(duel, prompt => prompt.SelectionHint == 509 && prompt.messageType == YgoConstants.MSG_SELECT_CARD);
+                int? planned = SignatureTurnPlan.ChooseCard(duel, recruit);
+                Require(scenario == 0 ? planned.HasValue && recruit.candidates[planned.Value].code == thunder5 : planned == null,
+                    "The Thunder recruit did not check the actual follow-up above level 5.");
+                if (scenario == 2)
+                    Require(duel.Players[0].hand.Where(card => (card.type & YgoConstants.TYPE_MONSTER) != 0)
+                        .Select(card => card.code).SequenceEqual(new[] { thunder7 }),
+                        "The only-copy negative fixture did not leave Thunder LV7 as the only possible payment.");
+                if (scenario != 0) continue;
+
+                var pilot = TacticalAI.CreateMasterOpponent(DuelAiPolicy.LoadIncluded(), LinkComboPolicy.LoadIncluded());
+                for (int step = 0; step < 50 && duel.TurnNumber == 1 && duel.RetryCount == 0; step++)
+                {
+                    var prompt = duel.ActivePrompt;
+                    if (prompt == null) { duel.StepUntilPrompt(); continue; }
+                    duel.SubmitResponse(pilot.ComputeResponse(duel, prompt));
+                }
+                Require(duel.TurnNumber == 2 && duel.RetryCount == 0 &&
+                    duel.Players[0].mzone.Any(card => card is { code: thunder10, IsFaceUp: true }),
+                    "The reviewed opening did not turn the available evolution into Thunder LV10.");
+            }
         }
 
         private static void VerifyPublicPlanningNegation()
@@ -2368,6 +2629,179 @@ namespace YGOPortable.Editor
                     $"The native Ritual {secondSpell} did not summon Idaten while keeping Vishnu. " + string.Join(" | ", duel.Logs.TakeLast(8)));
                 Debug.Log($"[VERIFY GX AI RITUAL] {secondSpell} summoned Idaten with spare materials while Vishnu stayed on the field. Retry=0");
             }
+        }
+
+        private static void VerifyNativeHeroFlameShootOpening()
+        {
+            const uint heroLives = 8949584, avian = 21844576, liquid = 59392529, blazeman = 63060238,
+                stratos = 40044918, polymerization = 24094653, flameShoot = 93347961, sunrise = 22908820,
+                absoluteZero = 40854197, favorite = 11881272, miracle = 45906428;
+            var starters = new[] { heroLives, avian, liquid, stratos, blazeman, polymerization };
+            foreach (var (withFavorite, withSunrise) in new[] { (true, true), (false, true), (true, false) })
+            {
+                bool hasPayoff = withFavorite && withSunrise;
+                uint alternative = withSunrise ? sunrise : absoluteZero;
+                var deck = starters.Concat(starters).Concat(starters).Append(miracle)
+                    .Append(withFavorite ? favorite : GeminiElf).Concat(Enumerable.Repeat(GeminiElf, 20)).ToArray();
+                using var duel = new DuelSession();
+                var own = duel.Players[0];
+                ulong seed = 0;
+                do
+                {
+                    Require(duel.StartNewDuel(deck, new[] { flameShoot, alternative }, Deck(GeminiElf), Empty,
+                        seed: new[] { ++seed, 11UL, 29UL, 59UL }), "Could not start the native HERO fixture.");
+                    Require(seed <= 300, "The HERO fixture could not draw the supported opening.");
+                } while (!new[] { heroLives, avian, liquid }.All(code => own.hand.Any(card => card.code == code)) ||
+                         own.hand.Any(card => card.code is polymerization or miracle));
+
+                Drive(duel, IsIdle);
+                SubmitIdle(duel, 5, heroLives);
+                var recruit = Drive(duel, prompt => prompt.messageType == YgoConstants.MSG_SELECT_CARD &&
+                    prompt.SelectionHint == 509 && prompt.candidates.Any(card => card.code == blazeman));
+                int recruitIndex = recruit.candidates.FindIndex(card => card.code == blazeman);
+                Require(recruit.candidates.Any(card => card.code == stratos) &&
+                    SignatureTurnPlan.ChooseCard(duel, recruit) == (hasPayoff ? recruitIndex : null),
+                    "A Hero Lives did not distinguish the supported Blazeman line from incomplete Fusion support.");
+                var master = TacticalAI.CreateMasterOpponent(DuelAiPolicy.LoadIncluded(), LinkComboPolicy.LoadIncluded());
+                var recruitAnswer = TacticalAI.EncodePlannedSelection(recruit, recruitIndex);
+                if (hasPayoff) Require(master.ComputeResponse(duel, recruit).SequenceEqual(recruitAnswer),
+                    "Master chose another recruit despite the proven HERO package.");
+                duel.SubmitResponse(recruitAnswer);
+
+                Drive(duel, prompt => prompt.messageType == YgoConstants.MSG_SELECT_EFFECTYN && prompt.promptCardCode == blazeman);
+                duel.SubmitResponseInt(1);
+                Drive(duel, IsIdle, polymerization);
+                SubmitIdle(duel, 5, polymerization);
+                var fusion = Drive(duel, prompt => prompt.messageType == YgoConstants.MSG_SELECT_CARD &&
+                    prompt.SelectionHint == 509 && prompt.candidates.Any(card => card.code == flameShoot));
+                int fusionIndex = fusion.candidates.FindIndex(card => card.code == flameShoot);
+                Require(fusion.candidates.Any(card => card.code == alternative) &&
+                    SignatureTurnPlan.ChooseCard(duel, fusion) == (hasPayoff ? fusionIndex : null),
+                    "Polymerization prioritized Flame Shoot without checking its available follow-up.");
+                if (!hasPayoff) continue;
+
+                byte[] fusionAnswer = master.ComputeResponse(duel, fusion);
+                Require(fusionAnswer.SequenceEqual(TacticalAI.EncodePlannedSelection(fusion, fusionIndex)),
+                    "Master skipped the supported Flame Shoot on the native target prompt.");
+                duel.SubmitResponse(fusionAnswer);
+                Drive(duel, IsIdle);
+                Require(duel.TurnNumber == 1 && duel.RetryCount == 0 &&
+                    own.mzone.Any(card => card is { code: flameShoot, IsFaceUp: true }),
+                    "The native opening did not leave Flame Shoot face-up during the first turn.");
+            }
+            Debug.Log("[VERIFY GX HERO OPENING] Native Blazeman and Flame Shoot endpoints and both missing-payoff controls passed.");
+        }
+
+        private static void VerifyNativeInfinityAbsorptionTargets()
+        {
+            const uint infinity = 10443957, nova = 58069384, chainsaw = 77252217;
+            foreach (int scenario in new[] { 0, 1, 2 })
+            {
+                uint rival = scenario == 2 ? GeminiElf : chainsaw;
+                using var duel = new DuelSession(recordPlanningReplay: true);
+                Require(duel.StartNewDuel(Deck(rival), Empty, Deck(GeminiElf), new[] { infinity, nova },
+                    p0GoesFirst: false, seed: new[] { 317UL, 43UL, 13UL, 61UL },
+                    opponentOpening: new DuelOpening(8000, 0, infinity, destinyUses: 0, deckMonster: nova)),
+                    "Could not start the native Infinity absorption fixture.");
+                Drive(duel, IsIdle);
+                duel.SubmitResponseInt(7);
+                Drive(duel, IsIdle);
+                SubmitIdle(duel, scenario == 1 ? 3 : 0, rival);
+                Drive(duel, IsIdle);
+                duel.SubmitResponseInt(7);
+                Drive(duel, IsIdle);
+                SubmitIdle(duel, 5, infinity);
+                var target = Drive(duel, prompt => prompt.messageType == YgoConstants.MSG_SELECT_CARD &&
+                    prompt.SelectionHint == 551);
+                Require(duel.SelectionChainLink is { code: infinity, description: 0,
+                    triggerLoc: YgoConstants.LOCATION_MZONE } && target.candidates.Any(card => card.controller == 0 && card.code == nova),
+                    "Infinity did not expose its actual field-absorption source and own Nova target.");
+                Require(target.candidates.Any(card => card.controller == 1) == (scenario != 1),
+                    "The native target list did not distinguish an opposing attack-position monster from a Set card.");
+                byte[] response = TacticalAI.CreateMasterOpponent(DuelAiPolicy.LoadIncluded(), LinkComboPolicy.LoadIncluded())
+                    .ComputeResponse(duel, target);
+                uint expected = scenario == 0 ? rival : nova;
+                int expectedIndex = target.candidates.FindIndex(card => card.code == expected &&
+                    card.controller == (scenario == 0 ? 1 : 0));
+                Require(response.SequenceEqual(DuelSession.PackCardSelection(expectedIndex)),
+                    "Infinity spent its own Nova despite a stronger public threat, or lost its existing own-material choice.");
+                duel.SubmitResponse(response);
+                Drive(duel, IsIdle);
+                Require(duel.Players[0].mzone.Any(card => card?.code == infinity && card.overlayCodes.Contains(expected)) &&
+                    duel.Players[0].mzone.Any(card => card?.code == nova) == (scenario == 0) &&
+                    duel.Players[1].mzone.Any(card => card?.code == rival) == (scenario != 0) && duel.RetryCount == 0,
+                    "The native absorption did not move the selected target under Infinity while preserving the other board.");
+            }
+            Debug.Log("[VERIFY INFINITY ABSORPTION] Public opposing threat absorbed; Set and weaker opponents preserve the own Nova material-loading choice.");
+        }
+
+        private static void VerifyNativeCyberDragonDuplication()
+        {
+            const uint duplication = 63995093, herz = 56364287, cyberDragon = 70095154;
+            const uint nova = 58069384, infinity = 10443957, spirit = 59822133;
+            var main = Enumerable.Repeat(duplication, 31).Concat(Enumerable.Repeat(herz, 6))
+                .Concat(Enumerable.Repeat(cyberDragon, 3)).ToArray();
+            foreach (bool limited in new[] { false, true })
+            {
+                using var duel = new DuelSession(recordPlanningReplay: true);
+                ulong seed = 316;
+                do
+                {
+                    Require(duel.StartNewDuel(main, new[] { nova, infinity },
+                        Deck(limited ? GeminiElf : DuelTactics.MaxxC), limited ? new[] { spirit } : Empty,
+                        seed: new[] { ++seed, 43UL, 13UL, 61UL },
+                        opponentOpening: limited ? new DuelOpening(8000, 0, spirit, destinyUses: 0) : null),
+                        "Could not start the Cyber Dragon duplication fixture.");
+                    Require(seed <= 340, "The duplication fixture could not draw its starter and Spell.");
+                } while (!duel.Players[0].hand.Any(card => card.code == herz) ||
+                    !duel.Players[0].hand.Any(card => card.code == duplication) ||
+                    duel.Players[0].hand.Count(card => card.code == cyberDragon) > 1);
+
+                Drive(duel, IsIdle);
+                SubmitIdle(duel, 0, herz);
+                Drive(duel, IsIdle);
+                SubmitIdle(duel, 5, duplication);
+                var target = Drive(duel, prompt => prompt.messageType == YgoConstants.MSG_SELECT_CARD);
+                Require(target.min == 1 && target.max == 1 && target.candidates.Any(card => card.code == herz),
+                    "Machine Duplication did not offer its actual field target.");
+                duel.SubmitResponse(DuelSession.PackCardSelection(target.candidates.FindIndex(card => card.code == herz)));
+                if (!limited)
+                {
+                    var response = Drive(duel, prompt => prompt.messageType == YgoConstants.MSG_SELECT_CHAIN &&
+                        prompt.playerId == 1 && prompt.candidates.Any(card => card.code == DuelTactics.MaxxC));
+                    duel.SubmitResponseInt(response.candidates.FindIndex(card => card.code == DuelTactics.MaxxC));
+                }
+                var copies = Drive(duel, prompt => prompt.messageType == YgoConstants.MSG_SELECT_CARD &&
+                    prompt.SelectionHint == 509 && prompt.candidates.All(card => card.location == YgoConstants.LOCATION_DECK));
+                Require(copies.min == 1 && copies.max == (limited ? 1 : 2),
+                    "The native engine did not expose the public simultaneous-summon limit.");
+                int rivalHand = duel.Players[1].hand.Count;
+                var master = TacticalAI.CreateMasterOpponent(DuelAiPolicy.LoadIncluded(), LinkComboPolicy.LoadIncluded());
+                duel.SubmitResponse(master.ComputeResponse(duel, copies));
+                var idle = Drive(duel, IsIdle);
+                Require(duel.Players[0].mzone.Count(card => card?.code == cyberDragon) == (limited ? 1 : 2) &&
+                    duel.RetryCount == 0 && (limited || duel.Players[1].hand.Count == rivalHand + 1),
+                    "Machine Duplication summoned the wrong count or granted more than one Maxx C draw for the group.");
+                if (limited)
+                {
+                    Require(!idle.spSummonable.Any(card => card.code == nova),
+                        "A single Level 5 body was mistaken for the completed Nova pair.");
+                    continue;
+                }
+                Require(idle.spSummonable.Any(card => card.code == nova),
+                    "The two legal copies did not make the native Nova summon available.");
+                for (int step = 0; step < 32 && !duel.Players[0].mzone.Any(card => card?.code == infinity); step++)
+                {
+                    var prompt = duel.ActivePrompt;
+                    if (prompt == null) { duel.StepUntilPrompt(); continue; }
+                    Require(duel.TurnNumber == 1 && !duel.IsFinished, "The native Infinity continuation ended before completing.");
+                    while (!master.AdvanceComboPlanning(duel, prompt)) { }
+                    duel.SubmitResponse(master.ComputeResponse(duel, prompt));
+                }
+                Require(duel.Players[0].mzone.Any(card => card?.code == infinity && card.overlayCodes.Count > 0) &&
+                    duel.RetryCount == 0, "The real AI did not complete Nova into an interactive Infinity.");
+            }
+            Debug.Log("[VERIFY CYBER DRAGON DUPLICATION] Native two-copy Nova/Infinity completion, one simultaneous Maxx C draw, and one-copy Spirit limit passed.");
         }
 
         private static void VerifyNativeExtraDeckAceTrades()
@@ -3859,6 +4293,68 @@ namespace YGOPortable.Editor
             Drive(duel, IsIdle);
             Require(duel.SolvedChainLinks.Any(link => link.code == Ash) &&
                 duel.Players[0].mzone.All(card => card?.code != SnakeEyeAsh), "The native engine did not resolve the Ash response.");
+        }
+
+        private static void VerifyNativeGracefulAshTiming()
+        {
+            const uint graceful = 79571449, callResonator = 23008320, soulResonator = 62991792;
+            const uint senju = 23401839, benten = 77235086, malicious = 9411399,
+                vishnu = DuelAiPolicy.Vishnu, ritual = 39996157;
+            foreach (int coverage in new[] { 0, 1, 2 })
+            {
+                bool established = coverage != 0, covered = coverage == 2;
+                uint payment = coverage == 1 ? malicious : benten;
+                var opening = new[] { ritual, vishnu, payment, senju, Ash };
+                using var duel = YgoProjectBuilder.StartSeedMatching("Vishnu and Graceful Charity", Deck(opening), Empty,
+                    Deck(graceful, callResonator, soulResonator, GeminiElf), Empty, true,
+                    session => opening.All(code => session.Players[0].hand.Any(card => card.code == code)) &&
+                        new[] { graceful, callResonator }.All(code => session.Players[1].hand.Any(card => card.code == code)));
+                Drive(duel, IsIdle);
+                if (established)
+                {
+                    SubmitIdle(duel, 5, ritual);
+                    Drive(duel, IsIdle, vishnu);
+                    Require(duel.Players[0].mzone.Any(card => card?.code == vishnu) &&
+                        duel.Players[0].grave.Any(card => card.code == ritual) &&
+                        duel.Players[0].grave.Any(card => card.code == payment) &&
+                        duel.Players[0].grave.Any(card => (card.type & (YgoConstants.TYPE_RITUAL | YgoConstants.TYPE_MONSTER)) ==
+                            (YgoConstants.TYPE_RITUAL | YgoConstants.TYPE_MONSTER)) == covered,
+                        "The native ritual did not distinguish a Ritual Spell from the Ritual Monster protection cost.");
+                }
+                duel.SubmitResponseInt(7);
+                Drive(duel, IsIdle);
+                SubmitIdle(duel, 5, graceful);
+                var draw = Drive(duel, prompt => IncludesChainEffect(prompt, Ash));
+                var master = TacticalAI.CreateMasterOpponent(DuelAiPolicy.LoadIncluded(), LinkComboPolicy.LoadIncluded());
+                int choice = Read(master.ComputeResponse(duel, draw));
+                Require(covered ? choice == -1 : choice >= 0 && draw.candidates[choice].code == Ash,
+                    "Ash treated a Ritual Spell as Vishnu's protection cost, or failed to retain the covered-board timing.");
+                if (!covered)
+                {
+                    duel.SubmitResponseInt(choice);
+                    Drive(duel, IsIdle);
+                    Require(duel.RetryCount == 0 && duel.SolvedChainLinks.Any(link => link.code == Ash),
+                        "The Ash response without a usable Ritual Monster did not resolve in the native engine.");
+                    continue;
+                }
+
+                duel.SubmitResponseInt(choice);
+                var discard = Drive(duel, prompt => prompt.SelectionHint == DuelTactics.Discard &&
+                    prompt.messageType == YgoConstants.MSG_SELECT_CARD);
+                int[] spare = Enumerable.Range(0, discard.candidates.Count)
+                    .Where(index => discard.candidates[index].code != callResonator).Take(2).ToArray();
+                Require(spare.Length == 2, "Graceful Charity could not preserve the known search spell.");
+                duel.SubmitResponse(DuelSession.PackCardSelection(spare));
+                Drive(duel, IsIdle);
+                SubmitIdle(duel, 5, callResonator);
+                var starter = Drive(duel, prompt => IncludesChainEffect(prompt, Ash));
+                choice = Read(master.ComputeResponse(duel, starter));
+                Require(choice >= 0 && starter.candidates[choice].code == Ash, "Ash missed the engine starter.");
+                duel.SubmitResponseInt(choice);
+                Drive(duel, IsIdle);
+                Require(duel.RetryCount == 0 && duel.SolvedChainLinks.Any(link => link.code == Ash),
+                    "The saved Ash response did not resolve in the native engine.");
+            }
         }
 
         private static void VerifyNativeTriggerProtection()

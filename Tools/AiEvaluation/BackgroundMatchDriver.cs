@@ -15,7 +15,7 @@ namespace YGOPortable.Editor
     {
         private const BindingFlags PrivateStatic = BindingFlags.NonPublic | BindingFlags.Static;
         private static readonly JsonSerializerOptions JsonOptions = new() { IncludeFields = true };
-        private static readonly MethodInfo Play = typeof(AiMatchBenchmark).GetMethod("Play", PrivateStatic);
+        private static readonly MethodInfo Play = typeof(AiMatchBenchmark).GetMethod("PlayWithDevelopmentAudit", PrivateStatic);
         private static readonly MethodInfo Replay = typeof(AiMatchBenchmark).GetMethod("ReplayRecordedMatch", PrivateStatic);
         private static readonly FieldInfo NativeErrors = Play.ReturnType.GetField("nativeErrors");
 
@@ -29,6 +29,8 @@ namespace YGOPortable.Editor
             public uint Method { get; set; }
             public PresetDeckInfo First { get; set; }
             public PresetDeckInfo Second { get; set; }
+            public uint[] FirstTargets { get; set; }
+            public uint[] SecondTargets { get; set; }
             public string RecordedMatch { get; set; }
             public int InspectStep { get; set; } = -1;
             public string AlternateResponse { get; set; }
@@ -109,13 +111,16 @@ namespace YGOPortable.Editor
         private static object PlayMatch(MatchFixture fixture)
         {
             bool detached = Environment.GetEnvironmentVariable("YGO_BENCH_DETACHED_PLANNING") == "1";
+            bool detachedPrevious = Environment.GetEnvironmentVariable("YGO_BENCH_DETACHED_PREVIOUS") == "1";
             var candidate = CurrentPilot(AIDifficulty.Master, detached);
-            var rival = RivalPilot(fixture.Rival);
+            var rival = RivalPilot(fixture.Rival, detachedPrevious);
+            uint[][] developmentTargets = fixture.FirstTargets == null && fixture.SecondTargets == null
+                ? null : new[] { fixture.FirstTargets, fixture.SecondTargets };
             return Play.Invoke(null, new object[]
             {
                 fixture.Id, fixture.Seed, fixture.Seat, fixture.Era, fixture.Method,
                 fixture.First, fixture.Second, fixture.Seat == 0 ? candidate : rival,
-                fixture.Seat == 1 ? candidate : rival, false, true,
+                fixture.Seat == 1 ? candidate : rival, false, true, developmentTargets,
             });
         }
 
@@ -129,16 +134,54 @@ namespace YGOPortable.Editor
         internal static string ToJson(object value) => JsonSerializer.Serialize(value, JsonOptions);
         internal static T FromJson<T>(string value) => JsonSerializer.Deserialize<T>(value, JsonOptions);
 
-        private static AiMatchBenchmark.Pilot RivalPilot(string rival)
+        private static AiMatchBenchmark.Pilot RivalPilot(string rival, bool detached)
         {
             if (rival == "previous")
             {
                 var ai = BenchmarkPrevious.TacticalAI.CreateMasterOpponent(_previousPolicy, _previousLinks);
+                if (detached)
+                {
+#if YGO_BENCH_DETACHED_PREVIOUS
+                    return PreviousDetachedPilot(ai);
+#else
+                    throw new InvalidOperationException("The benchmark was not built with previous-revision detached planning.");
+#endif
+                }
                 return AiMatchBenchmark.TimedPilot(ai.ComputeResponse, ai.AdvanceComboPlanning,
                     () => ai.SimulatedComboBranches, () => ai.ChosenComboAlternatives);
             }
+            if (detached)
+                throw new InvalidOperationException("Detached rival planning requires a previous-revision fixture.");
             return CurrentPilot(Enum.Parse<AIDifficulty>(rival, ignoreCase: true));
         }
+
+#if YGO_BENCH_DETACHED_PREVIOUS
+        private static AiMatchBenchmark.Pilot PreviousDetachedPilot(BenchmarkPrevious.TacticalAI ai)
+        {
+            BenchmarkPrevious.DetachedAiPlanning pending = null;
+            int requested = 0, accepted = 0;
+            return AiMatchBenchmark.TimedPilot((duel, prompt) => ai.UsesDetachedPlanning(prompt)
+                    ? ai.ComputeWithoutSpeculation(duel, prompt) : ai.ComputeResponse(duel, prompt),
+                (duel, prompt) =>
+                {
+                    if (!ai.UsesDetachedPlanning(prompt)) return ai.AdvanceComboPlanning(duel, prompt);
+                    if (pending == null)
+                    {
+                        pending = new BenchmarkPrevious.DetachedAiPlanning(ai, duel, prompt);
+                        requested++;
+                    }
+                    if (!pending.TryTake(prompt, out var prepared, out string error)) return false;
+                    pending = null;
+                    if (error != null) throw new InvalidOperationException(error);
+                    if (prepared != null)
+                    {
+                        ai = prepared;
+                        accepted++;
+                    }
+                    return true;
+                }, () => ai.SimulatedComboBranches, () => ai.ChosenComboAlternatives, () => (requested, accepted));
+        }
+#endif
 
         private static AiMatchBenchmark.Pilot CurrentPilot(AIDifficulty difficulty, bool detached = false)
         {

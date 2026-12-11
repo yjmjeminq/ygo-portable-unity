@@ -20,7 +20,8 @@ namespace YGOPortable.AI
         private const uint Increase = 22865492;
         private const uint Vyon = 27780618;
         private const uint ShadowMist = 50720316;
-        private const uint Stratos = 40044918;
+        private const uint Stratos = 40044918, Blazeman = 63060238, LiquidSoldier = 59392529;
+        private const uint FlameShoot = 93347961, FavoriteHero = 11881272;
         private const uint AHeroLives = 8949584;
         private const uint FusionDestiny = 52947044;
         private const uint Polymerization = 24094653;
@@ -556,8 +557,97 @@ namespace YGOPortable.AI
             NightmareThrone, SpiritGates, SpiritOfYubel, NightmarePain,
         };
 
+        private static int? ChooseArmedDragonRecruit(DuelSession session, DuelPrompt prompt)
+        {
+            const uint thunder3 = 57030525, thunder5 = 21546416, thunder7 = 94141712, thunder10 = 58153103;
+            if (prompt.SelectionHint != 509 || prompt.min != 1 || prompt.max != 1 ||
+                session.SelectionChainLink is not { negated: false, triggerLoc: YgoConstants.LOCATION_MZONE } source ||
+                source.triggerPlayer != prompt.playerId || source.description != ((ulong)source.code << 20) ||
+                session.TurnPlayer != prompt.playerId)
+                return null;
+
+            uint next = source.code switch
+            {
+                thunder3 => thunder5,
+                thunder5 => thunder7,
+                thunder7 => thunder10,
+                _ => 0,
+            };
+            if (next == 0) return null;
+
+            var own = session.Players[prompt.playerId];
+            if (own.mzone.Any(card => card is { IsFaceUp: true } && card.code == next)) return null;
+            uint after = next switch { thunder5 => thunder7, thunder7 => thunder10, _ => 0 };
+            bool canRecruitFromDeck = after != 0 && session.CountOwnDeckCopies(prompt.playerId, after) > 0;
+            if (after != 0 && !canRecruitFromDeck && !own.hand.Any(card => card.code == after))
+                return null;
+
+            int index = prompt.candidates.FindIndex(card => card.code == next && card.controller == prompt.playerId &&
+                card.location == YgoConstants.LOCATION_DECK);
+            if (index < 0)
+                index = prompt.candidates.FindIndex(card => card.code == next && card.controller == prompt.playerId &&
+                    card.location == YgoConstants.LOCATION_HAND);
+            if (index < 0 || after == 0) return index >= 0 ? index : null;
+
+            // The next Thunder must have a cost besides its only possible recruit.
+            var recruit = prompt.candidates[index];
+            int copiesInHand = own.hand.Count(card => card.code == after);
+            bool hasPayment = own.hand.Any(card => (card.type & YgoConstants.TYPE_MONSTER) != 0 &&
+                (recruit.location != YgoConstants.LOCATION_HAND || card.sequence != recruit.sequence) &&
+                (card.code != after || canRecruitFromDeck || copiesInHand > 1));
+            return hasPayment ? index : null;
+        }
+
+        private static bool HasFlameShootPayoff(DuelSession session, byte player)
+        {
+            var own = session.Players[player];
+            return own.hand.Any(card => card.code == LiquidSoldier) &&
+                own.hand.Concat(own.mzone).Any(card => card != null && card.attribute != YgoConstants.ATTRIBUTE_WATER &&
+                    (card.type & YgoConstants.TYPE_NORMAL) != 0 &&
+                    CardDatabase.Get(card.code) is { IsMonster: true } info &&
+                    CardDatabase.ExtractSetcodes(info.setcode).Contains((ushort)0x3008)) &&
+                (own.hand.Concat(own.grave).Any(card => card.code == FavoriteHero) ||
+                    session.CountOwnDeckCopies(player, FavoriteHero) > 0) &&
+                (own.hand.Any(card => card.code == MiracleFusion) || own.extra.Any(card => card.code == Sunrise) &&
+                    session.CountOwnDeckCopies(player, MiracleFusion) > 0);
+        }
+
+        private static int? ChooseBlazemanRecruit(DuelSession session, DuelPrompt prompt)
+        {
+            if (session.TurnNumber != 1 || session.TurnPlayer != prompt.playerId ||
+                session.CurrentPhase != YgoConstants.PHASE_MAIN1 || prompt.SelectionHint != 509 ||
+                prompt.min != 1 || prompt.max != 1 || session.SelectionChainLink is not { code: AHeroLives, negated: false,
+                    IsCardActivation: true, triggerLoc: YgoConstants.LOCATION_SZONE } effect ||
+                effect.triggerPlayer != prompt.playerId || prompt.candidates.Any(card => card.controller != prompt.playerId ||
+                    card.location != YgoConstants.LOCATION_DECK)) return null;
+            var own = session.Players[prompt.playerId];
+            int recruit = prompt.candidates.FindIndex(card => card.code == Blazeman);
+            if (recruit < 0 || own.hand.Any(card => card.code is Polymerization or MiracleFusion or FusionDestiny) ||
+                !own.extra.Any(card => card.code == FlameShoot) ||
+                session.HasActivatedMonsterEffect(prompt.playerId, (ulong)Blazeman << 20) ||
+                session.CountOwnDeckCopies(prompt.playerId, Polymerization) == 0 ||
+                !HasFlameShootPayoff(session, prompt.playerId)) return null;
+            // Recruit the Fusion searcher without spending the Normal Summon when the payoff is already supported.
+            return recruit;
+        }
+
+        private static int? ChooseFlameShoot(DuelSession session, DuelPrompt prompt)
+        {
+            if (session.TurnNumber != 1 || session.TurnPlayer != prompt.playerId ||
+                session.CurrentPhase != YgoConstants.PHASE_MAIN1 ||
+                session.SelectionChainLink is not { code: Polymerization, negated: false } effect ||
+                effect.triggerPlayer != prompt.playerId) return null;
+            var own = session.Players[prompt.playerId];
+            int target = prompt.candidates.FindIndex(card => card.code == FlameShoot);
+            if (target < 0 || !own.mzone.Any(card => card is { code: Blazeman, IsFaceUp: true }) ||
+                own.mzone.Any(DuelTactics.IsEstablishedFieldAce) || !HasFlameShootPayoff(session, prompt.playerId)) return null;
+            return target;
+        }
+
         internal static int? ChooseCard(DuelSession session, DuelPrompt prompt)
         {
+            if (ChooseArmedDragonRecruit(session, prompt) is int armedDragon) return armedDragon;
+            if (ChooseBlazemanRecruit(session, prompt) is int blazeRecruit) return blazeRecruit;
             const ulong placeInSpellTrapZone = 527;
             if (prompt.SelectionHint == placeInSpellTrapZone && prompt.min == 1 && prompt.max == 1 &&
                 session.SelectionChainLink is { code: Faris } faris && faris.triggerPlayer == prompt.playerId &&
@@ -585,6 +675,7 @@ namespace YGOPortable.AI
             if (prompt.SelectionHint == 509 && prompt.min == 1 && prompt.max == 1 &&
                 prompt.candidates.All(card => card.controller == prompt.playerId && card.location == YgoConstants.LOCATION_EXTRA))
             {
+                if (ChooseFlameShoot(session, prompt) is int flameShoot) return flameShoot;
                 bool attackTurn = session.TurnNumber > 1 && session.CurrentPhase == YgoConstants.PHASE_MAIN1;
                 uint[] finishers = attackTurn
                     ? new[] { GaiaFusion, BlueEyesTyrant, WakeUpHero, Sunrise, Dragoon, DestroyerPhoenix }

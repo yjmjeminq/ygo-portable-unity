@@ -1515,6 +1515,26 @@ namespace YGOPortable.AI
             int value = Math.Max(0, attack);
             if (card != null && (card.type & YgoConstants.TYPE_EFFECT) != 0 && live?.effectsDisabled != true) value += 350;
             if (card?.IsExtra == true) value += 500;
+            if (!own && option.location == YgoConstants.LOCATION_MZONE &&
+                live is { IsFaceUp: true, IsAttack: true } && card != null && hint == 551 &&
+                duel.ActivePrompt is { messageType: YgoConstants.MSG_SELECT_CARD, min: 1, max: 1 } absorption &&
+                absorption.playerId == player && absorption.candidates.All(item => item.location == YgoConstants.LOCATION_MZONE) &&
+                duel.SelectionChainLink is { code: CyberInfinity, description: 0, negated: false,
+                    triggerLoc: YgoConstants.LOCATION_MZONE } infinity && infinity.triggerPlayer == player &&
+                infinity.triggerSeq < duel.Players[player].mzone.Length &&
+                duel.Players[player].mzone[infinity.triggerSeq] is { code: CyberInfinity, IsFaceUp: true,
+                    effectsDisabled: false } absorber &&
+                !HasPendingFieldAnswer(duel, player, option.controller, option.location, option.sequence,
+                    includeNegation: false, skipSelectionLink: true) &&
+                (live.effectsDisabled || !Has(card.desc ?? string.Empty, "효과를 받지 않는다", "효과를 받지않는다", "unaffected by")) &&
+                (live.attack >= absorber.attack ||
+                    DuelAiPolicy.HasReadyMonsterInteraction(duel, option.controller, live, card, inspectPrivateCards: false)))
+            {
+                // Infinity's unlabelled field absorption uses the generic target hint, not a removal hint.
+                // Remove a confirmed public threat before loading the same material from our own board.
+                // Own-only and minor opposing targets retain the existing material-loading choice.
+                return 25000 + value;
+            }
             if (own && hint is Release or Destroy or Banish or SendToGrave or ReturnToHand or ReturnToDeck or 511 or 512 or 513 or 533 &&
                 (DuelAiPolicy.IsEstablishedRitualAce(live) ||
                     live is { code: EternalSoul, IsFaceUp: true } && side.mzone.Any(monster => monster != null)))
