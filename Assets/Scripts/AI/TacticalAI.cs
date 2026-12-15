@@ -86,6 +86,7 @@ namespace YGOPortable.AI
         private DuelPrompt _extensionPrompt;
         private DuelTactics.ExtensionRisk _extensionRisk;
         private bool _skipSpeculation;
+        private bool _usedLearnedRecovery;
         private DuelPrompt _preparedFieldInvestmentPrompt;
         private List<int> _verifiedFieldInvestments;
 
@@ -108,6 +109,7 @@ namespace YGOPortable.AI
         {
             if (_lastTurn != turn)
             {
+                _usedLearnedRecovery = false;
                 _lastTurn = turn;
                 _actionsThisTurn = 0;
                 _battleActions = 0;
@@ -755,6 +757,13 @@ namespace YGOPortable.AI
                 }
                 return EncodeIdleAction(s, p, ready & 0xffff, ready >> 16);
             }
+            if (!fallback && !_comboProjection && _actionsThisTurn < 48 && Difficulty == AIDifficulty.Master &&
+                plannedMainAction is null or ComboSearch.KeepSetup or 7 && IsRecovering(s, p) &&
+                DuelTactics.ChooseRecoveryRestart(s, p, CanUse) is int restart)
+            {
+                _comboSearch.ClearPreparedLine();
+                return EncodeIdleAction(s, p, 5, restart >> 16);
+            }
             if (fallback || _actionsThisTurn > 56)
             {
                 if (p.canBp && HasWorthwhileAttack(s, p.playerId)) return StartBattle(s, p);
@@ -1018,6 +1027,7 @@ namespace YGOPortable.AI
 
             // 6. Monster Set only if no Normal Summon was possible & monster has solid DEF
             if (p.mSetable.Count > 0 && CountOwnMonsters(s, p.playerId) == 0 &&
+                (_comboProjection || Difficulty != AIDifficulty.Master || !UsesTacticalRules || !DuelTactics.OpenFieldInDanger(s, p)) &&
                 (!preserveHand || MaxOpponentAtk(s, p.playerId) >= s.Players[p.playerId].lp))
             {
                 int bestIdx = -1;
@@ -1070,6 +1080,21 @@ namespace YGOPortable.AI
             {
                 _comboSearch?.ClearPreparedLine();
                 return EncodeIdleAction(session, prompt, 1, machinex);
+            }
+            if (allowStabilization && !_comboProjection && UsesTacticalRules && Difficulty == AIDifficulty.Master &&
+                _actionsThisTurn < 48 && DuelTactics.ChooseEmergencySet(session, prompt,
+                    (command, item) => CanUseMainAction(session, prompt, PlanLinks(session, prompt), command, item)) is int defender)
+            {
+                _comboSearch?.ClearPreparedLine();
+                return EncodeIdleAction(session, prompt, 3, defender);
+            }
+            if (allowStabilization && !_comboProjection && Difficulty == AIDifficulty.Master && !_usedLearnedRecovery &&
+                _actionsThisTurn < 48 && _policy?.ChooseLearnedRecovery(session, prompt,
+                    (command, item) => CanUseMainAction(session, prompt, PlanLinks(session, prompt), command, item)) is int restart)
+            {
+                _usedLearnedRecovery = true;
+                _comboSearch?.ClearPreparedLine();
+                return EncodeIdleAction(session, prompt, restart & 0xffff, restart >> 16);
             }
             return BitConverter.GetBytes(7);
         }
@@ -1469,7 +1494,11 @@ namespace YGOPortable.AI
                 }
             }
 
-            if (!p.IsTriggerChain && !ownLastLink && s.CurrentChain.Count > 0)
+            var policy = UsesTrainedPolicy ? _policy.ForStyle(DuelDeckStrategy.For(s, p.playerId)) : null;
+            bool compareNegations = Difficulty == AIDifficulty.Master && policy?.UsesChains == true &&
+                !p.IsTriggerChain && !ownLastLink && s.CurrentChain.Count > 0 &&
+                p.candidates.Count(c => !c.isTriggeredEffect && DuelTactics.IsResponseNegate(c.code)) > 1;
+            if (!compareNegations && !p.IsTriggerChain && !ownLastLink && s.CurrentChain.Count > 0)
             {
                 int negater = p.candidates.FindIndex(card => DuelTactics.IsTemporaryFieldNegation(card) &&
                     !_effectCounts.ContainsKey(ChainKey(card)) && CanActivate(s, p, card));
@@ -1483,7 +1512,6 @@ namespace YGOPortable.AI
             int preferred = -1;
             float bestPriority = 0;
             string preferredKey = null;
-            var policy = UsesTrainedPolicy ? _policy.ForStyle(DuelDeckStrategy.For(s, p.playerId)) : null;
             for (int i = 0; i < p.candidates.Count; i++)
             {
                 var c = p.candidates[i];

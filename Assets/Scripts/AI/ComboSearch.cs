@@ -126,6 +126,7 @@ namespace YGOPortable.AI
         private int _searches;
         private int _lateLinkSearches;
         private int _interruptions;
+        private bool _spentRecoveryReserve;
         private DuelPrompt _prepared;
         internal bool ClearsBattleLethal { get; private set; }
         internal bool HasVerifiedWin { get; private set; }
@@ -303,7 +304,8 @@ namespace YGOPortable.AI
         }
 
         // Material banishment and negating a monster revived on your own field do not interrupt the opponent.
-        private static bool NeedsInteractionCost(uint code) => code is DuelAiPolicy.Vishnu or 84815190 or
+        private static bool NeedsInteractionCost(uint code) => code is DuelAiPolicy.Vishnu or DuelAiPolicy.Mechaba or
+            DuelAiPolicy.DawnDragster or DuelAiPolicy.Barkion or DuelAiPolicy.Chevalier or 84815190 or
             10443957 or 48546368 or 44665365 or 27548199 or 37818794 or 79559912 or 4280258 or 33198837;
 
         private static bool HasFieldInteraction(CardInfo card) => LinkComboPolicy.IsInteractive(card) &&
@@ -381,6 +383,7 @@ namespace YGOPortable.AI
                 _searches = 0;
                 _lateLinkSearches = 0;
                 _interruptions = 0;
+                _spentRecoveryReserve = false;
                 ClearPreparedLine();
             }
 
@@ -389,6 +392,13 @@ namespace YGOPortable.AI
             {
                 // Reserve a fresh search after the first disruption, even if the opening search ran out.
                 if (_interruptions == 0) _searches = _lateLinkSearches = 0;
+                else if (advisor.Difficulty == AIDifficulty.Master && !_spentRecoveryReserve &&
+                    _searches >= _searchLimit && !live.Players[prompt.playerId].mzone.Any(c => c != null))
+                {
+                    // One extra comparison after a second disruption. Repeated removals cannot reset the whole budget.
+                    _searches--;
+                    _spentRecoveryReserve = true;
+                }
                 _interruptions = live.TurnInterruptions;
                 ClearPreparedLine();
             }
@@ -1378,7 +1388,7 @@ namespace YGOPortable.AI
             var style = DuelDeckStrategy.For(duel, player);
             bool controlsResources = style != DuelDeckStyle.Development;
             bool rivalHeavyBoard = breakingBoard && (opposingMonsters >= 2 || rival.mzone.Any(m => m?.IsFaceUp == true && Math.Max(m.attack, m.defense) >= 2400));
-            var matchup = master ? new DuelDeckStrategy.OpponentPlan(rival) : default;
+            var matchup = master ? new DuelDeckStrategy.OpponentPlan(duel, player) : default;
             bool rivalUsesGrave = master ? matchup.GraveEngine : rival.grave.Count >= 4;
             uint preferredAce = master ? duel.OwnAce(player) : 0;
             bool contract = own.szone.Any(card => card?.IsFaceUp == true && !card.effectsDisabled && DddTurnPlan.IsDarkContract(card.code));
@@ -1504,13 +1514,7 @@ namespace YGOPortable.AI
                 if (GoingSecondFinishers.Contains(monster.code))
                     score += rivalHeavyBoard ? 1.35 : breakingBoard ? .45 : -.45;
                 if (rivalUsesGrave && GraveyardHateBosses.Contains(monster.code)) score += .90;
-                if (master && readyInteraction)
-                {
-                    if (matchup.Synchro && monster.code is 50954680 or 59822133 or 4280258) score += .78;
-                    if ((matchup.Fusion || matchup.SpellHeavy) && monster.code is 33198837 or 29981921 or Siegfried)
-                        score += .82;
-                    if (matchup.TrapHeavy && monster.code is 29981921 or Siegfried) score += .63;
-                }
+                if (master && readyInteraction) score += matchup.CounterValue(duel, player, monster.code);
             }
             foreach (var monster in rival.mzone)
                 if (monster?.IsFaceUp == true) score -= Math.Max(0, monster.IsDefense ? monster.defense : monster.attack) / 4300.0;

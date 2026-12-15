@@ -127,6 +127,43 @@ namespace YGOPortable.AI
             return existingAttack + Math.Max(0, fusionAttack) >= rival.lp && DuelAiPolicy.HasOpposingFusionMaterial(own, rival);
         }
 
+        // A search can stop at a private reveal. If nothing survived the interruption, take one
+        // independently useful step and let the real prompt after resolution start a fresh search.
+        internal static int? ChooseRecoveryRestart(DuelSession duel, DuelPrompt prompt, Func<int, SelectableCardItem, bool> canUse)
+        {
+            byte player = prompt.playerId;
+            var own = duel.Players[player];
+            if (duel.TurnPlayer != player || duel.TurnInterruptions == 0 || duel.CurrentChain.Count != 0 ||
+                duel.CurrentPhase is not (YgoConstants.PHASE_MAIN1 or YgoConstants.PHASE_MAIN2) ||
+                own.mzone.Any(c => c != null)) return null;
+
+            int best = -1, bestScore = 0;
+            for (int i = 0; i < prompt.activatable.Count; i++)
+            {
+                var effect = prompt.activatable[i];
+                if (effect.controller != player || effect.location is not (YgoConstants.LOCATION_HAND or YgoConstants.LOCATION_SZONE))
+                    continue;
+                // Only zero-discard routes. Do not pay LP, replace a field spell, or sacrifice the last handtrap.
+                int score = effect.code switch
+                {
+                    2204140 or 42502956 or 83764718 or 83764719 when !HasLethalSpecialSummonBurn(duel, player) => 7,
+                    _ when duel.HasResolvedDrollThisTurn || own.deckCount <= 1 => 0,
+                    13048472 when own.deckCount > 2 => 6, // Pre-Preparation can remove two cards from the deck.
+                    96729612 => 6,
+                    Tuning when own.deckCount > 2 => 5,
+                    47679935 when own.szone[YgoConstants.FIELD_ZONE_SEQUENCE] == null &&
+                        (duel.CountOwnDeckCopies(player, 86120751) > 0 || duel.CountOwnDeckCopies(player, 86120752) > 0) => 5,
+                    Reinforcement or FossilDig or Tenki or 213326 or 89739383 => 4,
+                    Terraforming => 3,
+                    _ => 0,
+                };
+                if (score <= bestScore || !canUse(5, effect)) continue;
+                bestScore = score;
+                best = i;
+            }
+            return best < 0 ? null : (best << 16) | 5;
+        }
+
         internal static int? ChooseRecoverySummon(DuelSession duel, DuelPrompt prompt, Func<int, SelectableCardItem, bool> canUse)
         {
             byte player = prompt.playerId;
@@ -165,7 +202,7 @@ namespace YGOPortable.AI
                 CardDatabase.Get(link.code) is { IsExtra: false, atk: < 2000 } body &&
                 (body.DeckEffectCategories & (BoardImpact | (1u << 4))) == 0)
             {
-                var plan = new DuelDeckStrategy.OpponentPlan(duel.Players[link.triggerPlayer]);
+                var plan = new DuelDeckStrategy.OpponentPlan(duel, prompt.playerId);
                 if ((plan.Synchro || plan.Fusion || plan.GraveEngine) && !plan.KeyPlay(link.code) &&
                     !IsOpponentSummoningEffect(link, prompt.playerId) &&
                     duel.Players[prompt.playerId].hand.Count(card => card.code is EffectVeiler or InfiniteImpermanence) <= 1 &&
@@ -223,7 +260,7 @@ namespace YGOPortable.AI
                 if (summon && !attacking && !targetsOwnMonster && !threateningMonster && !developing && !end &&
                     rival.hand.Count > 0 && rival.mzone.Count(Available) == 1)
                 {
-                    var plan = new DuelDeckStrategy.OpponentPlan(rival);
+                    var plan = new DuelDeckStrategy.OpponentPlan(duel, prompt.playerId);
                     if (plan.Synchro && rival.mzone.Any(card => card?.IsFaceUp == true &&
                         (card.type & YgoConstants.TYPE_TUNER) == 0 && !plan.KeyPlay(card.code))) return false;
                 }

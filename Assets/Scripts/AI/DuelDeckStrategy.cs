@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -52,7 +53,7 @@ namespace YGOPortable.AI
             }
         }
 
-        // Only face-up fields, graveyards and public chains are evidence. Never classify the opponent's list.
+        // Only public cards, including cards known to still be in hand. Never classify the opponent's list.
         internal readonly struct OpponentPlan
         {
             private readonly int _graveEngines, _synchro, _fusion, _spells, _traps;
@@ -61,6 +62,22 @@ namespace YGOPortable.AI
             internal bool Fusion => _fusion >= 2;
             internal bool SpellHeavy => _spells >= 3;
             internal bool TrapHeavy => _traps >= 2;
+
+            internal OpponentPlan(DuelSession duel, byte observer) : this(duel.Players[1 - observer])
+            {
+                // This ledger forgets a revealed card when it leaves the hand or is no longer identifiable.
+                if (duel.HasKnownOpposingHandCard(observer, IsFusionPlay)) _fusion = Math.Max(_fusion, 2);
+                if (duel.HasKnownOpposingHandCard(observer, IsSynchroPlay)) _synchro = Math.Max(_synchro, 2);
+                if (duel.HasKnownOpposingHandCard(observer, IsRevival)) _graveEngines = Math.Max(_graveEngines, 2);
+                if (duel.HasKnownOpposingHandCard(observer, IsImportantSpell)) _spells = Math.Max(_spells, 3);
+            }
+
+            private static bool IsFusionPlay(uint code) => code is DuelAiPolicy.MiracleFusion or DuelAiPolicy.PowerBond or
+                DuelAiPolicy.BrandedFusion or DuelAiPolicy.FusionDestiny or 24094653 or 74063034 or 21143940;
+            private static bool IsSynchroPlay(uint code) => code is 63977008 or 96363153 or 91351370 or 62991792;
+            private static bool IsRevival(uint code) => code is 83764718 or 83764719 or 66957584 or 2204140 or 42502956;
+            private static bool IsImportantSpell(uint code) => IsFusionPlay(code) || IsRevival(code) ||
+                code is 18144506 or 12580477 or 79571449 or 55144522 or 96363153;
 
             internal OpponentPlan(PlayerFieldSnapshot rival)
             {
@@ -85,8 +102,28 @@ namespace YGOPortable.AI
                     if ((info.type & YgoConstants.TYPE_SYNCHRO) != 0 || IsArchetype(info, 0x1017) ||
                         IsArchetype(info, 0x57) || IsArchetype(info, 0x33) || code == 91351370) synchro++;
                     if ((info.type & YgoConstants.TYPE_FUSION) != 0 || IsArchetype(info, 0x8) ||
-                        IsArchetype(info, 0x1093) || code is DuelAiPolicy.PowerBond or DuelAiPolicy.MiracleFusion) fusion++;
+                        IsArchetype(info, 0x1093) || IsFusionPlay(code) || code is 86120751 or 86120752 or 47679935) fusion++;
                 }
+            }
+
+            internal double CounterValue(DuelSession duel, byte player, uint code)
+            {
+                bool spells = Fusion || SpellHeavy;
+                if (code == DuelAiPolicy.Mechaba)
+                {
+                    uint costs = DuelAiPolicy.MechabaCosts(duel, player);
+                    // One activation. Matching several signals must not count as several negations.
+                    if (spells && (costs & YgoConstants.TYPE_SPELL) != 0 ||
+                        TrapHeavy && (costs & YgoConstants.TYPE_TRAP) != 0 ||
+                        (Synchro || GraveEngine) && (costs & YgoConstants.TYPE_MONSTER) != 0) return .72;
+                    return 0;
+                }
+                if (code == DuelAiPolicy.DawnDragster && (spells || TrapHeavy)) return .72;
+                if (code == DuelAiPolicy.Barkion && TrapHeavy) return .72;
+                if (Synchro && code is 50954680 or 59822133 or 4280258 or 97836203 or 9753964) return .78;
+                if (spells && code is 33198837 or 29981921 or 44852429) return .82;
+                if (TrapHeavy && code is 29981921 or 44852429) return .63;
+                return 0;
             }
 
             internal bool KeyPlay(uint code) => code switch
@@ -94,7 +131,8 @@ namespace YGOPortable.AI
                 77075360 or 34761841 or DuelAiPolicy.BrandedFusion or DuelAiPolicy.FusionDestiny => true,
                 63977008 or 62991792 or 66141736 or 91351370 => Synchro || GraveEngine,
                 99177923 or 56209279 or 66957584 => GraveEngine,
-                40044918 or 40044919 or 23893227 or 22908820 or 18094166 => Fusion,
+                40044918 or 40044919 or 23893227 or 22908820 or 18094166 or 86120751 or 86120752 or
+                    DuelAiPolicy.PowerBond or 74063034 => Fusion,
                 _ => false,
             };
         }

@@ -109,7 +109,7 @@ def audit(recipes):
     print(f"Validated {len(recipes)} NPC recipes, {dict(Counter(SERIES[d['seriesIdx']] for d in recipes))}")
 
 
-def emit(recipes, path, seed):
+def emit(recipes, path, seed, rival="previous"):
     rng = random.Random(seed)
     number = 0
     with path.open("x", encoding="utf-8") as output:
@@ -121,7 +121,7 @@ def emit(recipes, path, seed):
             for first, second in zip(decks[::2], decks[1::2]):
                 number += 1
                 for seat in (0, 1):
-                    row = dict(Id=10000 + number, Seed=seed, Seat=seat, Rival="previous", Method=0, Era=title,
+                    row = dict(Id=10000 + number, Seed=seed, Seat=seat, Rival=rival, Method=0, Era=title,
                                First=first, Second=second, FirstTargets=[first["sigCard"]], SecondTargets=[second["sigCard"]])
                     output.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
     print(f"Wrote {number * 2} matched games to {path}")

@@ -177,6 +177,7 @@ def main():
     parser.add_argument("fixtures", type=Path, help="JSONL with Id, Seed, Seat, Era, Rival, Method, First, Second")
     parser.add_argument("output", type=Path, help="Fresh output directory")
     parser.add_argument("--baseline", default="HEAD", help="Git revision of the previous Master AI")
+    parser.add_argument("--candidate-policy", type=Path, help="Test a local policy on the candidate seat only")
     parser.add_argument("--baseline-control", action="store_true",
                         help="Compile the baseline AI in both seats with the working-tree engine and benchmark")
     parser.add_argument("--jobs", type=int, choices=range(1, 9), default=3)
@@ -196,8 +197,10 @@ def main():
     expected = {(row["Id"], row["Seed"], row["Seat"]): row["Rival"] for row in map(json.loads, fixtures)}
     if not fixtures or len(expected) != len(fixtures) or any(seat not in (0, 1) for _, _, seat in expected):
         parser.error("Select nonempty fixtures with unique (Id, Seed, Seat) keys and seats 0 or 1.")
-    if args.detached_both and set(expected.values()) != {"previous"}:
-        parser.error("--detached-both requires Rival=previous in every fixture.")
+    if args.detached_both and set(expected.values()) not in ({"previous"}, {"included"}):
+        parser.error("--detached-both requires one consistent previous or included rival.")
+    if args.candidate_policy and args.baseline_control:
+        parser.error("A baseline control cannot use a candidate policy.")
     if args.baseline_control and set(expected.values()) != {"previous"}:
         parser.error("--baseline-control requires Rival=previous in every fixture.")
     output.mkdir(parents=True)
@@ -222,6 +225,13 @@ def main():
     print(f"Compiled Windows runtime and benchmark runner in {output}", flush=True)
     native = ROOT / "Assets/Plugins/x86_64/ygoengine.dll"
     worker_env = os.environ.copy()
+    worker_env.pop("YGO_BENCH_CANDIDATE_POLICY", None)
+    if args.candidate_policy:
+        path = args.candidate_policy.resolve(strict=True)
+        # Freeze the input before starting any workers. Never write to the game's Resources directory.
+        proposed = output / "candidate-policy.json"
+        proposed.write_bytes(path.read_bytes())
+        worker_env["YGO_BENCH_CANDIDATE_POLICY"] = str(proposed)
     detached_candidate = args.detached_candidate or args.detached_both
     worker_env["YGO_BENCH_DETACHED_PLANNING"] = "1" if detached_candidate else "0"
     worker_env["YGO_BENCH_DETACHED_PREVIOUS"] = "1" if args.detached_both else "0"
@@ -230,6 +240,7 @@ def main():
     inputs = [native, *(assets / name for name in CARD_INPUTS), *(assets.parent / "Resources" / name for name in POLICIES)]
     (output / "manifest.json").write_text(json.dumps({
         "baselineCommit": commit, "candidateCommit": commit if args.baseline_control else None,
+        "candidatePolicySha256": sha256(proposed) if args.candidate_policy else None,
         "unityVersion": version, "fixtureSha256": sha256(fixture_path),
         "fixtures": len(fixtures), "engine": "project OCGCore", "sources": current,
         "candidatePlanning": "detached" if detached_candidate else "synchronous",

@@ -150,6 +150,9 @@ namespace YGOPortable.AI
             21123811, // 코즈믹 블레이저 드래곤
             89474727, // 진섬광룡 스타더스트 크로니클
             9753964,  // 염마룡 레드 데몬 어비스
+            DuelAiPolicy.Mechaba,
+            DuelAiPolicy.DawnDragster,
+            DuelAiPolicy.Barkion,
             4280258,  // 소명의 신궁-아폴로우사
             SolemnStrike,
         };
@@ -1395,7 +1398,15 @@ namespace YGOPortable.AI
         {
             if (!ResponseNegates.Contains(response.code) || duel.CurrentChain.LastOrDefault() is not
                 { negated: false } source || source.triggerPlayer == prompt.playerId) return 0;
-            var plan = new DuelDeckStrategy.OpponentPlan(duel.Players[1 - prompt.playerId]);
+            var plan = new DuelDeckStrategy.OpponentPlan(duel, prompt.playerId);
+            // Suppress the live starter for the rest of the turn. Preserve Ash for a later
+            // search from the hand or Graveyard, and save the more flexible trap if Veiler works.
+            if (response.code is EffectVeiler or InfiniteImpermanence &&
+                source.triggerLoc == YgoConstants.LOCATION_MZONE && plan.KeyPlay(source.code) &&
+                source.triggerSeq < duel.Players[source.triggerPlayer].mzone.Length &&
+                duel.Players[source.triggerPlayer].mzone[source.triggerSeq] is { IsFaceUp: true } live &&
+                live.code == source.code)
+                return response.code == EffectVeiler ? 5.7f : 5.2f;
             if (plan.KeyPlay(source.code)) return response.code == AshBlossom ? 4.5f : 3.6f;
             if (response.code == AshBlossom)
             {
@@ -1789,6 +1800,38 @@ namespace YGOPortable.AI
             if (exposed || !canAttack && (card.atk < 2000 || card.def >= card.atk))
                 return (int)YgoConstants.POS_FACEUP_DEFENSE;
             return null;
+        }
+
+        internal static bool OpenFieldInDanger(DuelSession duel, DuelPrompt prompt)
+        {
+            var own = duel.Players[prompt.playerId];
+            return prompt.canEp && duel.TurnPlayer == prompt.playerId && own.lp > 0 &&
+                own.mzone.All(c => c == null) &&
+                DuelCombat.VisibleAttackTotal(duel.Players[1 - prompt.playerId]) >= own.lp;
+        }
+
+        // Last check before sending End. Two attackers can threaten lethal even if neither can
+        // finish alone. A legal non-tribute Set is preferable to giving both a direct attack.
+        internal static int? ChooseEmergencySet(DuelSession duel, DuelPrompt prompt, Func<int, SelectableCardItem, bool> canUse)
+        {
+            if (!OpenFieldInDanger(duel, prompt)) return null;
+            int best = -1, score = int.MinValue;
+            for (int i = 0; i < prompt.mSetable.Count; i++)
+            {
+                var item = prompt.mSetable[i];
+                if (item.controller != prompt.playerId || item.location != YgoConstants.LOCATION_HAND ||
+                    item.code is 19665973 or 18964575 || // Battle Fader / Swift Scarecrow answer a direct attack in hand.
+                    CardDatabase.Get(item.code) is not { level: <= 4 } info || !canUse(3, item)) continue;
+                int value = info.def;
+                if (item.code is 22567609 or 2843014 && duel.CountOwnDeckCopies(prompt.playerId, item.code) > 0)
+                    value += 3000; // Nimble Momonga / Nimble Sunfish can replace themselves after battle.
+                if ((info.type & YgoConstants.TYPE_FLIP) != 0) value += 400;
+                if (ComboSearch.IsHandDisruption(item.code)) value -= 3000;
+                if (value <= score) continue;
+                score = value;
+                best = i;
+            }
+            return best < 0 ? null : best;
         }
 
         internal static int? ChooseDefensiveSet(DuelSession duel, DuelPrompt prompt, SelectableCardItem summon,

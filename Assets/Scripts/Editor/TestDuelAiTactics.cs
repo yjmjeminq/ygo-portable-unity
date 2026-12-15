@@ -55,6 +55,8 @@ namespace YGOPortable.Editor
             VerifyFlipOpeningAgainstSetMonster();
             VerifyTemporaryBattleTricks();
             VerifyReadyBoardValue();
+            VerifyPublicCounterCosts();
+            VerifyMasterChoosesOneNegation();
             VerifyPublicMatchupDecisions();
             VerifyNativeMulcharmyReadiness();
             VerifyUnconfirmedLethalScore();
@@ -141,6 +143,9 @@ namespace YGOPortable.Editor
             VerifyRecoveryWithEqualAttackers();
             VerifyRedEyesExceedDestructionSource();
             VerifyRecoveryFinishWithSettableCards();
+            VerifyInterruptedRestart();
+            VerifyEndAgainstMultipleAttackers();
+            VerifyRecoveryPolicyBoundary();
             Debug.Log("[VERIFY AI TACTICS] Ash conservation, Baronne bait, summon budget, revealed sweeper and chain ordering passed. Retry=0");
         }
 
@@ -662,6 +667,91 @@ namespace YGOPortable.Editor
                 "Restoring a second attacker was rejected because the highest ATK had not changed.");
         }
 
+        private static void VerifyRecoveryPolicyBoundary()
+        {
+            var policy = DuelAiPolicy.FromModel(new DuelAiPolicy.Model
+            {
+                version = 2, weights = DuelAiPolicy.InitialWeights(), decisions = DuelAiPolicy.Decisions.Chains,
+                recovery = new[] { new DuelAiPolicy.RecoveryChoice
+                    { command = 5, card = Reinforcement, location = YgoConstants.LOCATION_HAND } }
+            });
+            using var duel = YgoProjectBuilder.StartSeedMatching("Learned recovery fallback", Deck(Reinforcement, Stratos),
+                Empty, Deck(GeminiElf), Empty, true, current => current.Players[0].hand.Any(c => c.code == Reinforcement));
+            var idle = Drive(duel, IsIdle);
+            Require(policy.ChooseLearnedRecovery(duel, idle, (_, _) => false) == null,
+                "A learned rule bypassed the current legal action filter.");
+            var master = TacticalAI.CreateMasterOpponent(policy, null);
+            int choice = Read(master.ComputeComboResponse(duel, idle, 7));
+            Require((choice & 0xffff) == 5 && idle.activatable[choice >> 16].code == Reinforcement,
+                "The recovery policy did not check the actual prompt before End.");
+            duel.SubmitResponseInt(choice);
+            var next = Drive(duel, IsIdle, Stratos);
+            Require(duel.RetryCount == 0 && Read(master.ComputeComboResponse(duel, next, 7)) == 7,
+                "The same fallback ran more than once in a turn.");
+        }
+
+        private static void VerifyEndAgainstMultipleAttackers()
+        {
+            using var duel = new DuelSession();
+            typeof(DuelSession).GetProperty(nameof(DuelSession.CurrentPhase)).SetValue(duel, YgoConstants.PHASE_MAIN2);
+            typeof(DuelSession).GetProperty(nameof(DuelSession.TurnPlayer)).SetValue(duel, (byte)0);
+            duel.Players[0].lp = 3100;
+            var prompt = new DuelPrompt { messageType = YgoConstants.MSG_SELECT_IDLECMD, playerId = 0, canEp = true };
+            foreach (uint code in new uint[] { 19665973, Ash, GeminiElf })
+                prompt.mSetable.Add(new SelectableCardItem { code = code, location = YgoConstants.LOCATION_HAND });
+            var rival = duel.Players[1];
+            for (uint i = 0; i < 2; i++)
+                rival.mzone[i] = new LiveCardState { controller = 1, code = GeminiElf, sequence = i, attack = 1900,
+                    position = YgoConstants.POS_FACEUP_ATTACK };
+            Require(DuelTactics.ChooseEmergencySet(duel, prompt, (_, _) => true) == 2,
+                "Two attackers with enough combined damage did not prompt an expendable Set.");
+            Require(DuelTactics.ChooseEmergencySet(duel, prompt, (_, c) => c.code == 19665973) == null,
+                "The emergency defense spent Battle Fader instead of keeping its direct-attack response.");
+            var master = TacticalAI.CreateMasterOpponent(null, null);
+            Require(Read(master.ComputeComboResponse(duel, prompt, 7)) == ((2 << 16) | 3),
+                "The final end command bypassed the open-field defense.");
+            rival.mzone[1].position = YgoConstants.POS_FACEDOWN_DEFENSE;
+            Require(DuelTactics.ChooseEmergencySet(duel, prompt, (_, _) => true) == null,
+                "Unrevealed defense was counted as direct attack damage.");
+            rival.mzone[1].position = YgoConstants.POS_FACEUP_ATTACK;
+            duel.Players[0].mzone[1] = new LiveCardState { code = GeminiElf, position = YgoConstants.POS_FACEDOWN_DEFENSE };
+            Require(DuelTactics.ChooseEmergencySet(duel, prompt, (_, _) => true) == null,
+                "A held defender triggered an empty-field emergency Set.");
+        }
+
+        private static void VerifyInterruptedRestart()
+        {
+            using var duel = new DuelSession(recordPlanningReplay: true);
+            bool opened = false;
+            for (ulong seed = 1; seed <= 12 && !opened; seed++)
+            {
+                Require(duel.StartNewDuel(Deck(Ash), Empty, Deck(Upstart, Reinforcement, Stratos), Empty,
+                    p0GoesFirst: false, seed: new[] { seed, 29UL, 71UL, 97UL }), "Recovery fixture failed to start.");
+                var hand = duel.Players[duel.AiPlayerIndex].hand;
+                opened = hand.Any(c => c.code == Upstart) && hand.Any(c => c.code == Reinforcement);
+            }
+            Require(opened, "The opening needed both a draw and an independent search.");
+            var opening = Drive(duel, IsIdle);
+            Require(DuelTactics.ChooseRecoveryRestart(duel, opening, (_, _) => true) == null,
+                "A normal opening triggered the recovery-only fallback.");
+            SubmitIdle(duel, 5, Upstart);
+            var chain = Drive(duel, prompt => IncludesChainEffect(prompt, Ash));
+            duel.SubmitResponseInt(chain.candidates.FindIndex(card => card.code == Ash));
+            var idle = Drive(duel, IsIdle);
+            var advisor = TacticalAI.CreateMasterOpponent(null, null);
+            Require(duel.TurnInterruptions > 0 && DuelTactics.ChooseRecoveryRestart(duel, idle, (_, _) => false) == null,
+                "An unavailable search bypassed the normal action filters.");
+            int command = Read(advisor.ComputeComboResponse(duel, idle, ComboSearch.KeepSetup));
+            Require((command & 0xffff) == 5 && idle.activatable[command >> 16].code == Reinforcement,
+                "Master stopped on an empty board despite a legal recovery search.");
+            var player = duel.Players[idle.playerId];
+            int before = player.hand.Count(card => card.code == Stratos);
+            duel.SubmitResponseInt(command);
+            Drive(duel, IsIdle, Stratos);
+            Require(duel.RetryCount == 0 && player.hand.Count(card => card.code == Stratos) == before + 1,
+                "Recovery did not resolve the search on the live engine.");
+        }
+
         private static void VerifyRecoveryFinishWithSettableCards()
         {
             const uint blueEyes = 89631139;
@@ -681,6 +771,8 @@ namespace YGOPortable.Editor
             var interruption = Drive(duel, prompt => IncludesChainEffect(prompt, Ash));
             duel.SubmitResponseInt(interruption.candidates.FindIndex(card => card.code == Ash));
             var held = Drive(duel, IsIdle);
+            Require(DuelTactics.ChooseRecoveryRestart(duel, held, (_, _) => true) == null,
+                "Empty-board recovery tried to replace an established monster.");
             var advisor = TacticalAI.CreateMasterOpponent(null, null);
             Require(duel.TurnInterruptions > 0 && new ComboSearch.Position(duel, held.playerId, held.canBp).HasSetup &&
                 held.sSetable.Any(card => card.code == Upstart) && !advisor.ComboMainOptions(duel, held).Contains(7),
@@ -1053,6 +1145,8 @@ namespace YGOPortable.Editor
                 "The engine's mandatory Trickstar attack increase was recorded as an AI choice.");
             Require(BitConverter.ToInt32(master.ComputeResponse(duel, prompt), 0) == 7,
                 "Master spent a combat-only card on its opening Main Phase.");
+            Require(!DuelTactics.TryGetTemporaryBattleTrick(42502956, 0, out _),
+                "Ayers Rock Sunrise must be playable for revival before combat.");
             Require(!DuelTactics.TryGetTemporaryBattleTrick(honest, (ulong)honest << 20, out _) &&
                 DuelTactics.TryGetTemporaryBattleTrick(honest, ((ulong)honest << 20) | 1, out _) &&
                 !DuelTactics.TryGetTemporaryBattleTrick(chalice, (ulong)chalice << 20, out _) &&
@@ -1206,6 +1300,84 @@ namespace YGOPortable.Editor
             rival.lp = 8000;
             Require(DuelAiPolicy.ChooseSummonTarget(duel, fusion, DuelAiPolicy.PowerBond) == 0,
                 "Rampage should clear two back-row cards without inspecting their identities.");
+        }
+
+        private static void VerifyPublicCounterCosts()
+        {
+            using var duel = new DuelSession();
+            var own = duel.Players[0];
+            var rival = duel.Players[1];
+            bool Ready(uint code, bool inspect = true)
+            {
+                var monster = own.mzone[0];
+                return DuelAiPolicy.HasReadyMonsterInteraction(duel, 0, monster, CardDatabase.Get(code), inspect);
+            }
+            const uint mechaba = DuelAiPolicy.Mechaba;
+            own.mzone[0] = FieldMonster(mechaba);
+            rival.grave.Add(FieldMonster(DuelAiPolicy.PowerBond));
+            rival.grave.Add(FieldMonster(24094653));
+            var plan = new DuelDeckStrategy.OpponentPlan(duel, 0);
+            Require(plan.Fusion && !Ready(mechaba) && plan.CounterValue(duel, 0, mechaba) == 0,
+                "An empty hand should not fund Mechaba.");
+            double empty = ComboSearch.BoardValue(duel, 0, canBattle: false, master: true);
+            own.hand.Add(FieldMonster(GeminiElf));
+            Require(Ready(mechaba) && plan.CounterValue(duel, 0, mechaba) == 0,
+                "A monster cannot be sent to negate a Fusion Spell.");
+            own.hand[0] = FieldMonster(Reinforcement);
+            Require(plan.CounterValue(duel, 0, mechaba) > 0 &&
+                ComboSearch.BoardValue(duel, 0, canBattle: false, master: true) > empty + 2,
+                "Mechaba did not gain value with a usable Spell cost.");
+            rival.szone[0] = FieldMonster(30241314);
+            Require(!Ready(mechaba), "A public Macro Cosmos did not block a send-to-GY cost.");
+            rival.szone[0] = null;
+            own.hand[0] = new LiveCardState();
+            Require(Ready(mechaba, false), "Public evaluation relied on an opponent's private hand identity.");
+            own.mzone[0] = FieldMonster(DuelAiPolicy.DawnDragster);
+            own.mzone[0].level = 2;
+            Require(!Ready(DuelAiPolicy.DawnDragster), "Dragster needed two levels to spare.");
+            own.mzone[0].level = 3;
+            Require(Ready(DuelAiPolicy.DawnDragster) && plan.CounterValue(duel, 0, DuelAiPolicy.DawnDragster) > 0,
+                "An available Dragster did not answer opposing Spells.");
+            own.mzone[0] = FieldMonster(DuelAiPolicy.Barkion);
+            own.grave.Add(FieldMonster(GeminiElf));
+            Require(!Ready(DuelAiPolicy.Barkion), "Barkion was credited with only one card in the GY.");
+            own.grave.Add(FieldMonster(GeminiElf));
+            Require(Ready(DuelAiPolicy.Barkion), "Barkion lost its two-card cost.");
+            own.mzone[0] = FieldMonster(DuelAiPolicy.Chevalier);
+            Require(!Ready(DuelAiPolicy.Chevalier), "Chevalier cannot protect the field on the opponent's turn.");
+        }
+
+        private static void VerifyMasterChoosesOneNegation()
+        {
+            const uint meltdown = 47679935, aleister = 86120751, invocation = 74063034, veiler = 97268402;
+            using var duel = YgoProjectBuilder.StartSeedMatching("Aleister response window",
+                Deck(meltdown, aleister, invocation), Empty, Deck(Ash, Imperm, veiler), Empty, true,
+                current => new[] { meltdown, aleister }.All(code => current.Players[0].hand.Any(c => c.code == code)) &&
+                    new[] { Ash, Imperm, veiler }.All(code => current.Players[1].hand.Any(c => c.code == code)));
+            SubmitIdle(duel, 5, meltdown);
+            Drive(duel, IsIdle, aleister);
+            SubmitIdle(duel, 0, aleister);
+            var trigger = Drive(duel, p => p.messageType == YgoConstants.MSG_SELECT_EFFECTYN || IncludesChainEffect(p, aleister));
+            duel.SubmitResponseInt(trigger.messageType == YgoConstants.MSG_SELECT_EFFECTYN ? 1 :
+                trigger.candidates.FindIndex(c => c.code == aleister));
+            var choice = Drive(duel, p => IncludesChainEffect(p, veiler) && IncludesChainEffect(p, Imperm)
+                && IncludesChainEffect(p, Ash));
+            int Decide() => Read(TacticalAI.CreateMasterOpponent(DuelAiPolicy.LoadIncluded(), LinkComboPolicy.LoadIncluded())
+                .ComputeResponse(duel, choice));
+            int selected = Decide();
+            Require(selected >= 0 && choice.candidates[selected].code == veiler,
+                "Master failed to preserve Ash and Impermanence while Veiler could suppress the live searcher.");
+            choice.candidates.Reverse();
+            int reversed = Decide();
+            Require(reversed >= 0 && choice.candidates[reversed].code == veiler,
+                "Master depended on the engine's ordering of equivalent responses.");
+            choice.candidates.Reverse();
+            int before = duel.Players[0].hand.Count(c => c.code == invocation);
+            duel.SubmitResponseInt(selected);
+            Drive(duel, IsIdle, aleister);
+            Require(duel.RetryCount == 0 && duel.Players[0].hand.Count(c => c.code == invocation) == before &&
+                duel.Players[0].mzone.Any(c => c?.code == aleister && c.effectsDisabled),
+                "The selected response did not stop Aleister's native search.");
         }
 
         private static void VerifyReadyBoardValue()
@@ -5024,7 +5196,8 @@ namespace YGOPortable.Editor
             Drive(duel, IsIdle, swordsman);
             SubmitIdle(duel, 0, GeminiElf);
             var beforeReveal = Drive(duel, IsIdle);
-            Require(DuelTactics.GetExtensionRisk(duel, beforeReveal) == DuelTactics.ExtensionRisk.None,
+            Require(!new DuelDeckStrategy.OpponentPlan(duel, 0).SpellHeavy &&
+                DuelTactics.GetExtensionRisk(duel, beforeReveal) == DuelTactics.ExtensionRisk.None,
                 "An unrevealed Raigeki should not be treated as known.");
 
             SubmitIdle(duel, 5, draggedDown);
@@ -5038,7 +5211,8 @@ namespace YGOPortable.Editor
             var afterReveal = Drive(duel, IsIdle);
             var risk = DuelTactics.GetExtensionRisk(duel, afterReveal);
             var extender = afterReveal.activatable.FirstOrDefault(card => card.code == Passcode);
-            Require(duel.IsKnownInOpposingHand(0, raigeki) && risk == DuelTactics.ExtensionRisk.Sweeper &&
+            Require(duel.IsKnownInOpposingHand(0, raigeki) && new DuelDeckStrategy.OpponentPlan(duel, 0).SpellHeavy &&
+                risk == DuelTactics.ExtensionRisk.Sweeper &&
                 extender != null && !DuelTactics.CanExtend(risk, duel.Players[0], 5, extender),
                 "A revealed Raigeki should preserve the available token extender.");
         }

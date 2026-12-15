@@ -142,7 +142,7 @@ namespace YGOPortable.AI
             bool doubleDamage = Has(text, "전투 데미지", "battle damage") && Has(text, "배가", "배의", "doubled", "double");
             bool extraAttack = Has(text, "번 공격", "회 공격", "연속 공격", "attack twice", "additional attack", "attack again");
             if (!timed || !(stat || piercing || doubleDamage || extraAttack) ||
-                Has(text, "무효", "효과를 받지", "특수 소환한다", "특수 소환할 수 있다", "패에 넣는다", "패에 넣을 수", "드로우",
+                Has(text, "무효", "효과를 받지", "특수 소환한다", "특수 소환하고", "특수 소환할 수 있다", "패에 넣는다", "패에 넣을 수", "드로우",
                     "컨트롤을 얻", "대상으로 할 수 없", "negate", "unaffected", "special summon", "draw a card", "take control"))
                 return null;
 

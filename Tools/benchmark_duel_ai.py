@@ -348,6 +348,7 @@ def summarize(matches):
     problems = {side: Counter() for side in blunders}
     examples = {side: {} for side in blunders}
     totals = {side: Counter() for side in blunders}
+    latencies = {side: [] for side in blunders}
     exposure_costs = {side: Counter() for side in blunders}
     destruction_breakdown = {side: Counter() for side in blunders}
     self_effect_defeats = dict.fromkeys(blunders, 0)
@@ -397,6 +398,7 @@ def summarize(matches):
                 rate_counts[role]['exposureDamageWithoutPayoff'] += bool(
                     damage > 0 and trace.get('alternative') and not trace.get('battlePayoff') and
                     not trace.get('fieldEffectResolved'))
+            latencies[role].extend(side.get('decisionMicroseconds') or ())
             for name in ('decisions', 'decisionMs', 'endTurns', 'boardTotal', 'openings', 'earlyBoard'):
                 totals[role][name] += side[name]
             style = styles[(side.get('style') or 'Unknown', 'first' if seat == 0 else 'second')][role]
@@ -441,7 +443,11 @@ def summarize(matches):
     negative = sum(pair < 0 for pair in paired.values())
     informative = positive + negative
     p_value = sum(math.comb(informative, k) for k in range(positive, informative + 1)) / (2 ** informative)
-    for data in totals.values():
+    for role, data in totals.items():
+        samples = latencies[role]
+        if samples and len(samples) == data['decisions']:
+            samples.sort()
+            data['p95DecisionMs'] = samples[math.ceil(len(samples) * .95) - 1] / 1000
         data['meanDecisionMs'] = data['decisionMs'] / max(1, data['decisions'])
         data['meanOrdinaryDecisionMs'] = data['ordinaryDecisionMs'] / max(1, data['decisions'])
         data['meanEndBoard'] = data['boardTotal'] / max(1, data['endTurns'])

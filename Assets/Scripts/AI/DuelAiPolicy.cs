@@ -21,6 +21,7 @@ namespace YGOPortable.AI
         internal const uint MachineAngelRitual = 39996157, MeteonisDrytron = 22398665, Benten = 77235086;
         private const uint MachineAngelAbsoluteRitual = 11398951;
         internal const uint Dakini = 39618799, Nasateiya = 99427357, Vishnu = 78316184, Izana = 91668401;
+        internal const uint Mechaba = 75286621, DawnDragster = 33158448, Barkion = 2956282, Chevalier = 45037489;
         internal const uint HeraldOfUltimateness = 48546368, HeraldOfPerfection = 44665365;
         internal const uint MercifulMachineAngel = 64442155, MagnificentMachineAngel = 27331568;
         internal const uint MeteoroaDrytron = 24166324;
@@ -57,6 +58,14 @@ namespace YGOPortable.AI
             public float[] weights;
             public Decisions decisions;
             public StyleModel[] styles;
+            public RecoveryChoice[] recovery;
+        }
+
+        [Serializable]
+        internal sealed class RecoveryChoice
+        {
+            public uint card, location;
+            public int command;
         }
 
         [Serializable]
@@ -69,13 +78,14 @@ namespace YGOPortable.AI
 
         private readonly float[] _weights;
         private readonly DuelAiPolicy[] _styles;
+        private readonly RecoveryChoice[] _recovery;
         internal Decisions EnabledDecisions { get; }
         internal bool UsesMainPhase => (EnabledDecisions & Decisions.MainPhase) != 0;
         internal bool UsesChains => (EnabledDecisions & Decisions.Chains) != 0;
 
         internal DuelAiPolicy(float[] weights, Decisions decisions) : this(weights, decisions, null) { }
 
-        private DuelAiPolicy(float[] weights, Decisions decisions, DuelAiPolicy[] styles)
+        private DuelAiPolicy(float[] weights, Decisions decisions, DuelAiPolicy[] styles, RecoveryChoice[] recovery = null)
         {
             if ((decisions & Decisions.Both) == 0 || (decisions & ~Decisions.Both) != 0 ||
                 weights == null || weights.Length != (int)Feature.Count ||
@@ -83,6 +93,11 @@ namespace YGOPortable.AI
                 throw new ArgumentException("Invalid duel policy weights.", nameof(weights));
             _weights = (float[])weights.Clone();
             _styles = styles;
+            if (recovery != null && recovery.Any(item => item == null || item.card == 0 ||
+                item.command is not (0 or 1 or 5) || item.location is not
+                    (YgoConstants.LOCATION_HAND or YgoConstants.LOCATION_SZONE or YgoConstants.LOCATION_GRAVE)))
+                throw new ArgumentException("Invalid recovery action.", nameof(recovery));
+            _recovery = recovery;
             EnabledDecisions = decisions;
         }
 
@@ -105,7 +120,7 @@ namespace YGOPortable.AI
         {
             if (model?.version != Version) return null;
             if (model.styles == null || model.styles.Length == 0)
-                return new DuelAiPolicy(model.weights, model.decisions);
+                return new DuelAiPolicy(model.weights, model.decisions, null, model.recovery);
             var styles = new DuelAiPolicy[StyleCount];
             foreach (var profile in model.styles)
             {
@@ -113,7 +128,7 @@ namespace YGOPortable.AI
                     throw new ArgumentException("Invalid duel policy style.");
                 styles[(int)profile.style] = new DuelAiPolicy(profile.weights, profile.decisions);
             }
-            return new DuelAiPolicy(model.weights, model.decisions, styles);
+            return new DuelAiPolicy(model.weights, model.decisions, styles, model.recovery);
         }
 
         internal string ToJson() => JsonUtility.ToJson(new Model
@@ -121,6 +136,7 @@ namespace YGOPortable.AI
             version = Version,
             weights = _weights,
             decisions = EnabledDecisions,
+            recovery = _recovery,
             styles = _styles?.Select((policy, index) => (policy, index)).Where(entry => entry.policy != null)
                 .Select(entry => new StyleModel { style = (DuelDeckStyle)entry.index, weights = entry.policy._weights,
                     decisions = entry.policy.EnabledDecisions }).ToArray(),
@@ -132,7 +148,32 @@ namespace YGOPortable.AI
         {
             var styles = _styles == null ? new DuelAiPolicy[StyleCount] : (DuelAiPolicy[])_styles.Clone();
             styles[(int)style] = policy.ForStyle(style);
-            return new DuelAiPolicy(_weights, EnabledDecisions, styles);
+            return new DuelAiPolicy(_weights, EnabledDecisions, styles, _recovery);
+        }
+
+        // Learned from paired offline continuations. Re-check legality and resource guards on the
+        // current prompt. The table has no access to the replay, seed, deck ID or opponent hand.
+        internal int? ChooseLearnedRecovery(DuelSession duel, DuelPrompt prompt, Func<int, SelectableCardItem, bool> canUse)
+        {
+            if (_recovery == null || _recovery.Length == 0 || !prompt.canEp || duel.TurnPlayer != prompt.playerId ||
+                duel.CurrentChain.Count != 0 || duel.HasResolvedDrollThisTurn || DuelTactics.OpenFieldInDanger(duel, prompt))
+                return null;
+            var own = duel.Players[prompt.playerId];
+            if (own.deckCount <= 3 || own.mzone.Any(c => c != null)) return null;
+            foreach (var rule in _recovery)
+            {
+                var choices = rule.command == 0 ? prompt.summonable : rule.command == 1 ? prompt.spSummonable : prompt.activatable;
+                for (int i = 0; i < choices.Count; i++)
+                {
+                    var item = choices[i];
+                    if (item.controller != prompt.playerId || item.code != rule.card || item.location != rule.location ||
+                        ComboSearch.IsHandDisruption(item.code) || !canUse(rule.command, item)) continue;
+                    if (rule.command == 0 && (CardDatabase.Get(item.code) is not { level: <= 4 } monster ||
+                        monster.atk < DuelTactics.StrongestAttacker(duel.Players[1 - prompt.playerId]))) continue;
+                    return (i << 16) | rule.command;
+                }
+            }
+            return null;
         }
 
         internal float[] CopyWeights() => (float[])_weights.Clone();
@@ -386,6 +427,13 @@ namespace YGOPortable.AI
             CardInfo info, bool inspectPrivateCards)
         {
             if (!monster.IsFaceUp || monster.effectsDisabled || duel.HasSpentBaronneNegate(monster)) return false;
+            // Estimate disruption on the opposing turn. The engine still controls actual chain eligibility.
+            if (monster.code == Chevalier) return false; // Its negation works only on its controller's turn.
+            if (monster.code == DawnDragster) return monster.level >= 3;
+            if (monster.code == Barkion) return duel.Players[player].grave.Count >= 2;
+            if (monster.code == Mechaba)
+                return duel.Players[player].hand.Count > 0 && (!inspectPrivateCards ||
+                    MechabaCosts(duel, player) != 0);
             if (monster.code == 27548199 && monster.counterCount == 0 ||
                 monster.code == 4280258 && monster.attack < 800 ||
                 monster.code == 33198837 && duel.Players[player].deckCount < 2) return false;
@@ -398,6 +446,22 @@ namespace YGOPortable.AI
             return roles.Interacts && (!roles.SpendsOverlay || monster.overlayCodes.Count > 0) &&
                 (!roles.NeedsDiscard || hand.Count > 0) &&
                 (!roles.FairyCost || !inspectPrivateCards || hand.Any(card => (card.race & YgoConstants.RACE_FAIRY) != 0));
+        }
+
+        internal static uint MechabaCosts(DuelSession duel, byte player)
+        {
+            const uint types = YgoConstants.TYPE_MONSTER | YgoConstants.TYPE_SPELL | YgoConstants.TYPE_TRAP;
+            uint available = 0;
+            foreach (var card in duel.Players[player].hand)
+                available |= (card.type != 0 ? card.type : CardDatabase.Get(card.code)?.type ?? 0) & types;
+            foreach (var side in duel.Players)
+                foreach (var spell in side.szone)
+                    if (spell is { IsFaceUp: true, effectsDisabled: false })
+                    {
+                        if (spell.code == 30241314) return 0; // Macro Cosmos
+                        if (spell.code == 81674782) available &= ~YgoConstants.TYPE_MONSTER; // Dimensional Fissure
+                    }
+            return available;
         }
 
         internal static int ReadyHandInterruptions(PlayerFieldSnapshot player)

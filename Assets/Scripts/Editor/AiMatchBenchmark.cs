@@ -238,6 +238,7 @@ namespace YGOPortable.Editor
             public uint[] initial;
             public DevelopmentAudit development;
             public double decisionMs, slowestMs, maxPlanMs, maxPlanningSliceMs, boardTotal, earlyBoard;
+            public int[] decisionMicroseconds;
             public string maxPlanningSliceAt;
             public int detachedRequested, detachedAccepted;
             public double ordinaryDecisionMs, slowestOrdinaryMs;
@@ -256,6 +257,7 @@ namespace YGOPortable.Editor
         {
             public uint[] targets;
             public int completedMainTurns, targetTurns, interruptedTurns, recoveredTurns;
+            public int rebuiltMonsterTurns, emptyAfterInterruption;
             public bool firstMainCompleted, firstTurnHeldTarget;
             public int firstTurnReadyInteractions;
         }
@@ -315,7 +317,7 @@ namespace YGOPortable.Editor
         [Serializable]
         private sealed class DevelopmentOption
         {
-            public int command;
+            public int command, index;
             public uint card, location, sequence;
             public ulong description;
         }
@@ -324,6 +326,8 @@ namespace YGOPortable.Editor
         private sealed class UnusedDevelopmentTrace
         {
             public int turn, phase, step;
+            public int interruptions, monsters, readyInteractions, opposingAttack, attackTotal, life;
+            public bool holdsSignature;
             public bool eventualLoss;
             public DevelopmentOption[] options;
         }
@@ -590,6 +594,52 @@ namespace YGOPortable.Editor
             return replayed;
         }
 
+        // Offline experiments only. First verify the unmodified duel, then consume its prefix exactly
+        // once. Neither pilot receives the remainder of the tape or the other player's private state.
+        private static Match ResumeRecordedMatch(Match original, int step, string alternate,
+            Dictionary<int, PresetDeckInfo> decks, Func<int> errors, int seat, Pilot candidate, Pilot rival)
+        {
+            if (step < 0 || step >= original.replay.Length || original.replay[step].player != seat ||
+                original.replay[step].message != YgoConstants.MSG_SELECT_IDLECMD ||
+                original.nativeErrors != 0 || original.capped || original.sides.Any(side => side.retries != 0))
+                throw new InvalidOperationException("A branch requires a clean recorded Main Phase choice by the candidate.");
+            ReplayRecordedMatch(original, -1, null, false, decks, errors);
+            int cursor = 0;
+            byte[] Choose(DuelSession duel, DuelPrompt prompt)
+            {
+                int current = cursor++;
+                if (current < step) return ReadReplayResponse(duel, original.replay[current], current);
+                if (current == step)
+                {
+                    ReadReplayResponse(duel, original.replay[current], current);
+                    InspectReplayPrompt(duel, prompt, step, original.replay[current].answer);
+                    if (!string.IsNullOrEmpty(alternate))
+                    {
+                        byte[] response = ParseReplayAnswer(alternate);
+                        if (response.Length != sizeof(int)) throw new InvalidOperationException("Expected one idle command.");
+                        int action = BitConverter.ToInt32(response, 0), index = action >> 16;
+                        var choices = (action & 0xffff) switch
+                        {
+                            0 => prompt.summonable, 1 => prompt.spSummonable, 3 => prompt.mSetable,
+                            4 => prompt.sSetable, 5 => prompt.activatable, _ => null
+                        };
+                        if (choices == null || (uint)index >= (uint)choices.Count || choices[index].controller != seat)
+                            throw new InvalidOperationException("Branch action was not offered to the candidate.");
+                        return response;
+                    }
+                }
+                return (prompt.playerId == seat ? candidate : rival).Choose(duel, prompt);
+            }
+            // Per-seat counters cover only the fresh continuation. The prefix was replayed, not planned.
+            Pilot Wrap(Pilot pilot) => new Pilot(Choose, pilot.Branches, pilot.ChosenAlternatives);
+            var result = PlayWithDevelopmentAudit(original.matchup, original.seed, seat, original.era, original.method,
+                decks[original.sides[0].deck], decks[original.sides[1].deck], Wrap(seat == 0 ? candidate : rival),
+                Wrap(seat == 1 ? candidate : rival), false, true,
+                original.sides.Select(side => side.development?.targets ?? Array.Empty<uint>()).ToArray());
+            if (cursor <= step) throw new InvalidOperationException("The replay did not reach the selected step.");
+            return result;
+        }
+
         private static byte[] ReadReplayResponse(DuelSession duel, ReplayResponse response, int step)
         {
             if (duel.ActivePrompt is not { } prompt || response.turn != duel.TurnNumber || response.phase != duel.CurrentPhase ||
@@ -607,7 +657,7 @@ namespace YGOPortable.Editor
                 items.Select((item, index) => $"{index}={CardDatabase.Get(item.code)?.name} ({item.code}) " +
                     $"@{item.controller}/{item.location}/{item.sequence} desc={item.description}"));
             Debug.Log($"[AI REPLAY PROMPT] Step {step}, turn {duel.TurnNumber}, phase {duel.CurrentPhase}, " +
-                $"player {prompt.playerId}, message {prompt.messageType}, hint {prompt.SelectionHint}, answer {answer}.\n" +
+                $"player {prompt.playerId}, message {prompt.messageType}, hint {prompt.SelectionHint}, answer {answer}, interruptions {duel.TurnInterruptions}.\n" +
                 $"Normal Summon: {Describe(prompt.summonable)}\nSpecial Summon: {Describe(prompt.spSummonable)}\n" +
                 $"Set: {Describe(prompt.mSetable)}\nReposition: {Describe(prompt.repositionable)}\n" +
                 $"Activate: {Describe(prompt.activatable)}\nCandidates: {Describe(prompt.candidates)}\n" +
@@ -1307,6 +1357,8 @@ namespace YGOPortable.Editor
             var pilots = new[] { firstPilot, secondPilot };
             var presets = new[] { first, second };
             var responses = captureReplays ? new List<ReplayResponse>() : null;
+            var timings = captureReplays && firstPilot.MaxPlanMilliseconds != null && secondPilot.MaxPlanMilliseconds != null
+                ? new[] { new List<int>(), new List<int>() } : null;
             var actions = new[] { new List<string>(), new List<string>() };
             var failures = new[] { new List<string>(), new List<string>() };
             var defensiveOptions = new[] { new HashSet<(uint Sequence, uint Code)>(), new HashSet<(uint Sequence, uint Code)>() };
@@ -1554,6 +1606,7 @@ namespace YGOPortable.Editor
                 double ms = (Stopwatch.GetTimestamp() - started) * 1000.0 / Stopwatch.Frequency;
                 side.decisions++;
                 side.decisionMs += ms;
+                timings?[player].Add((int)Math.Min(int.MaxValue, Math.Round(ms * 1000)));
                 double lastPlanMs = pilots[player].LastPlanMilliseconds?.Invoke() ?? 0;
                 if (double.IsNaN(lastPlanMs) || double.IsInfinity(lastPlanMs)) lastPlanMs = 0;
                 double ordinaryMs = ms - Math.Clamp(lastPlanMs, 0, ms);
@@ -1617,7 +1670,14 @@ namespace YGOPortable.Editor
                         var options = NativeDevelopmentOptions(prompt);
                         if (options.Length != 0 && !unusedDevelopment[player].Any(trace => trace.turn == turn))
                             unusedDevelopment[player].Add(new UnusedDevelopmentTrace
-                                { turn = turn, phase = duel.CurrentPhase, step = replayStep, options = options });
+                                {
+                                    turn = turn, phase = duel.CurrentPhase, step = replayStep, options = options,
+                                    interruptions = duel.TurnInterruptions, monsters = own.mzone.Count(c => c != null),
+                                    opposingAttack = DuelTactics.StrongestAttacker(rival),
+                                    attackTotal = DuelCombat.VisibleAttackTotal(rival), life = own.lp,
+                                    readyInteractions = DuelAiPolicy.ReadyInteractionCount(duel, player, inspectPrivateCards: true),
+                                    holdsSignature = own.mzone.Any(c => c?.IsFaceUp == true && c.code == presets[player].sigCard)
+                                });
                     }
                     if (player == turnPlayer && missedEffectWin == null &&
                         DuelTactics.FindGiftCardWin(duel, prompt, (_, _) => true) is int effectWin && effectWin != command)
@@ -1793,6 +1853,7 @@ namespace YGOPortable.Editor
                 var side = result.sides[player];
                 side.provenMissedBattleWins = provenMissedBattleTurns[player].Count;
                 side.branches = pilots[player].Branches();
+                side.decisionMicroseconds = timings?[player].ToArray();
                 side.chosenAlternatives = pilots[player].ChosenAlternatives?.Invoke() ?? 0;
                 side.planTimingAvailable = pilots[player].MaxPlanMilliseconds != null;
                 side.ordinaryTimingSeparated = pilots[player].LastPlanMilliseconds != null;
@@ -2047,7 +2108,7 @@ namespace YGOPortable.Editor
                 bool wasOwnField = move.fromCon == player && move.fromLoc == YgoConstants.LOCATION_MZONE;
                 bool transferred = wasOwnField && recoveredSlots.Remove((move.code, move.fromSeq));
                 if (move.toCon == player && move.toLoc == YgoConstants.LOCATION_MZONE && (!wasOwnField || transferred) &&
-                    (move.toPos & YgoConstants.POS_FACEUP) != 0 && sides[player].development.targets.Contains(move.code))
+                    (move.toPos & YgoConstants.POS_FACEUP) != 0)
                     recoveredSlots.Add((move.code, move.toSeq));
             };
             duel.OnTurnStarted += (turn, _) =>
@@ -2072,6 +2133,9 @@ namespace YGOPortable.Editor
                 if (turn.Interruptions > 0)
                 {
                     audit.interruptedTurns++;
+                    if (field.mzone.All(card => card == null)) audit.emptyAfterInterruption++;
+                    if (field.mzone.Any(card => card?.IsFaceUp == true &&
+                        turn.Recovered.Contains((card.code, card.sequence)))) audit.rebuiltMonsterTurns++;
                     if (held.Any(card => turn.Recovered.Contains((card.code, card.sequence)))) audit.recoveredTurns++;
                 }
                 if (turn.NextTurn <= 3)
@@ -2167,13 +2231,15 @@ namespace YGOPortable.Editor
             var options = new List<DevelopmentOption>();
             void Add(IEnumerable<SelectableCardItem> choices, int command, bool requireDevelopment)
             {
+                int index = -1;
                 foreach (var item in choices)
                 {
+                    index++;
                     if (item.controller != prompt.playerId || requireDevelopment && item.description != 1160 &&
                         !ComboSearch.CanDevelopFromCard(CardDatabase.Get(item.code))) continue;
                     options.Add(new DevelopmentOption
                     {
-                        command = command, card = item.code, location = item.location,
+                        command = command, index = index, card = item.code, location = item.location,
                         sequence = item.sequence, description = item.description,
                     });
                 }

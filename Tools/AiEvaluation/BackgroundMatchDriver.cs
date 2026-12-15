@@ -17,6 +17,7 @@ namespace YGOPortable.Editor
         private static readonly JsonSerializerOptions JsonOptions = new() { IncludeFields = true };
         private static readonly MethodInfo Play = typeof(AiMatchBenchmark).GetMethod("PlayWithDevelopmentAudit", PrivateStatic);
         private static readonly MethodInfo Replay = typeof(AiMatchBenchmark).GetMethod("ReplayRecordedMatch", PrivateStatic);
+        private static readonly MethodInfo Resume = typeof(AiMatchBenchmark).GetMethod("ResumeRecordedMatch", PrivateStatic);
         private static readonly FieldInfo NativeErrors = Play.ReturnType.GetField("nativeErrors");
 
         private sealed class MatchFixture
@@ -34,9 +35,11 @@ namespace YGOPortable.Editor
             public string RecordedMatch { get; set; }
             public int InspectStep { get; set; } = -1;
             public string AlternateResponse { get; set; }
+            public bool ResumeAtInspection { get; set; }
         }
 
         internal static DuelAiPolicy Policy { get; private set; }
+        private static DuelAiPolicy _candidatePolicy;
         internal static LinkComboPolicy Links { get; private set; }
         private static BenchmarkPrevious.DuelAiPolicy _previousPolicy;
         private static BenchmarkPrevious.LinkComboPolicy _previousLinks;
@@ -65,6 +68,10 @@ namespace YGOPortable.Editor
             BackgroundCardDatabase.Load(assets);
             string resources = Path.Combine(Path.GetDirectoryName(assets), "Resources");
             Policy = DuelAiPolicy.FromModel(Read<DuelAiPolicy.Model>(resources, DuelAiPolicy.ResourceName));
+            string candidatePath = Environment.GetEnvironmentVariable("YGO_BENCH_CANDIDATE_POLICY");
+            _candidatePolicy = string.IsNullOrEmpty(candidatePath) ? Policy : DuelAiPolicy.FromModel(
+                JsonSerializer.Deserialize<DuelAiPolicy.Model>(File.ReadAllBytes(candidatePath), JsonOptions));
+            if (_candidatePolicy == null) throw new InvalidDataException("Invalid candidate policy.");
             Links = LinkComboPolicy.FromModel(Read<LinkComboPolicy.PlannerModel>(resources, LinkComboPolicy.ResourceName));
             _previousPolicy = BenchmarkPrevious.DuelAiPolicy.FromModel(
                 Read<BenchmarkPrevious.DuelAiPolicy.Model>(previousResources, DuelAiPolicy.ResourceName));
@@ -112,7 +119,7 @@ namespace YGOPortable.Editor
         {
             bool detached = Environment.GetEnvironmentVariable("YGO_BENCH_DETACHED_PLANNING") == "1";
             bool detachedPrevious = Environment.GetEnvironmentVariable("YGO_BENCH_DETACHED_PREVIOUS") == "1";
-            var candidate = CurrentPilot(AIDifficulty.Master, detached);
+            var candidate = CurrentPilot(AIDifficulty.Master, detached, _candidatePolicy);
             var rival = RivalPilot(fixture.Rival, detachedPrevious);
             uint[][] developmentTargets = fixture.FirstTargets == null && fixture.SecondTargets == null
                 ? null : new[] { fixture.FirstTargets, fixture.SecondTargets };
@@ -128,6 +135,14 @@ namespace YGOPortable.Editor
         {
             var original = JsonSerializer.Deserialize(File.ReadAllBytes(fixture.RecordedMatch), Play.ReturnType, JsonOptions);
             var decks = new Dictionary<int, PresetDeckInfo> { [fixture.First.id] = fixture.First, [fixture.Second.id] = fixture.Second };
+            if (fixture.ResumeAtInspection)
+            {
+                var candidate = CurrentPilot(AIDifficulty.Master,
+                    Environment.GetEnvironmentVariable("YGO_BENCH_DETACHED_PLANNING") == "1", _candidatePolicy);
+                var rival = RivalPilot(fixture.Rival, Environment.GetEnvironmentVariable("YGO_BENCH_DETACHED_PREVIOUS") == "1");
+                return Resume.Invoke(null, new object[] { original, fixture.InspectStep, fixture.AlternateResponse,
+                    decks, nativeErrors, fixture.Seat, candidate, rival });
+            }
             return Replay.Invoke(null, new object[] { original, fixture.InspectStep, fixture.AlternateResponse, false, decks, nativeErrors });
         }
 
@@ -136,6 +151,7 @@ namespace YGOPortable.Editor
 
         private static AiMatchBenchmark.Pilot RivalPilot(string rival, bool detached)
         {
+            if (rival == "included") return CurrentPilot(AIDifficulty.Master, detached, Policy);
             if (rival == "previous")
             {
                 var ai = BenchmarkPrevious.TacticalAI.CreateMasterOpponent(_previousPolicy, _previousLinks);
@@ -183,10 +199,10 @@ namespace YGOPortable.Editor
         }
 #endif
 
-        private static AiMatchBenchmark.Pilot CurrentPilot(AIDifficulty difficulty, bool detached = false)
+        private static AiMatchBenchmark.Pilot CurrentPilot(AIDifficulty difficulty, bool detached = false, DuelAiPolicy policy = null)
         {
-            var ai = difficulty == AIDifficulty.Master ? TacticalAI.CreateMasterOpponent(Policy, Links) :
-                new TacticalAI(Policy, Links) { Difficulty = difficulty };
+            var ai = difficulty == AIDifficulty.Master ? TacticalAI.CreateMasterOpponent(policy ?? Policy, Links) :
+                new TacticalAI(policy ?? Policy, Links) { Difficulty = difficulty };
             if (detached) return AiMatchBenchmark.DetachedMasterPilot(ai);
             return AiMatchBenchmark.TimedPilot(ai.ComputeResponse, ai.AdvanceComboPlanning,
                 () => ai.SimulatedComboBranches, () => ai.ChosenComboAlternatives);

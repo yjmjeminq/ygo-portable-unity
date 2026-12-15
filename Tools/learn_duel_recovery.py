@@ -1,0 +1,318 @@
+"""Mine paired alternatives to ending with no monsters. Candidate files stay outside the game."""
+import argparse
+from collections import Counter, defaultdict
+from itertools import chain
+import hashlib
+import json
+import random
+import subprocess
+import sys
+from math import comb
+from pathlib import Path
+
+from audit_free_duel import emit, read, roster
+
+
+ROOT = Path(__file__).resolve().parents[1]
+POLICY = ROOT / "Assets/Resources/DuelAiPolicy.json"
+
+
+def load(path):
+    return json.loads(path.read_text(encoding="utf-8-sig"))
+
+
+def lines(path):
+    with path.open(encoding="utf-8-sig") as src:
+        for line in src:
+            if line.strip():
+                yield json.loads(line)
+
+
+def dump(path, data):
+    with path.open("x", encoding="utf-8") as out:
+        json.dump(data, out, ensure_ascii=False, indent=2)
+        out.write("\n")
+
+
+def holdout(deck):
+    # Same playable split as DuelAiTraining.IsHoldout.
+    return deck % 5 == 2 or deck in (51079, 51209, 50369, 51409, 51779, 82024, 51824, 51854)
+
+
+def fixture_key(d):
+    return d["Id"], d["Seed"], d["Seat"]
+
+
+def key(r):
+    return r["matchup"], r["seed"], r["candidate"]
+
+
+def records(directory):
+    summary = load(directory / "summary.json")
+    if summary["finishedCleanly"] != summary["scheduled"] or summary["invalidMatches"]:
+        raise ValueError(f"Not a complete clean batch: {directory}")
+    seen = set()
+    for path in sorted(directory.glob("matches-*.jsonl")):
+        for r in lines(path):
+            if (key(r) in seen or r.get("winner") not in (0, 1) or r.get("capped") or r.get("error") or
+                    r["nativeErrors"] or any(s["retries"] for s in r["sides"])):
+                raise ValueError(f"Invalid or duplicate game in {path}")
+            seen.add(key(r))
+            yield r
+    if len(seen) != summary["scheduled"]:
+        raise ValueError("Missing game records")
+
+
+def opportunities(r, player, cards, required):
+    # Sample both eventual winners and losers. Neither the outcome nor hidden cards decide which action to try.
+    seen = set()
+    for tr in r["sides"][player]["unusedDevelopmentTraces"]:
+        if tr["monsters"] or tr["life"] <= tr["attackTotal"]:
+            continue  # Emergency defense has its own rules and tests.
+        for move in tr["options"]:
+            code, cmd, loc = move["card"], move["command"], move["location"]
+            card = cards[code]
+            if cmd == 0 and (card["level"] > 4 or card["atk"] < tr["opposingAttack"] or
+                             code in (14558127, 97268402, 23434538, 59438930, 94145021)):
+                continue
+            if cmd == 5 and loc not in (2, 8, 16):
+                continue
+            if cmd == 1 and loc not in (2, 16):
+                continue
+            rule = code, cmd, loc
+            if rule in seen or required is not None and rule not in required:
+                continue
+            seen.add(rule)
+            yield tr, move
+
+
+def rule_key(item):
+    return item["card"], item["command"], item["location"]
+
+
+def prepare(args):
+    cards = {c["code"]: c for c in read("cards_kr.json")["cards"]}
+    decks = {d["id"]: d for d in roster()}
+    required = {rule_key(r) for r in load(args.rules)["recovery"]} if args.rules else None
+    out = args.output.resolve()
+    out.mkdir(parents=True, exist_ok=False)
+    (out / "tapes").mkdir()
+    index, seen = [], set()
+    with (out / "control.jsonl").open("x", encoding="utf-8") as controls, \
+            (out / "alternative.jsonl").open("x", encoding="utf-8") as alternatives:
+        for directory in args.source:
+            fixtures = {fixture_key(f): f for path in directory.glob("fixtures-*.jsonl") for f in lines(path)}
+            for r in records(directory):
+                f = fixtures[key(r)]
+                if f.get("ResumeAtInspection") or f.get("AlternateResponse"):
+                    raise ValueError("Mining a previous intervention would bias the sample")
+                if any(holdout(deck["id"]) != args.heldout or
+                       any(decks[deck["id"]][pile] != deck[pile] for pile in ("main", "extra"))
+                       for deck in (f["First"], f["Second"])):
+                    raise ValueError("Deck leakage or modified source deck")
+                recorded = r if r.get("replay") else load(Path(f["RecordedMatch"]))
+                if key(recorded) != key(r) or recorded["winner"] != r["winner"]:
+                    raise ValueError("Audit and original transcript differ")
+                for seat in range(2):
+                    case = r["matchup"], r["seed"], seat
+                    if case in seen:
+                        continue  # Same shuffled duel is one sample per seat.
+                    choices = list(opportunities(r, seat, cards, required))
+                    if not choices:
+                        continue
+                    seen.add(case)
+                    tr, move = min(choices, key=lambda pair: (pair[0]["step"], -pair[1]["command"], pair[1]["index"]))
+                    step = tr["step"]
+                    action = recorded["replay"][step]
+                    if action["player"] != seat or action["message"] != 11 or action["answer"] != "07-00-00-00":
+                        raise ValueError(f"Not an End decision: {case} step {step}")
+                    tape = out / "tapes" / ("-".join(map(str, case)) + ".json")
+                    dump(tape, recorded)
+                    data = {k: f[k] for k in ("First", "Second", "Id", "Seed", "Era", "Method")}
+                    data.update(Seat=seat, Rival="previous", RecordedMatch=str(tape), InspectStep=step, ResumeAtInspection=True)
+                    controls.write(json.dumps(data, ensure_ascii=False) + "\n")
+                    code = (move["index"] << 16) | move["command"]
+                    data["AlternateResponse"] = code.to_bytes(4, "little").hex("-").upper()
+                    alternatives.write(json.dumps(data, ensure_ascii=False) + "\n")
+                    index.append(dict(case=case, step=step, turn=tr["turn"], interrupted=bool(tr["interruptions"]),
+                                      originalLoss=r["winner"] != seat, deck=r["sides"][seat]["deck"],
+                                      name=cards[move["card"]]["name"], move=move, answer=data["AlternateResponse"]))
+    dump(out / "index.json", {"heldout": args.heldout, "samples": index})
+    print(f"Collected {len(index)} empty-field decisions including {sum(x['originalLoss'] for x in index)} losses.")
+
+
+def score(samples):
+    gains = sum(x["change"] == 1 for x in samples)
+    losses = sum(x["change"] == -1 for x in samples)
+    discordant = gains + losses
+    p = sum(comb(discordant, i) for i in range(gains, discordant + 1)) / (2 ** discordant)
+    return dict(comparisons=len(samples), gained=gains, lost=losses, net=gains - losses, oneSidedP=p)
+
+
+def paired(args):
+    left, right = (load(d / "manifest.json") for d in (args.control, args.alternative))
+    for field in ("baselineCommit", "candidateCommit", "candidatePolicySha256", "candidatePlanning", "rivalPlanning", "planningPollRate",
+                  "sources", "inputs"):
+        if left.get(field) != right.get(field):
+            raise ValueError(f"Branch builds differ in {field}")
+    for manifest, filename in ((left, "control.jsonl"), (right, "alternative.jsonl")):
+        if manifest["fixtureSha256"] != hashlib.sha256((args.cases / filename).read_bytes()).hexdigest():
+            raise ValueError("Wrong experiment input")
+    before, after = ({key(r): r for r in records(d)} for d in (args.control, args.alternative))
+    index = load(args.cases / "index.json")
+    if index["heldout"] or set(before) != set(after) or set(before) != {tuple(x["case"]) for x in index["samples"]}:
+        raise ValueError("Only complete matched training samples may update the proposal")
+    for item in index["samples"]:
+        k = tuple(item["case"])
+        a, b, i = before[k], after[k], item["step"]
+        if (a["replay"][:i] != b["replay"][:i] or b["replay"][i]["answer"] != item["answer"] or
+                any((x["deck"], x["initial"]) != (y["deck"], y["initial"]) for x, y in zip(a["sides"], b["sides"]))):
+            raise ValueError(f"Prefix, action or opening mismatch at {k}")
+        if a["replay"][i]["answer"] != "07-00-00-00":
+            continue  # The controller already continued. Never reward overriding a different action.
+        item["change"] = int(b["winner"] == k[2]) - int(a["winner"] == k[2])
+        yield item
+
+
+def fit(args):
+    groups = defaultdict(list)
+    for row in paired(args):
+        groups[rule_key(row["move"])].append(row)
+    report = []
+    for rule, examples in groups.items():
+        values = score(examples)
+        independent = len({x["case"][1] for x in examples})
+        report.append(dict(card=rule[0], command=rule[1], location=rule[2], name=examples[0]["name"],
+                           seeds=independent, **values))
+    report.sort(key=lambda s: (-s["net"], s["oneSidedP"], s["card"]))
+    # Screening only. A training win is never a release gate.
+    shortlist = [r for r in report if r["comparisons"] >= 3 and r["seeds"] >= 2 and r["net"] >= 2 and
+                 r["oneSidedP"] <= .25]
+    model = load(POLICY)
+    model["recovery"] = [dict(zip(("card", "command", "location"), rule_key(r))) for r in shortlist]
+    args.output.mkdir(parents=True, exist_ok=False)
+    dump(args.output / "report.json", dict(summary=score(list(chain.from_iterable(groups.values()))),
+                                           trainingSeeds=sorted({r["case"][1] for r in load(args.cases / "index.json")["samples"]}),
+                                           groups=report, decisions=list(chain.from_iterable(groups.values()))))
+    dump(args.output / "candidate.json", model)
+    print(f"Compared {sum(map(len, groups.values()))} decisions. {len(shortlist)} candidate rules. No asset changed.")
+
+
+def run_matches(args, fixtures, directory, policy=None):
+    command = [sys.executable, "-B", "-X", "utf8", str(ROOT / "Tools/run_background_ai.py"),
+               str(fixtures.resolve()), str(directory.resolve()), "--baseline", args.baseline,
+               "--jobs", str(args.jobs), "--detached-both"]
+    if policy:
+        command += ["--candidate-policy", str(policy.resolve())]
+    subprocess.run(command, cwd=ROOT, check=True)
+
+
+def focus_matches(decks, path, codes, seed, swap):
+    # Preselect by deck composition only. Never filter on draws, decisions, or match outcomes.
+    exposed = [deck for deck in decks if codes.intersection(deck["main"])]
+    if not exposed:
+        raise ValueError("No independent deck can exercise this proposal")
+    rng = random.Random(seed)
+    with path.open("x", encoding="utf-8") as batch:
+        for i, deck in enumerate(exposed):
+            choices = [d for d in decks if d["seriesIdx"] == deck["seriesIdx"] and d["charId"] != deck["charId"]]
+            rival = rng.choice(choices)
+            first, second = (rival, deck) if swap else (deck, rival)
+            for seat in (0, 1):
+                row = dict(Id=50000 + i, Seed=seed, Seat=seat, Era="GX" if first["seriesIdx"] == 1 else "5DS",
+                           Rival="included", Method=0, First=first, Second=second, FirstTargets=[first["sigCard"]],
+                           SecondTargets=[second["sigCard"]])
+                batch.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
+
+
+def evaluate(args):
+    # Never compare a new table and new code at the same time. The rival uses the same
+    # working-tree runtime with only the shipped policy. Seats are swapped on identical hands.
+    model = load(args.proposal / "candidate.json")
+    policy = load(POLICY)
+    if {k: v for k, v in model.items() if k != "recovery"} != {k: v for k, v in policy.items() if k != "recovery"}:
+        raise ValueError("Candidate changed weights outside the recovery table")
+    if not model.get("recovery"):
+        print("No candidate passed training. Keeping the included policy.")
+        return
+    training_seeds = set(load(args.proposal / "report.json")["trainingSeeds"])
+    if len(set(args.seeds)) != len(args.seeds) or training_seeds.intersection(args.seeds):
+        raise ValueError("Evaluation needs distinct unused seeds")
+    test = [deck for deck in roster() if holdout(deck["id"])]
+    out = args.output
+    out.mkdir(parents=True, exist_ok=False)
+    fixtures = out / "evaluation.jsonl"
+    with fixtures.open("xb") as batch:
+        for i, seed in enumerate(args.seeds):
+            path = out / f"seed-{seed}.jsonl"
+            if args.focus:
+                focus_matches(test, path, {r["card"] for r in model["recovery"]}, seed, i % 2)
+            else:
+                emit(test, path, seed, rival="included")
+            batch.write(path.read_bytes())
+    run_matches(args, fixtures, out / "matches", args.proposal / "candidate.json")
+    results = defaultdict(dict)
+    for r in records(out / "matches"):
+        results[(r["matchup"], r["seed"])][r["candidate"]] = r
+    changes = []
+    for pair in results.values():
+        if set(pair) != {0, 1} or any((x["deck"], x["initial"]) != (y["deck"], y["initial"])
+                                      for x, y in zip(pair[0]["sides"], pair[1]["sides"])):
+            raise ValueError("Mismatched evaluation seats or hands")
+        changes.append({"change": sum(int(row["winner"] == seat) for seat, row in pair.items()) - 1})
+    result = score(changes)
+    result.update(decks=len({s["deck"] for pair in results.values() for s in pair[0]["sides"]}),
+                  focus=args.focus, seeds=args.seeds, games=len(changes) * 2,
+                  candidateWins=len(changes) + result["net"],
+                  validated=len(args.seeds) >= 3 and result["net"] > 0 and result["oneSidedP"] <= .05)
+    dump(out / "evaluation.json", result)
+    print(result, "No installed policy was overwritten.")
+
+
+def cycle(args):
+    root = args.output
+    root.mkdir(parents=True, exist_ok=False)
+    prepare(argparse.Namespace(source=args.source, output=root / "cases", heldout=False, rules=None))
+    cases = root / "cases"
+    if not load(cases / "index.json")["samples"]:
+        print("No eligible samples. Keeping the included policy.")
+        return
+    for name in ("control", "alternative"):
+        run_matches(args, cases / f"{name}.jsonl", root / name)
+    fit(argparse.Namespace(cases=cases, control=root / "control", alternative=root / "alternative",
+                           output=root / "proposal"))
+    evaluate(argparse.Namespace(proposal=root / "proposal", output=root / "validation",
+                                seeds=args.seeds, jobs=args.jobs, baseline=args.baseline, focus=args.focus))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(required=True)
+    generate = commands.add_parser("prepare", help="Build one-step interventions and fresh controls.")
+    generate.add_argument("source", type=Path, nargs="+")
+    generate.add_argument("--output", type=Path, required=True)
+    generate.add_argument("--heldout", action="store_true", help="Only accept evaluation decks. Never fit these samples.")
+    generate.add_argument("--rules", type=Path, help="Restrict interventions to an existing proposal.")
+    generate.set_defaults(run=prepare)
+    train = commands.add_parser("fit", help="Rank verified changes in match outcome using paired training games.")
+    for name in ("cases", "control", "alternative", "output"):
+        train.add_argument(name, type=Path)
+    train.set_defaults(run=fit)
+    test = commands.add_parser("evaluate", help="Test only the proposed table against the installed model.")
+    test.add_argument("proposal", type=Path)
+    test.set_defaults(run=evaluate)
+    loop = commands.add_parser("cycle", help="Mine, replay, fit, and independently test a local proposal.")
+    loop.add_argument("source", type=Path, nargs="+")
+    loop.set_defaults(run=cycle)
+    for sub in (test, loop):
+        sub.add_argument("--output", type=Path, required=True)
+        sub.add_argument("--jobs", type=int, default=4)
+        sub.add_argument("--baseline", default="HEAD")
+        sub.add_argument("--seeds", type=int, nargs="+", required=True)
+        sub.add_argument("--focus", action="store_true", help="Pair each exposed holdout deck with an independent rival.")
+    args = parser.parse_args()
+    args.run(args)
+
+
+if __name__ == "__main__":
+    main()
