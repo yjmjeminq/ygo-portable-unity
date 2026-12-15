@@ -6,9 +6,9 @@ Run the fixed scenarios through the hidden Unity batch launcher.
 python Tools/benchmark_duel_ai.py fixed-scenarios --fixed-regressions
 ```
 
-The launcher copies the versioned fixtures and pinned duel data to an isolated Unity worker. `YGO_AI_REGRESSION_OUT` selects the local output directory when invoking the editor entry point directly. `YGO_AI_REGRESSION_CASES` accepts an optional comma-separated list of case IDs. The default run checks all six cases. A failed gate, missing prompt, native retry, script error, mismatched hash, or exhausted response or time budget returns a nonzero editor exit code.
+The launcher copies the versioned fixtures and pinned duel data to an isolated Unity worker. `YGO_AI_REGRESSION_OUT` selects the local output directory when invoking the editor entry point directly. `YGO_AI_REGRESSION_CASES` accepts an optional comma-separated list of case IDs. The default run checks six archived replays and two native scenarios. A failed gate, missing prompt, native retry, script error, mismatched hash, or exhausted response or time budget returns a nonzero editor exit code.
 
-Each fixture contains four exact native seeds, ordered main and extra deck code arrays, the accepted original prefix, the expected prompt at the release boundary, and original benchmark provenance. Prefix responses are checked against native turn, phase, player, message and hint before submission. After the boundary, the current Smart AI chooses every action and target for both players with replay-backed combo planning enabled.
+Each archived fixture contains four exact native seeds, ordered main and extra deck code arrays, the accepted original prefix, the expected prompt at the release boundary, and original benchmark provenance. Prefix responses are checked against native turn, phase, player, message and hint before submission. After the boundary, the current Smart AI chooses every action and target for both players with replay-backed combo planning enabled.
 
 | ID | Historical match | Release step | Required native behavior |
 | --- | --- | ---: | --- |
@@ -18,6 +18,8 @@ Each fixture contains four exact native seeds, ordered main and extra deck code 
 | snake | m2/s5/c1 | 107 | Nurse + Gift Card produces a real native T6 win. |
 | monarch | m1/s12/c1 | 15 | Preserve the Prime/Pantheism setup and retain both Tribute Summoned Erebus and active Domain. |
 | connector | m3/s16/c0 | 50 | Use the legal graveyard revival in defense after hidden Ash interrupted the summon; preserve LP and the recorded hand/Extra/graveyard payoff. |
+
+The native cases are defined in `Assets/Scripts/Editor/AiFixedScenarioRegression.cs`. The `solemn-strike-summon-owner` case tests that Solemn Strike negates an opposing summon and leaves the player's Cyber Dragon alone. The `predaprimitive-own-fusion` case checks that the AI keeps its live Fusion monster.
 
 `manifest.json` pins fixture bytes, `ygoengine.dll`, native card properties, Lua scripts, Korean card text, and effect categories. The historical arrays stay inside their original signed-off fixtures. The same IDs were reused for new decks. Each entry in `presetPins` separately checks the corresponding base preset from `opponents_db.json` at revision `d5eb810` using SHA-256 over UTF-8 comma-separated decimal main codes, a vertical bar, and comma-separated extra codes in original order. Review preset changes before updating those pins. Regenerate a prefix only if the historical input itself changes. The Free Duel override has a separate check in `Tools/audit_free_duel.py`. `sourceInputSha256` identifies the original full benchmark capture.
 

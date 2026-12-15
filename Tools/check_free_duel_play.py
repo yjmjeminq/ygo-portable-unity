@@ -1,4 +1,4 @@
-"""Run the real NPC in Unity Play Mode with a passive player's inputs and isolated saves."""
+"""Run the live NPC in Unity Play Mode with isolated saves and scripted player inputs."""
 import argparse
 import os
 from pathlib import Path
@@ -18,6 +18,8 @@ def main():
     parser.add_argument("--unity", type=Path, default=Path("C:/Program Files/Unity/Hub/Editor") / version / "Editor/Unity.exe")
     parser.add_argument("--decks", nargs="+", type=int, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--active-starter", help="Use Normal AI on the player's starter ID, e.g. archetype-00dd.")
+    parser.add_argument("--player-first", action="store_true", help="Make the player go first and check the NPC as seat 1.")
     args = parser.parse_args()
     unity = args.unity.resolve(strict=True)
     output = args.output.resolve()
@@ -44,7 +46,8 @@ def main():
             target = output / str(deck)
             target.mkdir()
             env = dict(os.environ, YGO_PLAYCHECK_OUTPUT=str(target), YGO_PLAYCHECK_PROFILE=profile,
-                       YGO_PLAYCHECK_DECK=str(deck))
+                       YGO_PLAYCHECK_DECK=str(deck), YGO_PLAYCHECK_STARTER=args.active_starter or "",
+                       YGO_PLAYCHECK_FIRST="1" if args.player_first else "0")
             log = target / "unity.log"
             cmd = [str(unity), "-batchmode", "-force-d3d11", "-projectPath", str(worker),
                    "-executeMethod", "YGOPortable.Editor.FreeDuelPlayCheck.Run", "-logFile", str(log)]

@@ -17,13 +17,13 @@ namespace YGOPortable.Editor
     {
         private const string Active = "FreeDuelPlayCheck";
         private static string Output => Environment.GetEnvironmentVariable("YGO_PLAYCHECK_OUTPUT");
-        private static double _deadline, _next;
+        private static double _deadline, _next, _captureResultAt;
         private static GameAppController _app;
         private static DuelSession _match;
         private static TacticalAI _human;
         private static DuelPrompt _previous;
         private static int _npcPrompts, _playerInputs, _peakBoard;
-        private static bool _captured;
+        private static bool _captured, _activePlayer;
         private static readonly BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
 
         static FreeDuelPlayCheck() => EditorApplication.playModeStateChanged += StateChanged;
@@ -83,22 +83,28 @@ namespace YGOPortable.Editor
                 if (_app == null || !CollectionProgress.Initialized) return;
                 if (_match == null)
                 {
-                    if (!CollectionProgress.TryChooseStarter(CollectionProgress.Starters[0].Id, out var player, out string error))
+                    string starter = Environment.GetEnvironmentVariable("YGO_PLAYCHECK_STARTER");
+                    _activePlayer = !string.IsNullOrWhiteSpace(starter);
+                    if (!_activePlayer) starter = CollectionProgress.Starters[0].Id;
+                    if (!CollectionProgress.TryChooseStarter(starter, out var player, out string error))
                         throw new InvalidOperationException(error);
                     int id = int.Parse(Environment.GetEnvironmentVariable("YGO_PLAYCHECK_DECK"));
                     var deck = OpponentDeckLevels.FreeDuelRoster.First(d => d.id == id);
                     _app.ShowScreen(AppScreen.MainMenu);
-                    _app.StartDuelMatch(DeckRepository.GetCharacter(deck.charId), deck, player, playerGoesFirst: false);
+                    bool first = Environment.GetEnvironmentVariable("YGO_PLAYCHECK_FIRST") == "1";
+                    _app.StartDuelMatch(DeckRepository.GetCharacter(deck.charId), deck, player, playerGoesFirst: first);
                     _match = Field<DuelSession>("_session");
                     var ai = Field<TacticalAI>("_ai");
                     if (_match == null || ai?.Difficulty != AIDifficulty.Master || !ai.UsesTrainedPolicy ||
+                        _match.AiPlayerIndex != (first ? 1 : 0) ||
                         _match.OwnCharacter((byte)_match.AiPlayerIndex) != deck.charId ||
                         _match.OwnCharacter((byte)_match.HumanPlayerIndex) != 0 ||
                         _match.OwnAce((byte)_match.AiPlayerIndex) != deck.sigCard ||
                         deck.seriesIdx is 1 or 2 && !OpponentDeckLevels.IsEraRecipe(Field<PresetDeckInfo>("_activeOppDeck")))
                         throw new InvalidOperationException("Wrong live NPC profile or free duel recipe.");
-                    _human = new TacticalAI();
-                    Debug.Log($"[FREE PLAY] deck={id} char={deck.charId} series={deck.seriesIdx} master={ai.Difficulty}.");
+                    _human = new TacticalAI { Difficulty = AIDifficulty.Normal };
+                    Debug.Log($"[FREE PLAY] deck={id} char={deck.charId} series={deck.seriesIdx} master={ai.Difficulty} " +
+                        $"player={player.name} first={first} active={_activePlayer}.");
                     return;
                 }
 
@@ -108,6 +114,9 @@ namespace YGOPortable.Editor
                 if (_match.IsFinished)
                 {
                     if (!Field<bool>("_resultShown")) return;
+                    // The result panel uses final LP immediately. The field still counts down.
+                    if (_captureResultAt == 0) _captureResultAt = now + 1;
+                    if (now < _captureResultAt) return;
                     Capture("result");
                     Debug.Log($"[FREE PLAY] completed turns={_match.TurnNumber} winner={_match.Winner} " +
                         $"npc={_match.AiPlayerIndex} prompts={_npcPrompts} playerInputs={_playerInputs} " +
@@ -143,10 +152,10 @@ namespace YGOPortable.Editor
                     }
                     return;
                 }
-                // Deliberately passive opponent. This checks integration, not competitive performance.
-                byte[] answer = prompt.messageType == YgoConstants.MSG_SELECT_IDLECMD && prompt.canEp
+                // This checks integration, not competitive performance. Default to a passive player.
+                byte[] answer = !_activePlayer && prompt.messageType == YgoConstants.MSG_SELECT_IDLECMD && prompt.canEp
                     ? BitConverter.GetBytes(7)
-                    : prompt.messageType == YgoConstants.MSG_SELECT_CHAIN && !prompt.forced
+                    : !_activePlayer && prompt.messageType == YgoConstants.MSG_SELECT_CHAIN && !prompt.forced
                         ? BitConverter.GetBytes(-1) : _human.ComputeResponse(_match, prompt);
                 if ((bool)typeof(GameAppController).GetMethod("TrySubmitHumanModalResponse", Private)
                     .Invoke(_app, new object[] { _match, prompt, answer })) _playerInputs++;
