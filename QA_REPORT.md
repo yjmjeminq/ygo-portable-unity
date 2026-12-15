@@ -1,5 +1,22 @@
 # GX UI 검수
 
+## 2026-12-15 프리 듀얼 NPC 시대 제한과 전술 회귀
+
+Windows Unity 6000.3.27f1의 배치 검사 결과다. 로그 위치는 `Logs/FreeDuel20261215/`다.
+
+| 검사 | 결과 | 로그 |
+| --- | --- | --- |
+| 상대 선택, 검색과 덱 접근 | 106명 579덱. VRAINS 27명 151덱은 원본과 일치 | unity-opponent.log, unity-collection.log |
+| 플레이어 링크 덱으로 GX 상대전 시작·재대전 | NPC 덱 교체, 플레이어 엑스트라 덱 보존, Master 에이스 전달 및 입력 검사 통과 | unity-duel-interaction.log |
+| 전술, 체인 및 전투 | Unity 검증 통과. 별도 네이티브 실행기 92/92 | unity-tactics-final.log, ai-diagnostic-7.log |
+| 고정 상황 | 8/8. 과거 입력 파일은 그대로 유지하고 현재 프리셋 12개의 순서를 별도 해시로 검증 | unity-fixed-reviewed.log |
+| 잭 50160, 아스카 51071 | 각 6개 초동에서 싱크로 5회, 의식 3회. 각 4판에서 재시도·스크립트 오류·상한 종료 0건 | unity-jack.log, unity-asuka.log |
+| 5D’s 캠페인 회귀 | 37화 182장면, 네이티브 초동 15건 통과 | unity-5ds.log |
+
+`python -B -X utf8 Tools/audit_free_duel.py`로 덱 ID, 장수, 금지 유형, 스크립트, 에이스와 주요 소재를 점검했다. 428개 모두 통과했다. GX 엑스트라에 싱크로, GX 메인에 펜듈럼, 5D’s 엑스트라에 링크, 5D’s 사이드에 엑시즈를 각각 주입한 네 건은 모두 거부됐다. 발매 연도나 모든 효과의 발동 조건을 증명하는 검사는 아니다. Windows와 iOS 대상 C# 컴파일을 확인했다. 배치 검사는 화면을 렌더링하지 않았다. Play Mode 화면·기기 입력, 설치 패키지 및 모바일 실기기 검증은 남아 있다.
+
+## 과거 GX 화면 검수
+
 ## 수정 전후
 
 | 화면 | 캡처에서 확인한 변경 |

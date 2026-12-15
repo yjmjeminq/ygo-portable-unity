@@ -127,11 +127,21 @@ namespace YGOPortable.Editor
                 "Free Duel must show the approved GX, 5D's, and VRAINS roster.");
             foreach (var opponent in opponents)
             {
-                var decks = OpponentDeckLevels.GetDecks(opponent.id);
+                var original = OpponentDeckLevels.GetDecks(opponent.id);
+                var decks = OpponentDeckLevels.GetFreeDuelDecks(opponent.id);
+                Require(original.Select(deck => deck.id).SequenceEqual(decks.Select(deck => deck.id)),
+                    $"Free Duel lost a level for {opponent.name}.");
+                Require(opponent.seriesIdx == 5 ? original.SequenceEqual(decks) :
+                    decks.All(deck => deck.seriesIdx == opponent.seriesIdx && OpponentDeckLevels.IsEraRecipe(deck)),
+                    $"Free Duel era or VRAINS isolation failed for {opponent.name}.");
                 Require(CollectionProgress.GetUnlockedDeckCount(opponent.id) == decks.Count &&
                     decks.All(deck => CollectionProgress.IsOpponentDeckUnlocked(opponent.id, deck.id)),
                     $"Some decks for {opponent.name} require a prior win.");
             }
+            var (training, holdout) = DuelAiTraining.TrainingPools();
+            Require(!training.Select(d => d.id).Intersect(holdout.Select(d => d.id)).Any() &&
+                OpponentDeckLevels.FreeDuelRoster.All(d => training.Contains(d) || holdout.Contains(d)),
+                "Live Free Duel recipes are missing from the disjoint training and validation pools.");
             foreach (var blocked in opponentsWithDecks.Except(opponents))
             {
                 Require(!CollectionProgress.IsOpponentUnlocked(blocked.id) &&

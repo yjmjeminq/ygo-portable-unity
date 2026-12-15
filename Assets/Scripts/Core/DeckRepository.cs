@@ -226,6 +226,7 @@ namespace YGOPortable.Core
                 }
             }
 
+            OpponentDeckLevels.LoadFreeDuelRecipes(streamingAssetsPath);
             _userDeckDir = Path.Combine(persistentDataPath, "Decks");
             LoadUserDecks(seedDefaultDecks);
             Debug.Log($"[DeckRepository] Loaded {Characters.Count} chars, {PresetDecks.Count} preset decks, {UserDecks.Count} user decks.");

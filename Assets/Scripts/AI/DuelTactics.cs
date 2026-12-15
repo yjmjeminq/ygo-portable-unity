@@ -739,7 +739,7 @@ namespace YGOPortable.AI
                 dragon.attack - defender.attack >= own.lp && reducedAttack - defender.attack < own.lp;
         }
 
-        private static bool IsProtectedCyberEternity(LiveCardState card, PlayerFieldSnapshot controller) =>
+        internal static bool IsProtectedCyberEternity(LiveCardState card, PlayerFieldSnapshot controller) =>
             card is { code: CyberEternityDragon, IsFaceUp: true, effectsDisabled: false } &&
             controller.grave.Any(c => (c.type & YgoConstants.TYPE_FUSION) != 0 && c.race == YgoConstants.RACE_MACHINE);
 
@@ -1395,6 +1395,8 @@ namespace YGOPortable.AI
         {
             if (!ResponseNegates.Contains(response.code) || duel.CurrentChain.LastOrDefault() is not
                 { negated: false } source || source.triggerPlayer == prompt.playerId) return 0;
+            var plan = new DuelDeckStrategy.OpponentPlan(duel.Players[1 - prompt.playerId]);
+            if (plan.KeyPlay(source.code)) return response.code == AshBlossom ? 4.5f : 3.6f;
             if (response.code == AshBlossom)
             {
                 if (source.code is OriginalSinfulSpoils or MaxxC or DuelAiPolicy.BrandedFusion or DuelAiPolicy.FusionDestiny or
@@ -1768,6 +1770,10 @@ namespace YGOPortable.AI
                 duel.CurrentPhase is YgoConstants.PHASE_MAIN1 or YgoConstants.PHASE_BATTLE;
 
             if (canAttack && DuelCombat.FindNightmarePainTarget(duel.Players[prompt.playerId], rival, card.code, card.atk, 1) != null)
+                return (int)YgoConstants.POS_FACEUP_ATTACK;
+            if (canAttack && card.code == DuelAiPolicy.Vishnu &&
+                duel.SelectionChainLink is { } ritual && DuelAiPolicy.IsRitualSpell(ritual.code) &&
+                DuelCombat.ProjectVishnu(duel, prompt.playerId, out bool lethal) && lethal)
                 return (int)YgoConstants.POS_FACEUP_ATTACK;
             if (canAttack && DuelCombat.CanAddVisibleLethalAttacker(duel, prompt.playerId, card))
                 return (int)YgoConstants.POS_FACEUP_ATTACK;

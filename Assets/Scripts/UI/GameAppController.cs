@@ -659,7 +659,7 @@ namespace YGOPortable.UI
                 _activeStoryEpisode = null;
                 _activeTournament = null;
                 _activeTagForce = null;
-                oppDeck = OpponentDeckLevels.GetDecks(oppChar.id).First(deck => deck.id == oppDeck.id);
+                oppDeck = OpponentDeckLevels.GetFreeDuelDecks(oppChar.id).First(deck => deck.id == oppDeck.id);
             }
             var duelDeck = myDeck;
             bool forcedStoryDeck = isBeyondDestiny || isStoryDuel && _storyMode.IsGxRpg && _activeStoryEpisode.forcedPlayerDeckId != 0;
@@ -750,6 +750,7 @@ namespace YGOPortable.UI
                 ShowDuelStartFailure(isStoryDuel, "듀얼을 시작하지 못했습니다.", isTournamentDuel, isRankedDuel, isTagForceDuel);
                 return;
             }
+            if (!isCampaignMatch) _session.SetAiAces(0, oppDeck.sigCard);
             if (ridingMachine != null)
                 _session.RecordRidingLaunch(ridingMachine, isBeyondDestiny ? _beyondDestinyDuelist : "카이");
             if (isStoryDuel && !CollectionProgress.TryConsumeRaidSupports(_activeStoryPlan.Supports, raid.HasValue, out string error))
@@ -1302,7 +1303,7 @@ namespace YGOPortable.UI
             yield return new WaitForSeconds(0.3f);
 
             var oppChar = CollectionProgress.AvailableOpponents.FirstOrDefault();
-            var oppDeck = oppChar == null ? null : OpponentDeckLevels.GetDecks(oppChar.id)
+            var oppDeck = oppChar == null ? null : OpponentDeckLevels.GetFreeDuelDecks(oppChar.id)
                 .FirstOrDefault(deck => CollectionProgress.IsOpponentDeckUnlocked(oppChar.id, deck.id));
             var myDeck = DeckRepository.UserDecks.FirstOrDefault();
             if (oppChar != null && oppDeck != null && myDeck != null)

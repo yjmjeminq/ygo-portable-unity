@@ -30,7 +30,7 @@ PROJECT = Path(__file__).resolve().parents[1]
 WORKFLOW = "ios-ipa-windows-export.yml"
 BUNDLE_ID = "com.ygoportable.lotd"
 KOREA_TIME = datetime.timezone(datetime.timedelta(hours=9))
-ROSTER_FILES = ("opponents_db.json", "opponent_deck_levels.json")
+ROSTER_FILES = ("opponents_db.json", "opponent_deck_levels.json", "free_duel_decks.json")
 LIGHT_IPA_LIMIT = 1_000_000_000
 
 

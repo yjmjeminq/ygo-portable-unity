@@ -52,6 +52,53 @@ namespace YGOPortable.AI
             }
         }
 
+        // Only face-up fields, graveyards and public chains are evidence. Never classify the opponent's list.
+        internal readonly struct OpponentPlan
+        {
+            private readonly int _graveEngines, _synchro, _fusion, _spells, _traps;
+            internal bool GraveEngine => _graveEngines >= 2;
+            internal bool Synchro => _synchro >= 2;
+            internal bool Fusion => _fusion >= 2;
+            internal bool SpellHeavy => _spells >= 3;
+            internal bool TrapHeavy => _traps >= 2;
+
+            internal OpponentPlan(PlayerFieldSnapshot rival)
+            {
+                int grave = 0, synchro = 0, fusion = 0, spells = 0, traps = 0;
+                foreach (var card in rival.mzone) if (card?.IsFaceUp == true) Observe(card.code);
+                foreach (var card in rival.szone) if (card?.IsFaceUp == true) Observe(card.code);
+                foreach (var card in rival.grave) Observe(card.code);
+                _graveEngines = grave;
+                _synchro = synchro;
+                _fusion = fusion;
+                _spells = spells;
+                _traps = traps;
+
+                void Observe(uint code)
+                {
+                    if (CardDatabase.Get(code) is not { } info) return;
+                    if (info.IsSpell) spells++;
+                    if (info.IsTrap) traps++;
+                    // Infernity, Synchron, Resonator, Blackwing, HERO and Cyber Dragon.
+                    bool revival = IsArchetype(info, 0x0b) || code is 63977008 or 66141736;
+                    if (revival || DuelAiPolicy.HasGraveyardValue(info)) grave++;
+                    if ((info.type & YgoConstants.TYPE_SYNCHRO) != 0 || IsArchetype(info, 0x1017) ||
+                        IsArchetype(info, 0x57) || IsArchetype(info, 0x33) || code == 91351370) synchro++;
+                    if ((info.type & YgoConstants.TYPE_FUSION) != 0 || IsArchetype(info, 0x8) ||
+                        IsArchetype(info, 0x1093) || code is DuelAiPolicy.PowerBond or DuelAiPolicy.MiracleFusion) fusion++;
+                }
+            }
+
+            internal bool KeyPlay(uint code) => code switch
+            {
+                77075360 or 34761841 or DuelAiPolicy.BrandedFusion or DuelAiPolicy.FusionDestiny => true,
+                63977008 or 62991792 or 66141736 or 91351370 => Synchro || GraveEngine,
+                99177923 or 56209279 or 66957584 => GraveEngine,
+                40044918 or 40044919 or 23893227 or 22908820 or 18094166 => Fusion,
+                _ => false,
+            };
+        }
+
         private static Profile GetProfile(DuelSession duel, byte player)
         {
             var deck = duel.StartingMainDeck(player);

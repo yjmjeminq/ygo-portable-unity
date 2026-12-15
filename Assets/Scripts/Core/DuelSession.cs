@@ -324,6 +324,7 @@ namespace YGOPortable.Core
         private sealed class PlanningReplay
         {
             internal uint[] firstDeck, firstExtra, secondDeck, secondExtra;
+            internal uint playerAce, opponentAce;
             internal ulong[] seed;
             internal bool first;
             internal int startingLp;
@@ -360,6 +361,19 @@ namespace YGOPortable.Core
         public int TurnPlayer { get; private set; }
         internal int TurnInterruptions { get; private set; }
         internal bool HasResolvedDrollThisTurn { get; private set; }
+        private uint _playerAce, _opponentAce;
+        internal uint OwnAce(byte player) => player == HumanPlayerIndex ? _playerAce : _opponentAce;
+
+        // The arguments follow StartNewDuel's deck order even when the player goes second.
+        internal void SetAiAces(uint playerAce, uint opponentAce)
+        {
+            _playerAce = playerAce;
+            _opponentAce = opponentAce;
+            if (_planningReplay == null) return;
+            _planningReplay.playerAce = playerAce;
+            _planningReplay.opponentAce = opponentAce;
+        }
+
         internal IReadOnlyList<uint> StartingMainDeck(byte player) => _startingMainDecks?[player] ?? Array.Empty<uint>();
         internal int StartingExtraCount(byte player) => _startingExtraCounts?[player] ?? 0;
         public int CurrentPhase { get; private set; }
@@ -401,6 +415,9 @@ namespace YGOPortable.Core
         private readonly int[] _summonedMonsters = new int[2];
         private readonly HashSet<(byte Controller, uint Sequence)> _pendingSpecialSummons = new();
         internal int SummonedMonstersThisTurn(byte player) => _summonedMonsters[player];
+        private readonly HashSet<(byte Controller, uint Sequence)> _fromExtra = new();
+        internal bool WasSummonedFromExtra(LiveCardState card) =>
+            card?.IsFaceUp == true && _fromExtra.Contains((card.controller, card.sequence));
         internal bool HasSpentBaronneNegate(LiveCardState card) => _spentBaronneNegates.Contains((card.controller, card.sequence));
         internal bool HasGrantedDirectAttackLethal(byte player)
         {
@@ -525,6 +542,8 @@ namespace YGOPortable.Core
             _usedSharedTurnEffects?.Clear();
             _usedSharedTurnActivations?.Clear();
             _spentBaronneNegates.Clear();
+            _playerAce = _opponentAce = 0;
+            _fromExtra.Clear();
             _directAttackGrant = null;
             ResetSummonTracking();
             _temporaryAttackers?.Clear();
@@ -728,6 +747,7 @@ namespace YGOPortable.Core
                     if (CannotRestore()) yield break;
                 }
                 if (!started) yield break;
+                copy.SetAiAces(replay.playerAce, replay.opponentAce);
                 foreach (var response in responses)
                 {
                     if (sliceDue()) yield return null;
@@ -1454,22 +1474,36 @@ namespace YGOPortable.Core
         {
             bool firstSpent = SpentAtSource(move);
             bool secondSpent = SpentAtSource(partner);
+            bool firstExtra = FromExtra(move), secondExtra = FromExtra(partner);
             ClearSlots(move);
             if (partner != null) ClearSlots(partner);
             if (firstSpent) TransferSpentNegate(move);
             if (secondSpent) TransferSpentNegate(partner);
 
+            if (firstExtra) _fromExtra.Add((move.toCon, move.toSeq));
+            if (secondExtra) _fromExtra.Add((partner.toCon, partner.toSeq));
+
+            // Moving between monster zones keeps the summon origin. Revival and setting reset it.
+            bool FromExtra(CardMoveEvent card) => card is { toLoc: YgoConstants.LOCATION_MZONE } &&
+                (card.toPos & YgoConstants.POS_FACEUP) != 0 &&
+                (card.fromLoc == YgoConstants.LOCATION_EXTRA || card.fromLoc == YgoConstants.LOCATION_MZONE &&
+                    _fromExtra.Contains((card.fromCon, card.fromSeq)));
             bool SpentAtSource(CardMoveEvent card) => card is { code: BaronneCode, fromLoc: YgoConstants.LOCATION_MZONE } &&
                 (card.fromPos & YgoConstants.POS_FACEUP) != 0 && _spentBaronneNegates.Contains((card.fromCon, card.fromSeq));
             void ClearSlots(CardMoveEvent card)
             {
                 if (card.fromLoc == YgoConstants.LOCATION_MZONE)
                 {
+                    _fromExtra.Remove((card.fromCon, card.fromSeq));
                     _spentBaronneNegates.Remove((card.fromCon, card.fromSeq));
                     if (card.toLoc != card.fromLoc || card.toCon != card.fromCon || card.toSeq != card.fromSeq)
                         _pendingSpecialSummons.Remove((card.fromCon, card.fromSeq));
                 }
-                if (card.toLoc == YgoConstants.LOCATION_MZONE) _spentBaronneNegates.Remove((card.toCon, card.toSeq));
+                if (card.toLoc == YgoConstants.LOCATION_MZONE)
+                {
+                    _fromExtra.Remove((card.toCon, card.toSeq));
+                    _spentBaronneNegates.Remove((card.toCon, card.toSeq));
+                }
             }
             void TransferSpentNegate(CardMoveEvent card)
             {

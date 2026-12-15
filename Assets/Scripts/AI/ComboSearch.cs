@@ -36,7 +36,7 @@ namespace YGOPortable.AI
         private static readonly HashSet<uint> HandDisruption = new()
         {
             14558127, 23434538, 97268402, 10045474, 24224830, 73642296, 27204311, 94145021,
-            42141493, 59438930, 38814750, 10443957, PhotonJumper, 52038441, 84192580, 87126721,
+            42141493, 59438930, 38814750, PhotonJumper, 52038441, 84192580, 87126721,
         };
 
         // High-impact boss / omni-negate / floodgate endboard monsters (best for Turn 1 / setup)
@@ -275,11 +275,13 @@ namespace YGOPortable.AI
                         defense = Math.Max(defense, monster.defense);
                     rank = Math.Max(rank, LinkComboPolicy.Rank(monster.code));
                     if (!monster.effectsDisabled && CardDatabase.Get(monster.code) is CardInfo card &&
-                    (HasFieldInteraction(card) || DuelTactics.CanNegateWithIllusionOfChaos(monster, own, rival)) &&
-                    (card.code != Machinex || hasContract || monster.overlayCodes.Count >= 2))
+                        (HasFieldInteraction(card) || DuelTactics.CanNegateWithIllusionOfChaos(monster, own, rival)) &&
+                        (card.code != Machinex || hasContract || monster.overlayCodes.Count >= 2) &&
+                        (!NeedsInteractionCost(card.code) || DuelAiPolicy.HasReadyMonsterInteraction(
+                            duel, player, monster, card, inspectPrivateCards: true)))
                     {
                         interaction++;
-                    HasSetup |= card.IsExtra || (card.type & YgoConstants.TYPE_RITUAL) != 0;
+                        HasSetup |= card.IsExtra || (card.type & YgoConstants.TYPE_RITUAL) != 0;
                     }
                 }
                 exposedToBattleLethal |= monsters == 0 && rivalAttackTotal >= own.lp ||
@@ -301,6 +303,9 @@ namespace YGOPortable.AI
         }
 
         // Material banishment and negating a monster revived on your own field do not interrupt the opponent.
+        private static bool NeedsInteractionCost(uint code) => code is DuelAiPolicy.Vishnu or 84815190 or
+            10443957 or 48546368 or 44665365 or 27548199 or 37818794 or 79559912 or 4280258 or 33198837;
+
         private static bool HasFieldInteraction(CardInfo card) => LinkComboPolicy.IsInteractive(card) &&
             CardDatabase.GetArchetypeCollectionKey(card) is not
                 (JunkAnchor or JunkSynchron or 14558127 or 23434538 or 42141493 or 97268402 or 59438930 or 73642296 or 94145021);
@@ -1201,7 +1206,8 @@ namespace YGOPortable.AI
                 (prompt.allowedPositions & YgoConstants.POS_FACEUP_ATTACK) != 0 &&
                 duel.CurrentPhase == YgoConstants.PHASE_MAIN1 && duel.TurnNumber > 1 &&
                 duel.TurnPlayer == prompt.playerId && CardDatabase.Get(prompt.promptCardCode) is { atk: > 0 } monster &&
-                DuelCombat.CanTestLethalPosition(duel, prompt.playerId, monster.atk))
+                (DuelCombat.CanTestLethalPosition(duel, prompt.playerId, monster.atk) ||
+                 monster.code == DuelAiPolicy.Vishnu && DuelCombat.ProjectVishnu(duel, prompt.playerId, out _)))
             {
                 // Test the actual Battle Phase before spending a potential defender as an attacker.
                 alternatives = new[] { (int)YgoConstants.POS_FACEUP_ATTACK };
@@ -1372,7 +1378,9 @@ namespace YGOPortable.AI
             var style = DuelDeckStrategy.For(duel, player);
             bool controlsResources = style != DuelDeckStyle.Development;
             bool rivalHeavyBoard = breakingBoard && (opposingMonsters >= 2 || rival.mzone.Any(m => m?.IsFaceUp == true && Math.Max(m.attack, m.defense) >= 2400));
-            bool rivalUsesGrave = rival.grave.Count >= 4;
+            var matchup = master ? new DuelDeckStrategy.OpponentPlan(rival) : default;
+            bool rivalUsesGrave = master ? matchup.GraveEngine : rival.grave.Count >= 4;
+            uint preferredAce = master ? duel.OwnAce(player) : 0;
             bool contract = own.szone.Any(card => card?.IsFaceUp == true && !card.effectsDisabled && DddTurnPlan.IsDarkContract(card.code));
             int readyHand = master ? DuelAiPolicy.ReadyHandInterruptions(own) :
                 own.hand.Count(card => HandDisruption.Contains(card.code));
@@ -1461,13 +1469,23 @@ namespace YGOPortable.AI
                 }
                 if (card.IsLink) score += (utilityLinkOne ? .12 : card.level * .28) + (card.level >= 5 ? 1.65 : card.level >= 4 ? .55 : 0);
                 if (monster.effectsDisabled) continue;
+                if (preferredAce != 0 && monster.code == preferredAce)
+                {
+                    // A label alone must not displace a starter or turn two available attacks into one.
+                    if (readyInteraction || availableRemoval || !breakingBoard && monster.attack >= 2400 &&
+                        monster.attack > rivalMaxAtk && !NeedsInteractionCost(monster.code)) score += .20;
+                    preferredAce = 0;
+                }
                 if (style == DuelDeckStyle.Lock && DuelDeckStrategy.IsKeyPiece(monster.code)) score += 1.2;
                 if (!breakingBoard && monster.code == SignatureTurnPlan.ScarredDragonArchfiend) score += .7;
                 if (monster.code == Machinex && (contract || monster.overlayCodes.Count >= 2))
                     score += 1.7 + .26 * Math.Min(3, opposingMonsters);
                 else if (monster.code == Siegfried) score += 1.65 + .36 * Math.Min(3, opposingSpells);
                 else if (Tier1EndboardBosses.Contains(monster.code))
-                    score += breakingBoard ? 1.55 : 2.22;
+                {
+                    if (!master || !NeedsInteractionCost(monster.code) || readyInteraction)
+                        score += breakingBoard ? 1.55 : 2.22;
+                }
                 else if (DuelTactics.CanNegateWithIllusionOfChaos(monster, own, rival))
                     score += breakingBoard ? .85 : 1.62;
                 else if (genericInteraction)
@@ -1485,8 +1503,14 @@ namespace YGOPortable.AI
                 // Matchup / situation-adaptive bonus:
                 if (GoingSecondFinishers.Contains(monster.code))
                     score += rivalHeavyBoard ? 1.35 : breakingBoard ? .45 : -.45;
-                if (rivalUsesGrave && GraveyardHateBosses.Contains(monster.code))
-                    score += 0.90;
+                if (rivalUsesGrave && GraveyardHateBosses.Contains(monster.code)) score += .90;
+                if (master && readyInteraction)
+                {
+                    if (matchup.Synchro && monster.code is 50954680 or 59822133 or 4280258) score += .78;
+                    if ((matchup.Fusion || matchup.SpellHeavy) && monster.code is 33198837 or 29981921 or Siegfried)
+                        score += .82;
+                    if (matchup.TrapHeavy && monster.code is 29981921 or Siegfried) score += .63;
+                }
             }
             foreach (var monster in rival.mzone)
                 if (monster?.IsFaceUp == true) score -= Math.Max(0, monster.IsDefense ? monster.defense : monster.attack) / 4300.0;
@@ -1521,6 +1545,8 @@ namespace YGOPortable.AI
                     Mix((uint)card.attack);
                     Mix((uint)card.defense);
                     Mix(card.effectsDisabled ? 1UL : 0);
+                    if (card.location == YgoConstants.LOCATION_MZONE)
+                        Mix(duel.WasSummonedFromExtra(card) ? 1UL : 0);
                     if (card.code == 84815190) Mix(duel.HasSpentBaronneNegate(card) ? 1UL : 0);
                     foreach (uint material in card.overlayCodes) Mix(material);
                 }

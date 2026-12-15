@@ -132,6 +132,7 @@ namespace YGOPortable.Editor
                 CardDatabase.Load(streaming);
                 DeckRepository.Load(streaming, Path.Combine(Path.GetTempPath(), "ygo_link_training"), seedDefaultDecks: false);
                 var decks = DeckRepository.PresetDecks.ToDictionary(deck => deck.id);
+                foreach (var deck in OpponentDeckLevels.FreeDuelRoster) decks[deck.id] = deck;
                 var general = DuelAiPolicy.LoadIncluded() ?? throw new InvalidOperationException("Missing the general AI model.");
                 var previousPolicy = LinkComboPolicy.LoadIncluded() ?? throw new InvalidOperationException("Missing the included Link AI model.");
                 var initial = previousPolicy.CopyWeights();
@@ -609,7 +610,9 @@ namespace YGOPortable.Editor
             int pairsPerDeck, int seed, int minimumMatches = 0, int rivalOffset = 0)
         {
             var validIds = ids.Where(decks.ContainsKey).ToArray();
-            var rivals = RivalDecks.Where(decks.ContainsKey).ToArray();
+            // Keep the historical opening test stable. Full planner evaluation uses live opponents.
+            var rivals = new[] { 51199, 51379, 51071, 50169, 50359, 50019, 51439, 51879 }
+                .Where(decks.ContainsKey).ToArray();
             if (validIds.Length == 0 || rivals.Length == 0)
                 throw new InvalidOperationException("Runtime Link evaluation requires candidate and rival decks.");
             pairsPerDeck = Math.Max(pairsPerDeck, (minimumMatches + 2 * validIds.Length - 1) / (2 * validIds.Length));
@@ -691,8 +694,9 @@ namespace YGOPortable.Editor
                     throw new InvalidOperationException($"Could not start {opening.deck.title} training duel.");
                 int seat = duel.HumanPlayerIndex;
                 int comboTurn = opening.first ? 1 : 2;
-                var candidate = new TacticalAI(general, link, searchCombos: runtimePlanning);
-                var opponent = new TacticalAI(general, rivalLink, searchCombos: runtimePlanning);
+                duel.SetAiAces(opening.deck.sigCard, opening.opponent.sigCard);
+                var candidate = runtimePlanning ? TacticalAI.CreateMasterOpponent(general, link) : new TacticalAI(general, link);
+                var opponent = runtimePlanning ? TacticalAI.CreateMasterOpponent(general, rivalLink) : new TacticalAI(general, rivalLink);
                 var side = opening.first ? results.First : results.Second;
                 var teacher = runtimePlanning && plannerDecisions != null && plannerDecisions.Count < MaximumPlannerDecisions
                     ? new List<PlannerDecision>() : null;

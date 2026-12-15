@@ -369,6 +369,7 @@ namespace YGOPortable.Editor
                 CardDatabase.Load(streaming);
                 DeckRepository.Load(streaming, Path.Combine(Path.GetDirectoryName(output), "benchmark-save"), false);
                 var decks = DeckRepository.PresetDecks.ToDictionary(deck => deck.id);
+                foreach (var deck in OpponentDeckLevels.FreeDuelRoster) decks[deck.id] = deck;
                 bool gxSuite = Environment.GetEnvironmentVariable("YGO_BENCH_GX_SUITE") == "1";
                 bool gxFieldAudit = Environment.GetEnvironmentVariable("YGO_BENCH_GX_FIELD_AUDIT") == "1";
                 bool gxSelfPlay = Environment.GetEnvironmentVariable("YGO_BENCH_GX_SELF_PLAY") == "1";
@@ -635,11 +636,12 @@ namespace YGOPortable.Editor
             if (!duel.StartNewDuel(first.main, first.extra, second.main, second.extra,
                 seed: new[] { n * 29 + 101, n * 47 + 7, n * 71 + 13, n * 97 + 3 }))
                 throw new InvalidOperationException($"Could not start fixture {matchup}/{seed}.");
+            duel.SetAiAces(first.sigCard, second.sigCard);
         }
 
         private static void AuditRoster(string output, int start, int stride, Func<int, Pilot> candidate, Func<int> nativeErrors, bool captureReplays)
         {
-            var roster = DeckRepository.Characters.SelectMany(character => OpponentDeckLevels.GetDecks(character.id)).ToArray();
+            var roster = OpponentDeckLevels.FreeDuelRoster.ToArray();
             if (roster.Length < 2 || roster.Any(deck => deck.main == null || deck.main.Length is < 40 or > 60))
                 throw new InvalidOperationException("Invalid opponent deck roster.");
             var levels = roster.ToDictionary(deck => deck.id, deck => OpponentDeckLevels.GetLevel(deck.charId, deck.id));

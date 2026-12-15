@@ -464,10 +464,10 @@ namespace YGOPortable.Core
         public static bool IsOpponentCleared(int id) => _profile?.clearedOpponentIds.Contains(id) == true;
 
         public static int GetUnlockedDeckCount(int opponentId) =>
-            IsOpponentUnlocked(opponentId) ? OpponentDeckLevels.GetDecks(opponentId).Count : 0;
+            IsOpponentUnlocked(opponentId) ? OpponentDeckLevels.GetFreeDuelDecks(opponentId).Count : 0;
 
         public static bool IsOpponentDeckUnlocked(int opponentId, int deckId) =>
-            IsOpponentUnlocked(opponentId) && OpponentDeckLevels.GetDecks(opponentId).Any(deck => deck.id == deckId);
+            IsOpponentUnlocked(opponentId) && OpponentDeckLevels.GetFreeDuelDecks(opponentId).Any(deck => deck.id == deckId);
 
         public static bool IsOpponentDeckCleared(int opponentId, int deckId) =>
             FindDeckProgress(_profile, opponentId)?.clearedDeckIds.Contains(deckId) == true;
@@ -974,7 +974,7 @@ namespace YGOPortable.Core
         private static IReadOnlyList<OpponentCharacter> BuildOpponentOrder() => DeckRepository.Characters
             .Where(opponent => !opponent.isMeta2026 && FreeDuelSeries.Any(series => series.Id == opponent.seriesIdx) &&
                 (opponent.seriesIdx != GxSeriesId || !ExcludedGxFreeDuelOpponents.Contains(opponent.id)) &&
-                DeckRepository.GetDecksForCharacter(opponent.id).Any(deck =>
+                OpponentDeckLevels.GetFreeDuelDecks(opponent.id).Any(deck =>
                 deck.main?.Length >= 40 && deck.main.Length <= 60 &&
                 (deck.extra?.Length ?? 0) <= 15 && (deck.side?.Length ?? 0) <= 15))
             .OrderBy(opponent => opponent.seriesIdx)

@@ -55,6 +55,8 @@ namespace YGOPortable.Editor
             VerifyFlipOpeningAgainstSetMonster();
             VerifyTemporaryBattleTricks();
             VerifyReadyBoardValue();
+            VerifyPublicMatchupDecisions();
+            VerifyNativeMulcharmyReadiness();
             VerifyUnconfirmedLethalScore();
             VerifyNativeFieldDrawPlanning();
             VerifyNativeBattlePlanningSlices();
@@ -91,6 +93,7 @@ namespace YGOPortable.Editor
             VerifyGxResponses();
             VerifyGxSummonChoices();
             VerifyNativeBentenSearch();
+            VerifyNativeVishnuLethal();
             VerifyNativeRitualAcePreservation();
             VerifyNativeRitualWithSpareMaterials();
             VerifyNativeExtraDeckAceTrades();
@@ -1103,6 +1106,106 @@ namespace YGOPortable.Editor
                 typeof(DuelSession).GetProperty(nameof(DuelSession.TurnNumber)).SetValue(duel, turn);
                 typeof(DuelSession).GetProperty(nameof(DuelSession.CurrentPhase)).SetValue(duel, phase);
             }
+        }
+
+        private static void VerifyNativeMulcharmyReadiness()
+        {
+            foreach (uint mulcharmy in new[] { 42141493u, 84192580u, 87126721u })
+            foreach (bool setSpell in new[] { false, true })
+            {
+                uint play = setSpell ? Reinforcement : GeminiElf;
+                using var duel = YgoProjectBuilder.StartSeedMatching("Mulcharmy on an empty field",
+                    Deck(mulcharmy, play), Empty, Deck(GeminiElf), Empty, true,
+                    session => session.Players[0].hand.Any(card => card.code == mulcharmy) &&
+                        session.Players[0].hand.Any(card => card.code == play));
+                Drive(duel, IsIdle);
+                var own = duel.Players[0];
+                Require(DuelAiPolicy.ReadyHandInterruptions(own) == 1,
+                    $"Mulcharmy {mulcharmy} should count once with an empty field.");
+                SubmitIdle(duel, setSpell ? 4 : 0, play);
+                Drive(duel, IsIdle);
+                Require(duel.RetryCount == 0 && own.hand.Any(card => card.code == mulcharmy) &&
+                    (setSpell ? own.szone.Any(card => card is { IsFaceUp: false, code: Reinforcement }) :
+                        own.mzone.Any(card => card is { IsFaceUp: true, code: GeminiElf })),
+                    $"Could not establish the field for Mulcharmy {mulcharmy}, setSpell={setSpell}.");
+                Require(DuelAiPolicy.ReadyHandInterruptions(own) == 0,
+                    $"Mulcharmy {mulcharmy} still counted after occupying the field, setSpell={setSpell}.");
+            }
+        }
+
+        private static void VerifyPublicMatchupDecisions()
+        {
+            const uint junk = 63977008, soul = 62991792, archfiend = 99177923, launcher = 66957584;
+            const uint darkLaw = 58481572, twin = 74157028, rampage = 84058253, cyberEnd = 1546123;
+            using var duel = new DuelSession();
+            var own = duel.Players[0];
+            var rival = duel.Players[1];
+            own.mzone[0] = FieldMonster(darkLaw);
+            rival.hand.Add(FieldMonster(junk));
+            rival.extra.Add(FieldMonster(77075360));
+            rival.mzone[0] = FieldMonster(soul);
+            rival.mzone[0].position = YgoConstants.POS_FACEDOWN_DEFENSE;
+            rival.szone[0] = new LiveCardState { code = launcher, position = YgoConstants.POS_FACEDOWN_DEFENSE };
+            var hidden = new DuelDeckStrategy.OpponentPlan(rival);
+            Require(!hidden.Synchro && !hidden.GraveEngine && !hidden.Fusion,
+                "Private hand, Extra Deck or face-down cards influenced opponent inference.");
+            rival.mzone[0] = null;
+            rival.szone[0] = null;
+            rival.hand.Clear();
+            rival.extra.Clear();
+            rival.grave.Add(FieldMonster(junk));
+            rival.grave.Add(FieldMonster(soul));
+            var revealed = new DuelDeckStrategy.OpponentPlan(rival);
+            Require(revealed.Synchro && revealed.KeyPlay(66141736), "Public Synchron/Resonator setup was missed.");
+            rival.grave.Clear();
+            rival.grave.Add(FieldMonster(GeminiElf));
+            rival.grave.Add(FieldMonster(GeminiElf));
+            double Board() => ComboSearch.BoardValue(duel, 0, canBattle: false, master: true);
+            double ordinary = Board();
+            rival.grave.Clear();
+            rival.grave.Add(FieldMonster(archfiend));
+            rival.grave.Add(new LiveCardState { code = launcher });
+            Require(Board() > ordinary && new DuelDeckStrategy.OpponentPlan(rival).KeyPlay(archfiend),
+                "Dark Law should be worth more against public Infernity cards than inert cards.");
+            duel.CurrentChain.Add(new ChainLinkInfo { code = archfiend, triggerPlayer = 1,
+                triggerLoc = YgoConstants.LOCATION_MZONE });
+            var ash = new SelectableCardItem { code = Ash, controller = 0, location = YgoConstants.LOCATION_HAND };
+            Require(DuelTactics.ChokepointPriority(duel, new DuelPrompt { playerId = 0 }, ash) >= 4,
+                "The Infernity search did not receive priority for a live Ash response.");
+            duel.CurrentChain.Clear();
+            double before = Board();
+            duel.SetAiAces(darkLaw, 0);
+            Require(Board() > before && Board() - before < .5, "The ace preference must be a small tie-break.");
+            own.mzone[0] = FieldMonster(GeminiElf);
+            double lowBody = Board();
+            duel.SetAiAces(GeminiElf, 0);
+            Require(Board() == lowBody, "A low-stat signature card displaced a stronger starter.");
+            own.mzone[0] = null;
+            var fusion = new DuelPrompt { playerId = 0, min = 1, max = 1 };
+            foreach (uint code in new[] { rampage, twin, cyberEnd })
+                fusion.candidates.Add(new SelectableCardItem { code = code, controller = 0, location = YgoConstants.LOCATION_EXTRA });
+            rival.lp = 8000;
+            Require(DuelAiPolicy.ChooseSummonTarget(duel, fusion, DuelAiPolicy.PowerBond) == 1,
+                "Cyber Twin's two direct attacks were undervalued.");
+            rival.mzone[0] = FieldMonster(GeminiElf);
+            rival.mzone[0].position = YgoConstants.POS_FACEUP_DEFENSE;
+            rival.lp = 6000;
+            Require(DuelAiPolicy.ChooseSummonTarget(duel, fusion, DuelAiPolicy.PowerBond) == 2,
+                "Cyber End should pierce for lethal instead of attacking a defender twice.");
+            own.mzone[0] = FieldMonster(cyberEnd);
+            own.mzone[0].attack = 8000;
+            rival.mzone[1] = FieldMonster(23995346, 1);
+            var battle = new DuelPrompt { messageType = YgoConstants.MSG_SELECT_BATTLECMD, playerId = 0 };
+            battle.attackable.Add(new SelectableCardItem { code = cyberEnd, sequence = 0 });
+            Require(DuelCombat.FindLethal(duel, battle)?.Target == 0, "Piercing lethal missed the lower DEF target.");
+            own.mzone[0].effectsDisabled = true;
+            Require(DuelCombat.FindLethal(duel, battle) == null, "Negated Cyber End still dealt piercing damage.");
+            own.mzone[0] = rival.mzone[1] = null;
+            rival.szone[0] = new LiveCardState { position = YgoConstants.POS_FACEDOWN_DEFENSE };
+            rival.szone[1] = new LiveCardState { position = YgoConstants.POS_FACEDOWN_DEFENSE };
+            rival.lp = 8000;
+            Require(DuelAiPolicy.ChooseSummonTarget(duel, fusion, DuelAiPolicy.PowerBond) == 0,
+                "Rampage should clear two back-row cards without inspecting their identities.");
         }
 
         private static void VerifyReadyBoardValue()
@@ -2559,6 +2662,94 @@ namespace YGOPortable.Editor
                 duel.Players[0].grave.Any(card => card.code == benten) && searched &&
                 duel.RetryCount == 0, "Native Dakini must use Benten and resolve the resulting LIGHT Fairy search.");
             Debug.Log("[VERIFY GX AI RITUAL] Native Dakini summoned and Benten's search resolved. Retry=0");
+        }
+
+        private static void VerifyNativeVishnuLethal()
+        {
+            const uint stein = 69015963, ultimate = 23995346, hecatrice = 74968065, zeradias = 12171659, soprano = 62895219;
+            const uint vishnu = DuelAiPolicy.Vishnu, dakini = DuelAiPolicy.Dakini;
+            foreach (bool dakiniFirst in new[] { true, false })
+            {
+                // These are seat 1's first six draws for this seed and two 40-card decks. Only swap the two Ritual Monsters.
+                var deck = Deck(GeminiElf);
+                uint[] opening = { dakiniFirst ? dakini : vishnu, dakiniFirst ? vishnu : dakini,
+                    DuelAiPolicy.MachineAngelRitual, hecatrice, zeradias, soprano };
+                int[] slots = { 11, 33, 20, 4, 34, 0 };
+                for (int i = 0; i < slots.Length; i++) deck[slots[i]] = opening[i];
+                using var duel = new DuelSession(recordPlanningReplay: true);
+                Require(duel.StartNewDuel(Deck(stein), new[] { ultimate }, deck, Empty,
+                    seed: new[] { 17UL, 29UL, 71UL, 97UL }), "Could not start the native Cyber Angel duel.");
+                Drive(duel, IsIdle);
+                SubmitIdle(duel, 0, stein);
+                Drive(duel, IsIdle);
+                SubmitIdle(duel, 5, stein);
+                Drive(duel, IsIdle, ultimate);
+                duel.SubmitResponseInt(7);
+                var main = Drive(duel, IsIdle);
+                var rival = duel.Players[0];
+                Require(duel.TurnNumber == 2 && main.playerId == 1 && rival.lp == 3000 &&
+                    rival.mzone.Any(card => card is { code: ultimate, IsAttack: true }) &&
+                    rival.mzone.Any(card => card is { code: stein, IsAttack: true }) &&
+                    duel.Players[1].hand.Select(card => card.code).SequenceEqual(opening),
+                    $"Native Cyber-Stein opening changed. LP {rival.lp}, hand {string.Join(",", duel.Players[1].hand.Select(card => card.code))}.");
+
+                var master = TacticalAI.CreateMasterOpponent(DuelAiPolicy.LoadIncluded(), LinkComboPolicy.LoadIncluded());
+                duel.SetAiAces(ultimate, vishnu);
+                using (var copy = duel.ReplayForPlanning(() => false))
+                {
+                    Require(copy != null && copy.OwnAce(0) == ultimate && copy.OwnAce(1) == vishnu &&
+                        copy.Players[0].mzone.Count(copy.WasSummonedFromExtra) == 1,
+                        "Planning lost seat-specific ace or the public Extra Deck origin.");
+                }
+                var damage = new List<(LifePointChangeKind Kind, int Delta)>();
+                duel.OnLifePointChange += (player, delta, _, kind) => { if (player == 0) damage.Add((kind, delta)); };
+                bool choseVishnu = false, choseAttack = false;
+                for (int step = 0; step < 64 && !duel.IsFinished && duel.TurnNumber == 2 && duel.RetryCount == 0; step++)
+                {
+                    var prompt = duel.ActivePrompt;
+                    if (prompt == null) { duel.StepUntilPrompt(); continue; }
+                    Require(prompt.playerId == 1, $"The Cyber-Stein control unexpectedly received prompt {prompt.messageType}.");
+                    byte[] answer = master.ComputeResponse(duel, prompt);
+                    if (prompt.messageType == YgoConstants.MSG_SELECT_CARD && prompt.SelectionHint == 509)
+                    {
+                        int index = prompt.candidates.FindIndex(card => card.code == vishnu);
+                        Require(index >= 0 && prompt.candidates.Any(card => card.code == dakini) &&
+                            answer.SequenceEqual(TacticalAI.EncodePlannedSelection(prompt, index)),
+                            $"Master missed Vishnu against a Fusion and Cyber-Stein, dakiniFirst={dakiniFirst}.");
+                        choseVishnu = true;
+                    }
+                    if (prompt.messageType == YgoConstants.MSG_SELECT_POSITION && prompt.promptCardCode == vishnu)
+                    {
+                        Require(Read(answer) == YgoConstants.POS_FACEUP_ATTACK,
+                            "Vishnu stayed in Defense because Ultimate Dragon was still present before the summon trigger.");
+                        choseAttack = true;
+
+                        // Change only the position at the same native decision. The burn alone cannot win this turn.
+                        using var defense = duel.ReplayForPlanning(() => false);
+                        Require(defense?.ActivePrompt is { messageType: YgoConstants.MSG_SELECT_POSITION, promptCardCode: vishnu } &&
+                            (defense.ActivePrompt.allowedPositions & YgoConstants.POS_FACEUP_DEFENSE) != 0,
+                            "Could not restore Vishnu's alternative position.");
+                        defense.SubmitResponseInt((int)YgoConstants.POS_FACEUP_DEFENSE);
+                        var control = master.ForkForDetachedPlanning();
+                        for (int i = 0; i < 48 && !defense.IsFinished && defense.TurnNumber == 2 && defense.RetryCount == 0; i++)
+                        {
+                            if (defense.ActivePrompt is { } next) defense.SubmitResponse(control.ComputeResponse(defense, next));
+                            else defense.StepUntilPrompt();
+                        }
+                        Require(defense.RetryCount == 0 && defense.TurnNumber == 3 && !defense.IsFinished &&
+                            defense.Players[0].lp is > 0 and <= 2000 && defense.Players[0].grave.Any(card => card.code == ultimate),
+                            $"Vishnu's Defense Position control missed its expected outcome. Turn {defense.TurnNumber}, " +
+                            $"retry {defense.RetryCount}, opponent LP {defense.Players[0].lp}. " + string.Join(" | ", defense.Logs.TakeLast(8)));
+                    }
+                    duel.SubmitResponse(answer);
+                }
+                Require(choseVishnu && choseAttack && duel.IsFinished && duel.Winner == 1 && duel.TurnNumber == 2 &&
+                    duel.RetryCount == 0 && damage.SequenceEqual(new[]
+                    {
+                        (LifePointChangeKind.EffectDamage, -1000), (LifePointChangeKind.BattleDamage, -2300)
+                    }), $"Missed the turn-two Cyber Angel win, dakiniFirst={dakiniFirst}, damage={string.Join(",", damage)}. " +
+                    string.Join(" | ", duel.Logs.TakeLast(12)));
+            }
         }
 
         private static void VerifyNativeRitualAcePreservation()
@@ -4320,6 +4511,9 @@ namespace YGOPortable.Editor
                         duel.Players[0].grave.Any(card => (card.type & (YgoConstants.TYPE_RITUAL | YgoConstants.TYPE_MONSTER)) ==
                             (YgoConstants.TYPE_RITUAL | YgoConstants.TYPE_MONSTER)) == covered,
                         "The native ritual did not distinguish a Ritual Spell from the Ritual Monster protection cost.");
+                    Require(DuelAiPolicy.ReadyInteractionCount(duel, 0, inspectPrivateCards: true) == (covered ? 1 : 0) &&
+                        DuelAiPolicy.ReadyInteractionCount(duel, 0, inspectPrivateCards: false) == (covered ? 1 : 0),
+                        $"The board score misread Vishnu's public Ritual Monster cost, covered={covered}.");
                 }
                 duel.SubmitResponseInt(7);
                 Drive(duel, IsIdle);

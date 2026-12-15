@@ -17,7 +17,8 @@ namespace YGOPortable.Editor
         internal static void Run()
         {
             var opponent = OpponentDeckLevels.GetDecks(CollectionProgress.AvailableOpponents.First().id).First();
-            var player = DeckRepository.PresetDecks.First(d => d.charId != opponent.charId);
+            var player = OpponentDeckLevels.FreeDuelRoster.First(d => d.seriesIdx == 5 &&
+                d.extra.Any(code => CardDatabase.Get(code)?.IsLink == true));
             var deck = new UserDeck { name = player.title, main = player.main.ToList(), extra = player.extra.ToList() };
             var canvas = new GameObject("Duel Rematch Verification", typeof(Canvas));
             DuelFieldUI field = null;
@@ -41,6 +42,13 @@ namespace YGOPortable.Editor
                 var masterAi = (TacticalAI)FindField(controller, "_ai").GetValue(controller);
                 Require(masterAi.Difficulty == AIDifficulty.Master && masterAi.UsesTrainedPolicy && masterAi.HasLinkPolicy,
                     "The default gameplay opponent did not use Master and its included policies.");
+                var active = (PresetDeckInfo)FindField(controller, "_activeOppDeck").GetValue(controller);
+                Require(active == OpponentDeckLevels.GetFreeDuelDecks(character.id).First() &&
+                    active != opponent && OpponentDeckLevels.IsEraRecipe(active) &&
+                    masterDuel.OwnAce((byte)masterDuel.AiPlayerIndex) == active.sigCard &&
+                    masterDuel.StartingExtraCount((byte)masterDuel.HumanPlayerIndex) == player.extra.Length &&
+                    deck.extra.SequenceEqual(player.extra),
+                    "The game failed to substitute the NPC recipe or changed the unrestricted player's Extra Deck.");
                 VerifyMainPhaseTiming(controller, masterDuel);
 
                 if (GameAppController.OtherModesEnabled)

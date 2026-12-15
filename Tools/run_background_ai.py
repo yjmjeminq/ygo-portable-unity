@@ -66,7 +66,8 @@ def snapshot_previous(revision, work):
     return commit, previous, sorted(sources)
 
 
-def build_runtime(unity, bee_response, work, previous_sources, *, detached_previous=False, baseline_control=False):
+def build_runtime(unity, bee_response, work, previous_sources, *, detached_previous=False, control_commit=None):
+    baseline_control = control_commit is not None
     runtime = work / "Assembly-CSharp.dll"
     compiler = [str(unity / "NetCoreRuntime/dotnet.exe"), str(unity / "DotNetSdkRoslyn/csc.dll")]
     options = [line for line in bee_response.read_text(encoding="utf-8-sig").splitlines()
@@ -81,6 +82,11 @@ def build_runtime(unity, bee_response, work, previous_sources, *, detached_previ
         if path.parent == SCRIPTS / "AI" and baseline_control:
             contents = baseline_sources[path.name].read_bytes().replace(
                 b"namespace YGOPortable.BenchmarkPrevious", b"namespace YGOPortable.AI")
+        elif baseline_control and path == SCRIPTS / "Editor/TestDuelAiTactics.cs":
+            # The runner shares duel helpers with this suite. Its tests reference AI internals
+            # which only exist in the corresponding revision. Keep the actual evaluator current.
+            contents = subprocess.check_output(
+                ["git", "show", f"{control_commit}:{path.relative_to(ROOT).as_posix()}"], cwd=ROOT)
         else:
             contents = path.read_bytes()
         relative = path.relative_to(ROOT)
@@ -212,7 +218,7 @@ def main():
                                      json.loads((previous / name).read_text(encoding="utf-8-sig")) for name in POLICIES):
         parser.error("--baseline-control needs baseline and current policy assets to be identical.")
     runner, current = build_runtime(unity, response, output, sources, detached_previous=args.detached_both,
-                                    baseline_control=args.baseline_control)
+                                    control_commit=commit if args.baseline_control else None)
     print(f"Compiled Windows runtime and benchmark runner in {output}", flush=True)
     native = ROOT / "Assets/Plugins/x86_64/ygoengine.dll"
     worker_env = os.environ.copy()

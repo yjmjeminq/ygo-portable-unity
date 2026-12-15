@@ -26,6 +26,63 @@ namespace YGOPortable.Core
         private const string FileName = "opponent_deck_levels.json";
         private static Dictionary<int, OpponentLevels> _catalog;
 
+        private static readonly Dictionary<int, PresetDeckInfo> FreeDuelRecipes = new();
+
+        // Campaign/ranked modes and player deck imports keep the original presets. Preserve IDs for saves.
+        internal static void LoadFreeDuelRecipes(string streamingAssetsPath)
+        {
+            FreeDuelRecipes.Clear();
+            _catalog = null;
+            string path = Path.Combine(streamingAssetsPath, "free_duel_decks.json");
+            try
+            {
+                var data = JsonUtility.FromJson<OpponentsDbWrapper>(File.ReadAllText(path));
+                foreach (var deck in data?.decks ?? Array.Empty<PresetDeckInfo>())
+                {
+                    if (deck == null || !IsEraRecipe(deck) || FreeDuelRecipes.ContainsKey(deck.id))
+                    {
+                        Debug.LogError($"Invalid Free Duel recipe {deck?.id}.");
+                        continue;
+                    }
+                    FreeDuelRecipes.Add(deck.id, deck);
+                }
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
+            {
+                Debug.LogError($"Could not load Free Duel recipes: {ex.Message}");
+            }
+        }
+
+        internal static bool IsEraRecipe(PresetDeckInfo deck)
+        {
+            if (deck.seriesIdx is not (1 or 2) || deck.main?.Length is not (>= 40 and <= 60) ||
+                deck.extra?.Length is not (>= 0 and <= 15) || deck.side?.Length is not (>= 0 and <= 15) ||
+                CardDatabase.Get(deck.sigCard)?.IsMonster != true ||
+                !deck.main.Contains(deck.sigCard) && !deck.extra.Contains(deck.sigCard)) return false;
+            uint forbidden = YgoConstants.TYPE_XYZ | YgoConstants.TYPE_PENDULUM | YgoConstants.TYPE_LINK;
+            if (deck.seriesIdx == 1) forbidden |= YgoConstants.TYPE_SYNCHRO;
+            bool Allowed(uint code, bool? extra) => CardDatabase.Get(code) is { } card &&
+                (card.type & forbidden) == 0 && (!extra.HasValue || card.IsExtra == extra.Value);
+            return deck.main.All(code => Allowed(code, false)) && deck.extra.All(code => Allowed(code, true)) &&
+                deck.side.All(code => Allowed(code, null));
+        }
+
+        public static IReadOnlyList<PresetDeckInfo> GetFreeDuelDecks(int charId)
+        {
+            var levels = GetDecks(charId);
+            var character = DeckRepository.GetCharacter(charId);
+            if (character?.seriesIdx is not (1 or 2)) return levels;
+            var result = new List<PresetDeckInfo>(levels.Count);
+            foreach (var level in levels)
+                if (FreeDuelRecipes.TryGetValue(level.id, out var deck) && deck.charId == charId &&
+                    deck.seriesIdx == character.seriesIdx) result.Add(deck);
+            // Missing or invalid data must never silently restore a later summon mechanic.
+            return result;
+        }
+
+        internal static IEnumerable<PresetDeckInfo> FreeDuelRoster =>
+            CollectionProgress.AvailableOpponents.SelectMany(character => GetFreeDuelDecks(character.id));
+
         public static IReadOnlyList<PresetDeckInfo> GetDecks(int charId)
         {
             var roster = DeckRepository.GetDecksForCharacter(charId);

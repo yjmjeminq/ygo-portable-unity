@@ -31,6 +31,13 @@ namespace YGOPortable.Editor
             public int schemaVersion;
             public FilePin[] files;
             public string[] fixtures, builtInFixtures;
+            public PresetPin[] presetPins;
+        }
+
+        [Serializable] private sealed class PresetPin
+        {
+            public int id;
+            public string sha256;
         }
         [Serializable] private sealed class Deck { public int id; public uint[] main, extra; }
         [Serializable] private sealed class Response
@@ -153,7 +160,7 @@ namespace YGOPortable.Editor
                     Require(fixture != null && fixture.schemaVersion == 1 && fixture.id == Path.GetFileNameWithoutExtension(relative),
                         "Unsupported or misnamed fixture: " + relative);
                     if (filter.Length > 0 && !filter.Contains(fixture.id)) continue;
-                    results.Add(Play(fixture, general, links, output));
+                    results.Add(Play(fixture, general, links, output, manifest.presetPins));
                     if (_scriptErrors != 0) break;
                 }
                 if (_scriptErrors == 0 && (filter.Length == 0 || filter.Contains(SummonNegation)))
@@ -309,7 +316,16 @@ namespace YGOPortable.Editor
             return result;
         }
 
-        private static CaseResult Play(Fixture fixture, DuelAiPolicy general, LinkComboPolicy links, string output)
+        private static string PresetFingerprint(PresetDeckInfo preset)
+        {
+            string Codes(uint[] pile) => string.Join(",", pile.Select(code => code.ToString(CultureInfo.InvariantCulture)));
+            var data = Codes(preset.main) + "|" + Codes(preset.extra ?? Array.Empty<uint>());
+            using var hash = SHA256.Create();
+            return BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(data))).Replace("-", "").ToLowerInvariant();
+        }
+
+        private static CaseResult Play(Fixture fixture, DuelAiPolicy general, LinkComboPolicy links, string output,
+            PresetPin[] presetPins)
         {
             var result = new CaseResult { id = fixture.id, expectation = fixture.expectation };
             var clock = Stopwatch.StartNew();
@@ -325,9 +341,11 @@ namespace YGOPortable.Editor
                 foreach (var frozen in fixture.decks)
                 {
                     var current = DeckRepository.PresetDecks.SingleOrDefault(deck => deck.id == frozen.id);
-                    Require(current != null && current.main.SequenceEqual(frozen.main) &&
-                        (current.extra ?? Array.Empty<uint>()).SequenceEqual(frozen.extra),
-                        $"Fixture deck {frozen.id} differs from the current preset; review before rebasing a prefix.");
+                    // The historical deck arrays are pinned with their entire input tapes above. The game
+                    // retained their IDs across roster revisions, so check the live arrays independently.
+                    var pin = presetPins?.SingleOrDefault(item => item.id == frozen.id);
+                    Require(current != null && pin != null && PresetFingerprint(current) == pin.sha256,
+                        $"Preset {frozen.id} changed since the reviewed roster. Check the ordered deck before updating its pin.");
                 }
                 ulong n = 179426549UL + (ulong)fixture.matchup * 104729UL + (ulong)fixture.seed * 8089UL;
                 var seed = fixture.nativeSeed.Select(value => ulong.Parse(value, CultureInfo.InvariantCulture)).ToArray();

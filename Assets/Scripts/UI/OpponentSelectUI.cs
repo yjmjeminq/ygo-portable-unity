@@ -346,7 +346,7 @@ namespace YGOPortable.UI
                 {
                     bool nameHit = MatchesSearch(c.name, query) || MatchesSearch(c.bio, query) ||
                                    (c.aliases?.Any(alias => MatchesSearch(alias, query)) ?? false);
-                    bool deckHit = OpponentDeckLevels.GetDecks(c.id).Any(d => MatchesSearch(d.title, query));
+                    bool deckHit = OpponentDeckLevels.GetFreeDuelDecks(c.id).Any(d => MatchesSearch(d.title, query));
                     if (!nameHit && !deckHit) continue;
                     if (deckHit && deckMatch == null) deckMatch = c;
                 }
@@ -465,7 +465,7 @@ namespace YGOPortable.UI
                 ? _charDecks[_selectedCharDeckIdx].id : null;
             _selectedChar = c;
             _charDecks.Clear();
-            if (c != null) _charDecks.AddRange(OpponentDeckLevels.GetDecks(c.id));
+            if (c != null) _charDecks.AddRange(OpponentDeckLevels.GetFreeDuelDecks(c.id));
             _selectedCharDeckIdx = deckQuery.Length == 0
                 ? Mathf.Max(0, _charDecks.FindIndex(d => d.id == previousDeckId))
                 : Mathf.Max(0, _charDecks.FindIndex(d => MatchesSearch(d.title, deckQuery)));

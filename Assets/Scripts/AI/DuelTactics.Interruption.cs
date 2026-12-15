@@ -155,6 +155,23 @@ namespace YGOPortable.AI
             if (effect.code == NightmarePain && effect.location == YgoConstants.LOCATION_SZONE &&
                 effect.description == ((ulong)NightmarePain << 20))
                 return CanSpendForOptionalSearch(duel, prompt, projected);
+            // Preserve the last Veiler/Impermanence against incidental stat changes on a combo turn.
+            // A live starter, removal, burn, battle or explicit targeting always takes precedence.
+            if (IsTemporaryFieldNegation(effect) && !prompt.forced && duel.TurnPlayer != prompt.playerId &&
+                duel.CurrentPhase == YgoConstants.PHASE_MAIN1 && !duel.HasActiveAttack &&
+                duel.CurrentChain.LastOrDefault() is { negated: false, Resolved: false,
+                    triggerLoc: YgoConstants.LOCATION_MZONE } link && link.triggerPlayer != prompt.playerId &&
+                link.PublicTargets?.Any(target => target.Controller == prompt.playerId) != true &&
+                CardDatabase.Get(link.code) is { IsExtra: false, atk: < 2000 } body &&
+                (body.DeckEffectCategories & (BoardImpact | (1u << 4))) == 0)
+            {
+                var plan = new DuelDeckStrategy.OpponentPlan(duel.Players[link.triggerPlayer]);
+                if ((plan.Synchro || plan.Fusion || plan.GraveEngine) && !plan.KeyPlay(link.code) &&
+                    !IsOpponentSummoningEffect(link, prompt.playerId) &&
+                    duel.Players[prompt.playerId].hand.Count(card => card.code is EffectVeiler or InfiniteImpermanence) <= 1 &&
+                    (body.desc?.Contains("공격력") == true || body.desc?.Contains("수비력") == true))
+                    return false;
+            }
             if (effect.code is not (AshBlossom or MaskChange or FavoriteContact or DestroyerPhoenix or DuelAiPolicy.Mirrorjade))
                 return true;
             byte player = prompt.playerId;
@@ -171,10 +188,8 @@ namespace YGOPortable.AI
             if (effect.code == AshBlossom && opposingEffect && source is { code: gracefulCharity, IsCardActivation: true } &&
                 duel.TurnNumber == 2 && duel.TurnPlayer != player && duel.CurrentPhase == YgoConstants.PHASE_MAIN1 &&
                 rival.hand.Count >= 3 && rival.mzone.All(card => card == null) && rival.grave.Count == 0 &&
-                own.mzone.Any(card => card is { code: DuelAiPolicy.Vishnu, IsFaceUp: true, effectsDisabled: false }) &&
-                own.grave.Any(card => (card.type & (YgoConstants.TYPE_RITUAL | YgoConstants.TYPE_MONSTER)) ==
-                    (YgoConstants.TYPE_RITUAL | YgoConstants.TYPE_MONSTER)) &&
-                !duel.HasActivatedMonsterEffect(player, ((ulong)DuelAiPolicy.Vishnu << 20) | 1) &&
+                own.mzone.Any(card => card?.code == DuelAiPolicy.Vishnu &&
+                    DuelAiPolicy.HasReadyMonsterInteraction(duel, player, card, CardDatabase.Get(card.code), true)) &&
                 own.hand.Count(card => ComboSearch.IsHandDisruption(card.code)) == 1)
             {
                 // Vishnu can already answer destruction. Save the only Ash for the opponent's first engine play.
@@ -205,6 +220,13 @@ namespace YGOPortable.AI
                     !rival.szone.Any(card => card != null && !HasPendingFieldAnswer(duel, player, card.controller,
                         YgoConstants.LOCATION_SZONE, card.sequence, includeNegation: false))))
                     return false;
+                if (summon && !attacking && !targetsOwnMonster && !threateningMonster && !developing && !end &&
+                    rival.hand.Count > 0 && rival.mzone.Count(Available) == 1)
+                {
+                    var plan = new DuelDeckStrategy.OpponentPlan(rival);
+                    if (plan.Synchro && rival.mzone.Any(card => card?.IsFaceUp == true &&
+                        (card.type & YgoConstants.TYPE_TUNER) == 0 && !plan.KeyPlay(card.code))) return false;
+                }
                 return attacking || targetsOwnMonster || developing || threateningMonster || summon || end;
             }
             if (effect.code == MaskChange)

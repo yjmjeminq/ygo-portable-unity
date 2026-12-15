@@ -1,7 +1,21 @@
 {
   "schemaVersion": 1,
   "builtInFixtures": ["solemn-strike-summon-owner", "predaprimitive-own-fusion"],
-  "note": "Pinned reference and shipped native libraries, card/script bytes and complete LF-normalized fixture files; AI source/policy changes are fingerprinted at runtime rather than pinned. Frozen deck code arrays are checked against the corresponding current preset before replay.",
+  "note": "Historical fixtures pin their full native input and prefix. The ordered base presets from d5eb810 are checked independently.",
+  "presetPins": [
+    {"id": 20675, "sha256": "342f742c5d798fd0c25d4f63322b385ffb95d3349e90d0b92de26cc1b6efe9f5"},
+    {"id": 20679, "sha256": "380a5edc54a697055bbadf567844dbfa2b329f3fca15c7620d5b3ad339f829c5"},
+    {"id": 50430, "sha256": "c1b402d6918f46aeef745d43fd217643594a5087f37f435c8bb6821846d1dac3"},
+    {"id": 50720, "sha256": "93a57dab80eb27ed458813a4abb8d1c63062b3a60d87d99161c91cb6ba937cf5"},
+    {"id": 50947, "sha256": "b33625884fbecd62d97fe15a1c862724d7eefe6daf698ee8930ed578d0c64518"},
+    {"id": 50964, "sha256": "6e8fa3aa12d96e5f875bb217920827c2dbb996efd0f4f4908d783135003a840b"},
+    {"id": 51049, "sha256": "3e48fe5ac803f83dd5aaadac797035d6b5414f8ce35b214e7fdc6d5952ab901c"},
+    {"id": 51199, "sha256": "35c1d773eb1ef602010e6242238bb171a995d7442416c2618c6f618235eadd8e"},
+    {"id": 51377, "sha256": "67c0ea88ceec51aa07fa5c793848ad7b8e4f0cb0a4e8c30202f9eaca583ed378"},
+    {"id": 51439, "sha256": "64d08b3c7e7bbc5105c1b6dca1e25bd902cc89dff65fd63837cc91b3f546da15"},
+    {"id": 51879, "sha256": "face3ed8e84e4f063d7bfbd0d9d3d38c81ef5c704b1ce91ddd731c530bf78aab"},
+    {"id": 52150, "sha256": "2ecc58c3959bdc1e13372ca612a936930a59ca3c7e36c085c0f696774373acb4"}
+  ],
   "fixtures": [
     "sage.json",
     "coyote.json",

@@ -34,7 +34,7 @@ namespace YGOPortable.AI
         private const ushort FiendsmithSet = 0x1a8;
         private const uint PhantomOfYubel = 80453041;
         private const uint Garura = 11765832, Mudragon = 54757758, StarvingVenom = 41209827, LovingDefender = 47172959;
-        private const uint CyberTwin = 74157028, ChimeratechRampage = 84058253, ChimeratechOverdragon = 64599569,
+        private const uint CyberEnd = 1546123, CyberTwin = 74157028, ChimeratechRampage = 84058253, ChimeratechOverdragon = 64599569,
             WakeUpHero = 32828466;
 
         [Flags]
@@ -368,7 +368,7 @@ namespace YGOPortable.AI
             var field = duel.Players[player];
             int count = 0;
             foreach (var monster in field.mzone)
-                if (monster != null && CardDatabase.Get(monster.code) is { } info &&
+                if (monster?.IsFaceUp == true && CardDatabase.Get(monster.code) is { } info &&
                     HasReadyMonsterInteraction(duel, player, monster, info, inspectPrivateCards)) count++;
             foreach (var card in field.szone)
             {
@@ -386,6 +386,13 @@ namespace YGOPortable.AI
             CardInfo info, bool inspectPrivateCards)
         {
             if (!monster.IsFaceUp || monster.effectsDisabled || duel.HasSpentBaronneNegate(monster)) return false;
+            if (monster.code == 27548199 && monster.counterCount == 0 ||
+                monster.code == 4280258 && monster.attack < 800 ||
+                monster.code == 33198837 && duel.Players[player].deckCount < 2) return false;
+            if (monster.code == Vishnu)
+                return !duel.HasActivatedMonsterEffect(player, ((ulong)Vishnu << 20) | 1) &&
+                    duel.Players[player].grave.Any(card => (card.type & (YgoConstants.TYPE_RITUAL | YgoConstants.TYPE_MONSTER)) ==
+                        (YgoConstants.TYPE_RITUAL | YgoConstants.TYPE_MONSTER));
             var hand = duel.Players[player].hand;
             var roles = BoardRoleCache.GetValue(info, card => new BoardRoles(card));
             return roles.Interacts && (!roles.SpendsOverlay || monster.overlayCodes.Count > 0) &&
@@ -403,7 +410,8 @@ namespace YGOPortable.AI
                 if (!ComboSearch.IsHandDisruption(card.code) || card.code == DuelTactics.MaxxC && player.deckCount <= 2)
                     continue;
                 if (card.code == DuelTactics.CalledBy ||
-                    card.code == DuelTactics.InfiniteImpermanence && !emptyField) continue;
+                    !emptyField && card.code is DuelTactics.InfiniteImpermanence or 42141493 or 84192580 or 87126721 ||
+                    card.code == 38814750 && player.mzone.Any(monster => monster != null)) continue;
                 bool duplicate = false;
                 for (int previous = 0; previous < index; previous++)
                     if (player.hand[previous].code == card.code)
@@ -754,7 +762,8 @@ namespace YGOPortable.AI
                 bool preserveAce = own.mzone.Any(IsEstablishedRitualAce);
                 return Best(item => (item.code switch
                 {
-                    Dakini or Vishnu when rival.mzone.Any(card => card != null) => 5,
+                    Vishnu when DuelCombat.ProjectVishnu(duel, prompt.playerId, out bool lethal) => lethal ? 30 : 8,
+                    Dakini when rival.mzone.Any(card => card != null) => 5,
                     DrytronDad => 6,
                     DrytronQua when rival.szone.Count(card => card != null) >= 2 => 5,
                     DrytronDra => 4,
@@ -774,7 +783,17 @@ namespace YGOPortable.AI
             {
                 var fusion = CardDatabase.Get(item.code);
                 if (fusion == null || PowerBondBurnCeiling(own, fusion) >= own.lp) return 0;
-                return item.code is CyberTwin or ChimeratechRampage ? 6 : 1;
+                int attack = fusion.atk * 2;
+                bool twin = item.code == CyberTwin;
+                bool rampage = item.code == ChimeratechRampage;
+                if (rival.mzone.All(card => card == null) && (twin ? 2 : 1) * attack >= rival.lp) return 12;
+                if (rampage && rival.szone.Count(card => card != null) >= 2 &&
+                    attack > DuelTactics.StrongestAttacker(rival)) return 10;
+                if (CardDatabase.GetArchetypeCollectionKey(fusion) == CyberEnd && rival.mzone.Any(card => card?.IsFaceUp == true && card.IsDefense &&
+                    attack - card.defense >= rival.lp)) return 11;
+                if (attack > DuelTactics.StrongestAttacker(rival) && DuelTactics.StrongestAttacker(rival) >= 4200)
+                    return twin ? 9 : 8;
+                return twin || rampage ? 6 : 1;
             }
 
             int? Best(Func<SelectableCardItem, int> value)

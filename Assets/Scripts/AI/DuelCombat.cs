@@ -160,8 +160,8 @@ namespace YGOPortable.AI
             }
             int before = attacking ? originalAttack - originalDefense : originalDefense - originalAttack;
             int after = attacking ? newAttack - newDefense : newDefense - newAttack;
-            int oppDamage = attacking && !defender.IsDefense ? Math.Max(0, before) : 0;
-            int newOppDamage = attacking && (!defender.IsDefense || trick.Change == DuelTactics.BattleChange.Pierce)
+            int oppDamage = attacking && (!defender.IsDefense || Pierces(attacker)) ? Math.Max(0, before) : 0;
+            int newOppDamage = attacking && (!defender.IsDefense || Pierces(attacker) || trick.Change == DuelTactics.BattleChange.Pierce)
                 ? Math.Max(0, after) : 0;
             if (trick.Change == DuelTactics.BattleChange.DoubleDamage) newOppDamage *= 2;
             if (trick.EndPhaseDestruction)
@@ -211,6 +211,42 @@ namespace YGOPortable.AI
 
         internal static bool IsWeakBattleLiability(int attack, int opposingAttack, int lifePoints) =>
             attack < 1800 && opposingAttack > Math.Max(0, attack) && opposingAttack >= lifePoints;
+
+        // Project the optional Ritual trigger on a separate board. Actual battles always use engine prompts.
+        internal static bool ProjectVishnu(DuelSession duel, byte player, out bool lethal)
+        {
+            lethal = false;
+            var rival = duel.Players[1 - player];
+            if (rival.szone.Any(SkillDrain) || duel.Players[player].szone.Any(SkillDrain)) return false;
+            static bool SkillDrain(LiveCardState field) => field is { code: 82732705, IsFaceUp: true, effectsDisabled: false };
+            var zones = (LiveCardState[])rival.mzone.Clone();
+            int removed = 0;
+            for (int i = 0; i < zones.Length; i++)
+            {
+                var card = zones[i];
+                if (!duel.WasSummonedFromExtra(card) || DuelTactics.IsProtectedCyberEternity(card, rival)) continue;
+                var text = CardDatabase.Get(card.code)?.desc ?? "";
+                if (!card.effectsDisabled && (text.Contains("효과로는 파괴되지") || text.Contains("효과로 파괴되지") ||
+                    text.Contains("효과를 받지 않"))) continue;
+                zones[i] = null;
+                removed++;
+            }
+            if (removed == 0) return false;
+            var after = new PlayerFieldSnapshot { lp = rival.lp - removed * 1000, mzone = zones, szone = rival.szone };
+            if (after.lp <= 0) lethal = true;
+            else if (duel.TurnNumber > 1 && duel.TurnPlayer == player && duel.CurrentPhase == YgoConstants.PHASE_MAIN1)
+            {
+                var info = CardDatabase.Get(DuelAiPolicy.Vishnu);
+                var added = new LiveCardState { code = info.code, attack = info.atk, type = info.type,
+                    position = YgoConstants.POS_FACEUP_ATTACK };
+                bool open = zones.All(card => card == null);
+                var attacks = VisibleBattleAttackers(duel.Players[player], open)
+                    .Append((index: 7, live: added, direct: open)).Append((index: 8, live: added, direct: open))
+                    .OrderBy(entry => entry.live.attack).ToArray();
+                lethal = FindLethal(after, attacks).HasValue;
+            }
+            return true;
+        }
 
         internal static bool CanTestLethalPosition(DuelSession duel, byte player, int addedAttack)
         {
@@ -673,7 +709,7 @@ namespace YGOPortable.AI
                 if (ReflectsAttack(defender, pain)) return null;
                 int difference = attackers[i].live.attack - (defender.IsDefense ? defender.defense : defender.attack);
                 return difference > 0 || difference == 0 && !defender.IsDefense && breakable[i, j]
-                    ? (defender.IsDefense ? 0 : difference) : null;
+                    ? (defender.IsDefense && !Pierces(attackers[i].live) ? 0 : difference) : null;
             }
 
             int AfterHit(int blocking, int attacker, int target) =>
@@ -1001,7 +1037,7 @@ namespace YGOPortable.AI
             if (reflected > 0) return 900 + reflected;
 
             int difference = attacker.attack - defense;
-            int damage = defender.IsDefense ? 0 : difference;
+            int damage = defender.IsDefense && !Pierces(attacker) ? 0 : difference;
             if (damage > 0 && damage >= rivalLp) return Lethal + damage;
             if (difference > 0)
             {
@@ -1021,6 +1057,10 @@ namespace YGOPortable.AI
         private static int Threat(LiveCardState card) => Math.Max(card.attack, card.defense) / 3 +
             ((card.type & YgoConstants.TYPE_EXTRA) != 0 ? 500 : 0) +
             ((card.type & YgoConstants.TYPE_EFFECT) != 0 && !card.effectsDisabled ? 250 : 0);
+
+        // Unconditional piercing, including both Cyber End printings. Ignore temporary grants here.
+        private static bool Pierces(LiveCardState attacker) => !attacker.effectsDisabled &&
+            attacker.code is 1546123 or 1546124 or 51788412 or 83104731;
 
         private static int BattleDefense(LiveCardState defender) => defender.IsDefense ? defender.defense : defender.attack;
 

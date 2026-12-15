@@ -25,20 +25,28 @@ namespace YGOPortable.Editor
         private const int MaxRecoveryGames = 192;
         private const double MaximumWinSignificance = .05;
 
-        private static readonly int[] TrainingDeckIds =
+        // Keep the original playable holdouts out of training and reserve additional levels in every era.
+        private static bool IsHoldout(int id) => id % 5 == 2 ||
+            id is 51079 or 51209 or 50369 or 51409 or 51779 or 82024 or 51824 or 51854;
+
+        internal static (PresetDeckInfo[] train, PresetDeckInfo[] test) TrainingPools()
         {
-            51045, 51049, 50947, 50949, 50819, 51039, 51195, 51199, 51379, 51175, 51179, 51099,
-            51369, 50355, 50359, 50165, 50169, 50019, 50109, 50199, 50039, 51749, 51689, 51569,
-            51589, 50725, 50729, 50439, 50719, 50689, 50699, 50619, 51435, 51439, 51899, 51879,
-            20670, 20671, 20672, 20674, 20675, 20678, 20684, 20686,
-            20673, 50962, 51028, 52150,
-        };
-        private static readonly int[] TestDeckIds =
-        {
-            51057, 50847, 51029, 51079, 51209, 50369, 51609, 51729, 51469, 50749, 51409, 51779,
-            82024, 83054, 50474, 50404, 51824, 51854, 20677, 20679, 20680, 20682, 20687, 20689,
-            50961, 50964, 52151,
-        };
+            var roster = OpponentDeckLevels.FreeDuelRoster.OrderBy(deck => deck.id).ToArray();
+            var training = roster.Where(deck => !IsHoldout(deck.id)).ToList();
+            var test = roster.Where(deck => IsHoldout(deck.id)).ToList();
+            // The playable roster has no Runick/Sky Striker decks. Preserve the independent Resource gate.
+            IncludeResourceProbe(training, 20673);
+            IncludeResourceProbe(test, 20687);
+            if (training.Select(d => d.id).Intersect(test.Select(d => d.id)).Any())
+                throw new InvalidOperationException("Training and holdout decks overlap.");
+            return (training.ToArray(), test.ToArray());
+
+            static void IncludeResourceProbe(List<PresetDeckInfo> pool, int id)
+            {
+                if (!pool.Any(d => DuelDeckStrategy.Classify(d.main, d.extra.Length) == DuelDeckStyle.Resource))
+                    pool.Add(DeckRepository.PresetDecks.Single(deck => deck.id == id));
+            }
+        }
 
         private sealed class Fixture
         {
@@ -131,11 +139,8 @@ namespace YGOPortable.Editor
                     throw new InvalidOperationException("Could not initialize the duel core for training.");
                 CardDatabase.Load(streaming);
                 DeckRepository.Load(streaming, Path.Combine(Path.GetTempPath(), "ygo_ai_training"), seedDefaultDecks: false);
-                var available = DeckRepository.Characters.SelectMany(character => OpponentDeckLevels.GetDecks(character.id))
-                    .Where(deck => deck.main?.Length >= 40 && deck.extra != null).GroupBy(deck => deck.id)
-                    .ToDictionary(group => group.Key, group => group.First());
-                var trainingDecks = TrainingDeckIds.Where(id => available.ContainsKey(id)).Select(id => available[id]).ToArray();
-                var testDecks = TestDeckIds.Where(id => available.ContainsKey(id)).Select(id => available[id]).ToArray();
+                var (trainingDecks, testDecks) = TrainingPools();
+                Debug.Log($"[AI TRAIN] Free Duel and specialist probes, train {trainingDecks.Length}, holdout {testDecks.Length}.");
                 var elapsed = Stopwatch.StartNew();
                 var random = new System.Random(38407);
                 var existingPolicy = DuelAiPolicy.LoadIncluded();
@@ -564,8 +569,12 @@ namespace YGOPortable.Editor
                     if (!duel.StartNewDuel(match.first.main, match.first.extra, match.second.main, match.second.extra,
                         seed: (ulong[])match.seed.Clone()))
                         throw new InvalidOperationException("Could not start a training duel.");
-                    var candidate = new TacticalAI(policy, links, searchCombos: links != null);
-                    var reference = new TacticalAI(referencePolicy, links, searchCombos: links != null);
+                    duel.SetAiAces(match.first.sigCard, match.second.sigCard);
+                    // Only the cheap screening pass omits planning. Both validation seats run the game factory.
+                    var candidate = links == null ? new TacticalAI(policy) { Difficulty = AIDifficulty.Master } :
+                        TacticalAI.CreateMasterOpponent(policy, links);
+                    var reference = links == null ? new TacticalAI(referencePolicy) { Difficulty = AIDifficulty.Master } :
+                        TacticalAI.CreateMasterOpponent(referencePolicy, links);
                     int openingTurn = candidateSeat + 1;
                     int opposingLpAtMain = 0;
                     var style = DuelDeckStrategy.For(duel, (byte)candidateSeat);

@@ -566,7 +566,7 @@ namespace YGOPortable.Editor
                     yugiDecks[1].title.Contains("블랙 매지션", StringComparison.Ordinal) &&
                     yugiDecks[2].title.Contains("카오스", StringComparison.Ordinal),
                     "Yugi's Gaia, Dark Magician and Chaos decks should lead the level list");
-                var judaiDeck = OpponentDeckLevels.GetDecks(119).First();
+                var judaiDeck = OpponentDeckLevels.GetFreeDuelDecks(119).First();
                 search.text = judaiDeck.title;
                 AssertTrue(preview.CurrentCode == judaiDeck.sigCard, "Deck search should select an allowed match.");
                 search.text = "Jaden Yuki";
@@ -629,7 +629,7 @@ namespace YGOPortable.Editor
                 AssertTrue(!ui.IsDeckSetupOpen, "Moving focus opened the matchup before confirming the opponent.");
                 Submit(secondCell.GetComponent<Button>());
                 var preview = ui.Root.GetComponentInChildren<CompositeCardView>();
-                var levels = OpponentDeckLevels.GetDecks(nextOpponent.id);
+                var levels = OpponentDeckLevels.GetFreeDuelDecks(nextOpponent.id);
                 AssertTrue(ui.Root.transform.Find("DuelSetup/OpponentDeck/Portrait").GetComponent<Image>().sprite ==
                     DuelUiKit.LoadOpponentPortrait(nextOpponent), "The matchup did not bind the character portrait.");
                 AssertTrue(ui.IsDeckSetupOpen && preview.CurrentCode == levels[0].sigCard,
@@ -645,7 +645,7 @@ namespace YGOPortable.Editor
                 int pageSize = ui.Root.transform.Find(grid + "/GridArea").childCount;
                 var pageOpponent = CollectionProgress.AvailableOpponents[pageSize];
                 Submit(ButtonAt(ui.Root, firstCell));
-                AssertTrue(preview.CurrentCode == OpponentDeckLevels.GetDecks(pageOpponent.id)[0].sigCard,
+                AssertTrue(preview.CurrentCode == OpponentDeckLevels.GetFreeDuelDecks(pageOpponent.id)[0].sigCard,
                     "The selected opponent stayed on the previous page.");
 
                 var start = ButtonAt(ui.Root, "DuelSetup/StartDuelBtn/B");
@@ -675,7 +675,7 @@ namespace YGOPortable.Editor
                     "Choosing second after winning the toss should launch exactly one duel.");
                 startedOrders.Clear();
 
-                var opponentDeck = OpponentDeckLevels.GetDecks(pageOpponent.id)[0];
+                var opponentDeck = OpponentDeckLevels.GetFreeDuelDecks(pageOpponent.id)[0];
                 uint[] originalMain = opponentDeck.main;
                 try
                 {

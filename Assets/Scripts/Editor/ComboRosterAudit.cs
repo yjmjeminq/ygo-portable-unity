@@ -92,7 +92,10 @@ namespace YGOPortable.Editor
             }
         }
 
-        public static void RunHeadless()
+        public static void RunHeadless() => RunRoster(false);
+        public static void RunFreeDuelHeadless() => RunRoster(true);
+
+        private static void RunRoster(bool freeDuel)
         {
             int exit = 0;
             try
@@ -108,7 +111,9 @@ namespace YGOPortable.Editor
                 }) != 0) throw new InvalidOperationException("Could not start the duel engine for the roster audit.");
                 CardDatabase.Load(streaming);
                 DeckRepository.Load(streaming, Path.Combine(Path.GetTempPath(), "ygo_combo_roster_audit"), seedDefaultDecks: false);
-                var decks = DeckRepository.Characters.SelectMany(character => OpponentDeckLevels.GetDecks(character.id))
+                var source = freeDuel ? OpponentDeckLevels.FreeDuelRoster :
+                    DeckRepository.Characters.SelectMany(character => OpponentDeckLevels.GetDecks(character.id));
+                var decks = source
                     .GroupBy(deck => deck.id).Select(group => group.First()).OrderBy(deck => deck.id).ToArray();
                 var byId = decks.ToDictionary(deck => deck.id);
                 PresetDeckInfo CurrentRecipe(int id)
@@ -121,8 +126,10 @@ namespace YGOPortable.Editor
                         .ThenBy(deck => deck.id).FirstOrDefault() ??
                         throw new InvalidOperationException($"No current deck for fixture {id} ({fixture.title}).");
                 }
-                var rivals = RivalIds.Select(CurrentRecipe).ToArray();
-                var matchDecks = MatchIds.Select(CurrentRecipe).Distinct().ToArray();
+                var rivals = freeDuel
+                    ? new[] { 51199, 51071, 51379, 50169, 50019, 50359, 51439, 51879 }.Select(id => byId[id]).ToArray()
+                    : RivalIds.Select(CurrentRecipe).ToArray();
+                var matchDecks = freeDuel ? decks : MatchIds.Select(CurrentRecipe).Distinct().ToArray();
                 var general = DuelAiPolicy.LoadIncluded();
                 var links = LinkComboPolicy.LoadIncluded();
                 if (general == null || links == null) throw new InvalidOperationException("Missing the included duel models.");
@@ -130,9 +137,11 @@ namespace YGOPortable.Editor
                 if (run is not ("baseline" or "expanded" or "final" or "diagnostic" or "link_before" or "link_after")) run = "expanded";
                 bool linkOnly = run is "link_before" or "link_after";
                 if (linkOnly) decks = decks.Where(CanLinkDown).ToArray();
+                if (freeDuel) matchDecks = decks;
                 int filter = int.TryParse(Environment.GetEnvironmentVariable("YGO_COMBO_AUDIT_DECK"), out int idFilter) ? idFilter : 0;
                 string logDirectory = Path.Combine(Directory.GetParent(Application.dataPath).FullName, "Logs");
                 Directory.CreateDirectory(logDirectory);
+                if (freeDuel) run = $"free_{run}_{DateTime.UtcNow:yyyyMMdd-HHmmss}";
                 string report = Path.Combine(logDirectory, $"combo_roster_{run}.tsv");
                 using var writer = new StreamWriter(report);
                 writer.WriteLine("deck\ttitle\tcase\tfirst\trival\tmode\tstopped\twin\tloss\ttypes\textra\tspecial\tpendulum\tretries\tretryMessage\tretryHint\tnativeErrors\tbranches\tchanges\tfield\tdownlinkMaterials\tstrongestSpentLink\tfinalLink\tdownlinkTrace\tlowerWithSpareMaterials");
@@ -155,6 +164,8 @@ namespace YGOPortable.Editor
                 Debug.Log($"[COMBO ROSTER] {checkedDecks} decks, {openings} openings, {matches} complete-match attempts, " +
                     $"{capped} capped, {retries} retries, {scriptErrors} native errors in {elapsed.Elapsed.TotalSeconds:F0}s. Path {report}");
                 foreach (string error in errors.Take(8)) Debug.LogWarning($"[COMBO ROSTER LUA] {error}");
+                if (freeDuel && (checkedDecks == 0 || capped != 0 || retries != 0 || scriptErrors != 0))
+                    throw new InvalidOperationException("Free Duel roster audit is incomplete or had engine errors.");
                 Debug.Log("[COMBO ROSTER SUCCEEDED]");
 
                 void Record(PresetDeckInfo deck, int test, bool full)
@@ -162,7 +173,7 @@ namespace YGOPortable.Editor
                     int before = scriptErrors;
                     var rival = PickRival(rivals, deck.id, test, full);
                     bool first = (test & 1) == 0;
-                    var result = Play(deck, rival, test, first, full, general, links);
+                    var result = Play(deck, rival, test, first, full, general, links, freeDuel);
                     if (full) matches++; else openings++;
                     if (!result.stopped)
                     {
@@ -200,7 +211,7 @@ namespace YGOPortable.Editor
             rivals[(deck + 3 * test + (full ? 4 : 0)) % rivals.Length];
 
         private static Result Play(PresetDeckInfo deck, PresetDeckInfo rival, int test, bool first, bool full,
-            DuelAiPolicy general, LinkComboPolicy links)
+            DuelAiPolicy general, LinkComboPolicy links, bool freeDuel = false)
         {
             using var duel = new DuelSession(recordPlanningReplay: true);
             ulong n = (ulong)deck.id * 97 + (ulong)test * 593 + (full ? 56251UL : 8191UL);
@@ -208,8 +219,10 @@ namespace YGOPortable.Editor
             if (!duel.StartNewDuel(deck.main, deck.extra, rival.main, rival.extra, first, seed: seed))
                 throw new InvalidOperationException($"Could not start {deck.id} against {rival.id}.");
             byte seat = (byte)duel.HumanPlayerIndex;
-            var testAi = new TacticalAI(general, links, searchCombos: true);
-            var rivalAi = new TacticalAI(general, links);
+            if (freeDuel) duel.SetAiAces(deck.sigCard, rival.sigCard);
+            var testAi = freeDuel ? TacticalAI.CreateMasterOpponent(general, links) :
+                new TacticalAI(general, links, searchCombos: true);
+            var rivalAi = freeDuel ? TacticalAI.CreateMasterOpponent(general, links) : new TacticalAI(general, links);
             var result = new Result();
             int turn = first ? 1 : 2;
             int steps = 0;

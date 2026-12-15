@@ -21,7 +21,7 @@ POLICIES = ('DuelAiPolicy', 'LinkComboPolicy')
 NATIVE_LIBRARY = 'Assets/Plugins/x86_64/ygoengine.dll'
 STREAMING = (
     'cards_kr.json', 'cards_prop.bin', 'cardscripts.pack', 'deck_effect_categories.bin',
-    'duel_effect_labels_ko.tsv', 'opponents_db.json', 'opponent_deck_levels.json',
+    'duel_effect_labels_ko.tsv', 'opponents_db.json', 'opponent_deck_levels.json', 'free_duel_decks.json',
 )
 GX_DECK_INPUTS = ('opponents_db.json', 'opponent_deck_levels.json', 'story_gx_rpg_decks.json')
 BLUNDERS = ('exposedAttackers', 'selfDestruction', 'lethalMisses', 'wastedHandtraps', 'retries',
