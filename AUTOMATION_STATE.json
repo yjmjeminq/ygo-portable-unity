@@ -1,4 +1,58 @@
 {
+  "summonPresentation": {
+    "taskId": "summon-stage-20261215",
+    "stage": "Unity Free Duel presentation",
+    "status": "Implemented and verified in Windows Unity 6000.3.27f1. Windows x64 build installed locally.",
+    "codeRevision": "f0712c7",
+    "lastPassedVerification": "Six real-time gates and 378 unique per-method frames. 2 pack tests, graphics and no-graphics UI checks, 12 Play Mode duels (3 release). No retries. Windows player built without warnings. Runtime source/asset checks passed.",
+    "nextCommand": "python -B -X utf8 Tools/check_free_duel_play.py --capture-summons --output Logs/SummonPlayNext --decks 51079 50359 85052",
+    "nextReview": "Play through the standalone executable, capture live Xyz and Pendulum summons, then profile on phones.",
+    "changedFiles": [
+      "Assets/Resources/SummonGate.shader",
+      "Assets/Resources/SummonGate.shader.meta",
+      "Assets/Scripts/Core/DuelVisualsZipImport.cs",
+      "Assets/Scripts/Editor/SummonStageCheck.cs",
+      "Assets/Scripts/Editor/SummonStageCheck.cs.meta",
+      "Assets/Scripts/Editor/TestCardPresentation.cs",
+      "Assets/Scripts/UI/CardAnimationManager.cs",
+      "Assets/Scripts/UI/CardSummonPresentation.cs",
+      "Assets/Scripts/UI/DuelCutInCinematic.cs",
+      "Assets/Scripts/UI/DuelEffectGraphic.cs",
+      "Assets/Scripts/UI/DuelSummonAudio.cs",
+      "Assets/Scripts/UI/DuelSummonGraphic.cs",
+      "Assets/Scripts/UI/DuelVisualAssets.cs",
+      "Assets/Scripts/UI/SummonBanner.cs",
+      "Assets/Scripts/UI/SummonBanner.cs.meta",
+      "Assets/Scripts/UI/SummonPortraitView.cs",
+      "Assets/Scripts/UI/SummonStage.cs",
+      "Assets/Scripts/UI/SummonStage.cs.meta",
+      "Assets/Scripts/UI/SummonVideoOverlay.cs",
+      "Assets/Scripts/UI/SummonVideoOverlay.cs.meta",
+      "Tools/AiEvaluation/FreeDuelPlayCheck.cs",
+      "Tools/check_free_duel_play.py",
+      "Tools/package_duel_visuals.py",
+      "Tools/tests/test_package_duel_visuals.py",
+      "DESIGN_GUIDE.md",
+      "QA_REPORT.md",
+      "PLAN.md",
+      "ISSUES.md",
+      "AUTOMATION_STATE.json"
+    ],
+    "evidence": [
+      "QA_REPORT.md",
+      "DESIGN_GUIDE.md",
+      "qa/metrics/summon-stages-20261215.json",
+      "qa/recordings/Summon-showcase.mp4",
+      "qa/screenshots/summon-stages",
+      "Logs/SummonStudio20261215",
+      "Builds/Windows/YGOPortable.exe"
+    ],
+    "blockers": [
+      "Windows standalone build verified structurally, matches exercised in Unity Play Mode",
+      "No iOS or Android device verification",
+      "Xyz and Pendulum verified with scripted native scenarios and editor rendering only"
+    ]
+  },
   "masterDecisionLoop": {
     "taskId": "master-decision-loop-20261215",
     "stage": "Offline Master AI decision making and verification",

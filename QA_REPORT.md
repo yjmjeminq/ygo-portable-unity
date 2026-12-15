@@ -1,5 +1,39 @@
 # GX UI 검수
 
+## 2026-12-15 소환 연출 교체
+
+### 구현과 범위
+
+- 코드 `f0712c7`, Windows Unity 6000.3.27f1. 융합·싱크로·엑시즈·링크·의식·펜듈럼을 셰이더와 UI 메시로 그린다. 기존 카드 데이터와 초상화, 엔진, AI, 덱 레시피는 유지했다. 상승음·착지음은 코드에서 합성한다.
+- 로컬 확인 폴더는 `Logs/SummonStudio20261215/`다. 교체 전 `baseline/50359`에서 동영상 11번째 프레임과 타임스탬프 경고를 확인했다. 소스와 이전 Windows 실행 폴더의 영상 및 추출 이미지 8개씩, 소스용 메타 8개, 이전 싱크로 QA 복사본 2개를 Windows 휴지통으로 옮겼다. `removed-media.json`은 대상 목록이다. 이전 보고서의 영상 보존 기록은 교체 전 상태다.
+- `UnityEngine.Video`를 쓰던 재생 컴포넌트와 영상 경로 탐색을 제거했다. 이전 ZIP에서 MP4와 지정된 추출 이미지 4종을 제외하며 일반 이미지·효과음·카드 팩은 보존한다. 기존 설치 기기의 개인 저장 폴더, 과거 iOS 아카이브와 외부 ZIP은 수정하지 않았다.
+
+### 검증 결과
+
+| 검증 | 실제 결과 |
+| --- | --- |
+| 화면과 시점 | `render-sequence.log`에서 6종 전체의 시작·종료 투명도, 중간과 절정의 차이, 같은 시점 재렌더 결과, 일시정지·탭 건너뛰기 및 카드 착지 1회 확인. Direct3D 11에서 1280×720 프레임을 방식별 63장 만들었고, 방식별 63장 모두 내용이 달랐다 |
+| 듀얼 UI | `regression.log`와 `regression-no-gpu.log`에서 Direct3D 11과 무그래픽 검사 모두 통과. 융합·싱크로·엑시즈·링크의 실제 엔진 소재 처리, 네이티브 펜듈럼 동시 소환, 컷인 탭, 가려진 카드와 능력치 인계 검사. 스크립트 오류 0 |
+| 실제 Play Mode | 격리 프로필에서 중간 빌드 `live` 3판과 `live-final` 6판, 최종 `release` 3판 모두 결과 화면 도달. 엔진 재시도 0건. 최종 51079는 의식 7턴, 50359는 싱크로 3턴, 85052는 링크와 융합 5턴. 자동 대전에서 엑시즈와 펜듈럼 장면은 확보하지 못했다 |
+| 빌드 | `standalone.log`의 Windows x64 빌드 1004.5MB, 경고 0. 빌드 시점 소스·셰이더 파일 171개를 다시 대조했다. 배포 어셈블리에서 새 타입과 기존 동영상 코드 제거를 확인했고 `resources.assets` 안에 `YGO/SummonGate`가 있다. 플레이어의 MP4와 이전 추출 이미지 0개. Unity 자체 제공 모듈은 패키지에 남아 있을 수 있다 |
+| 별도 검사 | `UnityEngine.VideoModule.dll`을 제외한 프리 듀얼 전용 및 전체 모드 런타임·에디터, iOS 참조 런타임 C# 컴파일 성공. 시각 자료 패키징 단위 검사 2개 통과 |
+
+- 첫 동시 소환 검사에서 준비 시점에 카드가 없었고 다음 검사에서는 두 번째 카드 능력치가 늦었다. 연출과 이동을 같은 시간축으로 합치고 착지를 감속해 기존 0.82 시점 검사에 통과했다. 첫 의식 캡처의 배경 중복과 이름 띠 누락을 수정해 다시 확인했다.
+- 자동 대전은 플레이어 입력을 게임의 응답 함수로 넣고 화면을 실제 렌더링한다. 플레이어는 주로 종료와 체인 통과를 선택했다. 영상은 소환 효과와 합성음을 보여 주는 검수용이다. 실제 기기 프레임 시간, 출력 장치별 음질, 터치 실측 및 독립 실행 파일에서의 전체 플레이는 별도 확인 대상이다. 에디터에서 라이선스 토큰 갱신 메시지가 있었으나 검사와 빌드는 성공했다.
+- Windows 실행 파일은 `Builds/Windows/YGOPortable.exe`다. 미리보기는 `qa/recordings/Summon-showcase.mp4`로 30fps, 12.6초다. 개별 효과와 카드 정지 화면은 `qa/screenshots/summon-stages/`, 최종 게임 캡처는 그 아래 `live-*`, 수치와 해시는 `qa/metrics/summon-stages-20261215.json`에 있다. 빌드·검수 산출물은 로컬에만 보관한다.
+
+### 재검사
+
+프로젝트 루트에서 실행한다. Play Mode 검사의 결과 폴더는 새 경로를 쓴다. `YGO_SUMMON_SEQUENCE=1`을 주면 검수 도구가 게이트 프레임과 합성음 PCM도 저장한다.
+
+```powershell
+$editor = 'C:\Program Files\Unity\Hub\Editor\6000.3.27f1\Editor\Unity.exe'
+& $editor -batchmode -force-d3d11 -quit -projectPath (Get-Location).Path -executeMethod YGOPortable.Editor.SummonStageCheck.Run -logFile Logs/summon-check.log
+& $editor -batchmode -force-d3d11 -quit -projectPath (Get-Location).Path -executeMethod YGOPortable.Editor.YgoProjectBuilder.VerifyDuelInteractionHeadless -logFile Logs/summon-ui.log
+python -B -X utf8 Tools/check_free_duel_play.py --capture-summons --output Logs/SummonPlayNext --decks 51079 50359 85052
+python -B -X utf8 -m unittest discover -s Tools/tests -p test_package_duel_visuals.py
+```
+
 ## 2026-12-15 Master 전개 복구와 종료 판단 검증
 
 - Windows Unity 6000.3.27f1, 로컬 OCGCore, 프로젝트의 한국어 카드 DB와 스크립트를 사용했다. 사용자 프로필과 격리한 복사본에서 Direct3D 11로 Play Mode를 실행했다. 로그의 기준 폴더는 `Logs/MasterLoop20261215/`다.
