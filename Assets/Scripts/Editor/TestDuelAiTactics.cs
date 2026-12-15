@@ -52,6 +52,7 @@ namespace YGOPortable.Editor
         {
             VerifyWeakMonsterPositioning();
             VerifyBlockedLethalPositioning();
+            VerifyFinishingPositionChange();
             VerifyFlipOpeningAgainstSetMonster();
             VerifyTemporaryBattleTricks();
             VerifyReadyBoardValue();
@@ -221,6 +222,81 @@ namespace YGOPortable.Editor
 
             static SelectableCardItem FieldOption(uint code, uint sequence) =>
                 new() { code = code, sequence = sequence, location = YgoConstants.LOCATION_MZONE };
+        }
+
+        private static void VerifyFinishingPositionChange()
+        {
+            const uint skullServant = 32274490, monsterReborn = 83764718, blueEyes = 89631139, sanctuary = 17418744;
+            foreach (int bodies in new[] { 1, 2 })
+            {
+                using var duel = new DuelSession(recordPlanningReplay: true);
+                var setup = new[] { Foolish, monsterReborn, GeminiElf, skullServant, blueEyes, blueEyes, blueEyes, blueEyes };
+                if (bodies == 2)
+                {
+                    setup[4] = Foolish;
+                    setup[5] = monsterReborn;
+                    setup[6] = skullServant;
+                }
+                int life = 1900 + 300 * bodies;
+                Require(duel.StartNewDuel(setup, Empty, Deck(GeminiElf), Empty, startingLp: life,
+                    seed: new[] { 3UL, 23UL, 37UL, 67UL }), "Could not start the finishing position fixture.");
+                Drive(duel, IsIdle);
+                for (int i = 0; i < bodies; i++)
+                {
+                    SubmitIdle(duel, 5, Foolish);
+                    Drive(duel, IsIdle, skullServant);
+                    SubmitIdle(duel, 5, monsterReborn);
+                    Drive(duel, p => p.messageType == YgoConstants.MSG_SELECT_POSITION, skullServant);
+                    duel.SubmitResponseInt((int)YgoConstants.POS_FACEUP_DEFENSE);
+                    Drive(duel, IsIdle);
+                }
+                PassToThirdTurn(duel);
+                SubmitIdle(duel, 0, GeminiElf);
+                var idle = Drive(duel, IsIdle);
+                Require(duel.TurnNumber == 3 && idle.canBp && duel.Players[1].lp == life &&
+                    !DuelCombat.CanCloseBattleFromMain(duel, 0), "Expected an open field with only 1900 ready.");
+                var master = TacticalAI.CreateMasterOpponent(DuelAiPolicy.LoadIncluded(), LinkComboPolicy.LoadIncluded());
+                for (int i = 0; i < bodies; i++)
+                {
+                    int move = idle.repositionable.FindIndex(c => c.code == skullServant);
+                    while (!master.AdvanceComboPlanning(duel, idle)) { }
+                    byte[] response = master.ComputeWithoutSpeculation(duel, idle);
+                    Require(move >= 0 && Read(response) == ((move << 16) | 2),
+                        $"Master left the last {life - 1900 - 300 * i} damage in Defense Position. Command {Read(response)}.");
+                    duel.SubmitResponse(response);
+                    idle = Drive(duel, IsIdle);
+                }
+                for (int step = 0; step < 32 && !duel.IsFinished; step++)
+                {
+                    if (duel.ActivePrompt == null) duel.StepUntilPrompt();
+                    if (duel.ActivePrompt is not { } next) break;
+                    duel.SubmitResponse(next.playerId == 0 ? master.ComputeResponse(duel, next) : BitConverter.GetBytes(-1));
+                }
+                Require(duel.IsFinished && duel.Winner == 0 && duel.TurnNumber == 3 && duel.RetryCount == 0,
+                    "Master failed to win with Gemini Elf and Skull Servant after changing position.");
+            }
+
+            // Both Photon Tokens may change position on turn 3, but neither is allowed to attack.
+            using var blocked = new DuelSession(recordPlanningReplay: true);
+            Require(blocked.StartNewDuel(Deck(sanctuary), Empty, Deck(GeminiElf), Empty, startingLp: 4000,
+                seed: new[] { 3UL, 23UL, 37UL, 67UL }), "Could not start the Photon Token fixture.");
+            Drive(blocked, IsIdle);
+            SubmitIdle(blocked, 5, sanctuary);
+            Drive(blocked, IsIdle);
+            PassToThirdTurn(blocked);
+            var main = blocked.ActivePrompt;
+            var advisor = TacticalAI.CreateMasterOpponent(null, null);
+            Require(DuelCombat.ChooseFinishingReposition(blocked, main) is int change &&
+                !DuelCombat.VerifyEffectWin(blocked, main, change, advisor, allowBattle: true),
+                "A change of position was mistaken for permission to attack.");
+
+            static void PassToThirdTurn(DuelSession match)
+            {
+                match.SubmitResponseInt(7);
+                Drive(match, IsIdle);
+                match.SubmitResponseInt(7);
+                Drive(match, IsIdle);
+            }
         }
 
         private static void VerifyBlockedLethalPositioning()

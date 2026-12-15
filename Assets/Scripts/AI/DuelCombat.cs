@@ -326,6 +326,36 @@ namespace YGOPortable.AI
             return answer >= 0 ? answer : null;
         }
 
+        // Only propose damage from face-up monsters the engine still allows us to move.
+        // The native replay must then reach a win. Printed ATK cannot prove attack eligibility.
+        internal static int? ChooseFinishingReposition(DuelSession duel, DuelPrompt prompt)
+        {
+            if (!prompt.canBp || prompt.repositionable.Count == 0 || duel.TurnPlayer != prompt.playerId ||
+                duel.CurrentPhase != YgoConstants.PHASE_MAIN1) return null;
+            var rival = duel.Players[1 - prompt.playerId];
+            if (rival.lp <= 0 || rival.mzone.Any(c => c != null) || rival.szone.Any(c => c != null)) return null;
+
+            var own = duel.Players[prompt.playerId];
+            int missing = rival.lp - VisibleAttackTotal(own);
+            if (missing <= 0) return null;
+            int best = -1, strongest = 0, selected = 0;
+            for (int i = 0; i < prompt.repositionable.Count; i++)
+            {
+                var option = prompt.repositionable[i];
+                if (option.controller != prompt.playerId || option.location != YgoConstants.LOCATION_MZONE ||
+                    GetMonster(own, option.sequence) is not { IsFaceUp: true, IsDefense: true, attack: > 0 } card ||
+                    card.code != option.code || HasBulletTrainAttackCost(card)) continue;
+                int bit = 1 << (int)option.sequence;
+                if ((selected & bit) != 0) continue;
+                selected |= bit;
+                missing -= card.attack;
+                if (card.attack <= strongest) continue;
+                strongest = card.attack;
+                best = i;
+            }
+            return missing <= 0 ? (best << 16) | 2 : null;
+        }
+
         internal static bool CanCloseBattleFromMain(DuelSession duel, byte player)
         {
             var own = duel.Players[player];
@@ -563,6 +593,7 @@ namespace YGOPortable.AI
             TacticalAI advisor, bool allowBattle, Func<bool> sliceDue, int maxMilliseconds = int.MaxValue)
         {
             const int enterBattle = 6;
+            bool preparingAttacks = (firstAction & 0xffff) == 2;
             int firstIndex = firstAction >> 16;
             bool accesscodeSummon = (firstAction & 0xffff) == 1 && (uint)firstIndex < prompt.spSummonable.Count &&
                 prompt.spSummonable[firstIndex] is { code: DuelTactics.Accesscode, location: YgoConstants.LOCATION_EXTRA };
@@ -629,10 +660,15 @@ namespace YGOPortable.AI
                     int continuation = enterBattle;
                     if (!CanCloseBattleFromMain(trial, prompt.playerId))
                     {
-                        if (!accesscodeSummon || triedAccesscodeRemoval ||
-                            ChooseAccesscodeBattleRemoval(trial, next) is not int removal) break;
-                        continuation = (removal << 16) | 5;
-                        triedAccesscodeRemoval = true;
+                        if (preparingAttacks && ChooseFinishingReposition(trial, next) is int move)
+                            continuation = move;
+                        else
+                        {
+                            if (!accesscodeSummon || triedAccesscodeRemoval ||
+                                ChooseAccesscodeBattleRemoval(trial, next) is not int removal) break;
+                            continuation = (removal << 16) | 5;
+                            triedAccesscodeRemoval = true;
+                        }
                     }
                     foreach (bool paused in trial.SubmitPlanningResponse(BitConverter.GetBytes(continuation), sliceDue,
                         preserveDeckSelection: false))

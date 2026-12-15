@@ -754,6 +754,7 @@ namespace YGOPortable.AI
                 if (ReferenceEquals(_baitPrompt, p) && _baitAction == ready) _usedBait = true;
                 if (_verifiedEffectWin && ReferenceEquals(_effectWinPrompt, p))
                 {
+                    if ((ready & 0xffff) == 2) _comboSearch?.ClearPreparedLine();
                     if ((ready & 0xffff) == 5 && DuelCombat.IsFlambergePlacement(p.activatable[ready >> 16]))
                         _flambergeBattleTurn = s.TurnNumber;
                     if ((ready & 0xffff) == 1 && p.spSummonable[ready >> 16].code == DuelTactics.Accesscode)
@@ -834,6 +835,9 @@ namespace YGOPortable.AI
             int? gift = DuelTactics.FindGiftCardWin(session, prompt,
                 (command, item) => CanUseMainAction(session, prompt, planLinks, command, item));
             if (gift.HasValue) return (gift.Value, false);
+            if (!_comboProjection && Difficulty == AIDifficulty.Master && _comboSearch?.HasVerifiedWin != true &&
+                DuelCombat.ChooseFinishingReposition(session, prompt) is int move)
+                return (move, true);
             if (!_comboProjection && Difficulty == AIDifficulty.Master &&
                 DuelCombat.ChooseFlambergeBattleWin(session, prompt) is int flamberge)
                 return (flamberge << 16 | 5, true);
