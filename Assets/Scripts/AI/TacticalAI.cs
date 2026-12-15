@@ -181,9 +181,13 @@ namespace YGOPortable.AI
                 _comboSearch?.TakePlannedSelection(session, prompt, pain);
                 return PackIndexList(new[] { pain });
             }
-            if (UsesPositioningRules && _comboSearch?.ClearsBattleLethal != true &&
-                DuelTactics.ChooseCompulsoryReflectionPosition(session, prompt) is int position)
+            if (UsesPositioningRules && DuelTactics.ChooseCompulsoryReflectionPosition(session, prompt) is int position)
             {
+                // A safe projected turn may itself depend on the default defensive position.
+                // Override it only when the planner tested a choice for this exact prompt.
+                if (_comboSearch?.ClearsBattleLethal == true &&
+                    _comboSearch.TakePlannedSelection(session, prompt) is int tested)
+                    return EncodePlannedSelection(prompt, tested);
                 _comboSearch?.TakePlannedSelection(session, prompt, position);
                 return BitConverter.GetBytes(position);
             }
@@ -1024,7 +1028,7 @@ namespace YGOPortable.AI
                     if (live == null) continue;
                     int oppMax = MaxOpponentAtk(s, p.playerId);
                     if (live.IsDefense && live.attack >= oppMax && live.attack >= 1400 && p.canBp &&
-                        (p.canEp || !live.IsFaceUp || !DuelCombat.HasCompulsoryReflectionLethal(s, p.playerId, live.attack)))
+                        !DuelCombat.HasCompulsoryReflectionLethal(s, p.playerId, live.attack))
                         return EncodeIdleAction(s, p, 2, i);
                     if (!UsesPositioningRules && !live.IsDefense && live.attack < oppMax && live.defense > live.attack + 400)
                         return EncodeIdleAction(s, p, 2, i);
@@ -1136,6 +1140,12 @@ namespace YGOPortable.AI
                 _ => null,
             };
             if (options == null || index < 0 || index >= options.Count || !canUse(command, options[index])) return null;
+            if (command == 0 && Difficulty == AIDifficulty.Master && UsesTacticalRules &&
+                _comboSearch is { ClearsBattleLethal: false } && DuelTactics.NeedsTributeBattleCheck(session, prompt, options[index]))
+            {
+                _comboSearch.ClearPreparedLine();
+                return null;
+            }
             if (command == 0 && UsesTacticalRules && _comboSearch is { ClearsBattleLethal: false } &&
                 DuelTactics.ChooseDefensiveSet(session, prompt, options[index], followupUnproven: true, lethalOnly: true) is int defender &&
                 canUse(3, prompt.mSetable[defender]))

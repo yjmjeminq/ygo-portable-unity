@@ -1760,7 +1760,7 @@ namespace YGOPortable.AI
             const uint both = YgoConstants.POS_FACEUP_ATTACK | YgoConstants.POS_FACEUP_DEFENSE;
             if (prompt.messageType != YgoConstants.MSG_SELECT_POSITION || (prompt.allowedPositions & both) != both ||
                 duel.CurrentPhase != YgoConstants.PHASE_MAIN1 || duel.TurnPlayer != prompt.playerId ||
-                !duel.MainPhaseRequiresBattle || CardDatabase.Get(prompt.promptCardCode) is not { atk: > 0 } card)
+                !duel.MainPhaseCanBattle || CardDatabase.Get(prompt.promptCardCode) is not { atk: > 0 } card)
                 return null;
             if (!DuelCombat.AddsCompulsoryReflectionLethal(duel, prompt.playerId, card.atk) ||
                 DuelCombat.CanAddVisibleLethalAttacker(duel, prompt.playerId, card))
@@ -1839,7 +1839,7 @@ namespace YGOPortable.AI
         {
             var card = CardDatabase.Get(summon.code);
             if (card == null || card.level > 4 || summon.location != YgoConstants.LOCATION_HAND) return null;
-            if (prompt.canBp && !prompt.canEp && duel.CurrentPhase == YgoConstants.PHASE_MAIN1 &&
+            if (prompt.canBp && duel.CurrentPhase == YgoConstants.PHASE_MAIN1 &&
                 duel.TurnPlayer == prompt.playerId &&
                 DuelCombat.AddsCompulsoryReflectionLethal(duel, prompt.playerId, card.atk) &&
                 !DuelCombat.CanAddVisibleLethalAttacker(duel, prompt.playerId, card) &&
@@ -1972,12 +1972,20 @@ namespace YGOPortable.AI
             !prompt.canBp && duel.Players[prompt.playerId].mzone.Any(card => card?.IsFaceUp == true &&
                 !card.effectsDisabled && card.code == RedDragonArchfiend);
 
+        // The first attacker can make battle compulsory even if End Phase is available right now.
+        // A Tribute can also change ATK when its materials reach the Graveyard.
+        internal static bool NeedsTributeBattleCheck(DuelSession duel, DuelPrompt prompt, SelectableCardItem summon) =>
+            prompt.canBp && summon.location == YgoConstants.LOCATION_HAND &&
+            CardDatabase.Get(summon.code) is { level: >= 5 } && DuelCombat.OnlyReflectingTargets(duel, prompt.playerId) &&
+            !DuelCombat.HasCompulsoryReflectionLethal(duel, prompt.playerId);
+
         internal static bool NeedsTributeProjection(DuelSession duel, DuelPrompt prompt, SelectableCardItem summon)
         {
             if (summon.location != YgoConstants.LOCATION_HAND ||
                 CardDatabase.Get(summon.code) is not { level: >= 5 } incoming)
                 return false;
 
+            if (prompt.summonable.Contains(summon) && NeedsTributeBattleCheck(duel, prompt, summon)) return true;
             var field = duel.Players[prompt.playerId].mzone;
             if (field.Count(monster => monster != null) == 1 && field.Any(monster => monster?.IsDefense == true) &&
                 DuelCombat.VisibleAttackTotal(duel.Players[1 - prompt.playerId]) >= duel.Players[prompt.playerId].lp)

@@ -137,6 +137,7 @@ namespace YGOPortable.Editor
             VerifyIpMasquerenaDoesNotReplaceOnlySafeAce();
             VerifyNightmarePainDefenseLethal();
             VerifyCompulsoryReflectionSummonPosition();
+            VerifyFirstAttackerAgainstLovingDefender();
             VerifyCompulsoryReflectionNormalSummon();
             VerifyCompulsoryReflectionLinkRescue();
             VerifyCompulsoryReflectionRemoval();
@@ -439,6 +440,9 @@ namespace YGOPortable.Editor
                         privateFields, null, new object[] { fingerprint, (int)YgoConstants.POS_FACEUP_ATTACK, 0 }, null));
                     Require(Read(master.ComputeResponse(duel, position)) == expected && targets.Count == 0,
                         "The unsafe cached Attack Position bypassed the compulsory reflection guard.");
+                    typeof(ComboSearch).GetProperty(nameof(ComboSearch.ClearsBattleLethal), privateFields).SetValue(plan, true);
+                    Require(Read(master.ComputeResponse(duel, position)) == expected,
+                        "A plan that survived by choosing defense lost that default on the live prompt.");
                 }
                 Require(Read(master.ComputeResponse(duel, position)) == expected,
                     "The AI did not avoid exactly the additional lethal reflected damage.");
@@ -468,6 +472,69 @@ namespace YGOPortable.Editor
                     duel.Players[player].lp == life - (life == 3000 ? 1900 : 4900),
                     "The native compulsory reflection did not match the selected position and surviving LP.");
             }
+        }
+
+        private static void VerifyFirstAttackerAgainstLovingDefender()
+        {
+            const uint pain = 65261141, defender = 47172959, monsterReborn = 83764718;
+            const uint blueEyes = 89631139, vennominon = 72677437;
+            using var duel = new DuelSession(recordPlanningReplay: true);
+            var setup = new[] { Foolish, monsterReborn, GeminiElf, blueEyes, vennominon, vennominon, blueEyes, blueEyes };
+            Require(duel.StartNewDuel(setup, Empty, Deck(GeminiElf), new[] { defender },
+                seed: new[] { 3UL, 23UL, 37UL, 67UL }, opponentOpening: new DuelOpening(8000, 0, pain, deckMonster: defender),
+                playerOpening: new DuelOpening(1900, 5, 0)), "Could not start Loving Defender's damage fixture.");
+            Drive(duel, IsIdle);
+            duel.SubmitResponseInt(7);
+            Drive(duel, IsIdle);
+            SubmitIdle(duel, 2, defender);
+            Drive(duel, IsIdle);
+            duel.SubmitResponseInt(7);
+            var opening = Drive(duel, IsIdle);
+            var target = duel.Players[1].mzone.Single(c => c != null);
+            Require(target.IsDefense && opening.canBp && opening.canEp &&
+                DuelTactics.ChooseDefensiveSet(duel, opening, opening.summonable.First(c => c.code == GeminiElf)) != null,
+                "The first attacker's summon can make battle compulsory even when End Phase is currently allowed.");
+            target.effectsDisabled = true;
+            Require(!DuelCombat.HasCompulsoryReflectionLethal(duel, 0, 1900),
+                "A disabled Loving Defender in Defense Position does not inflict effect damage.");
+            target.effectsDisabled = false;
+
+            SubmitIdle(duel, 5, Foolish);
+            Drive(duel, IsIdle, blueEyes);
+            SubmitIdle(duel, 5, monsterReborn);
+            var position = Drive(duel, p => p.messageType == YgoConstants.MSG_SELECT_POSITION, blueEyes);
+            Require(DuelTactics.ChooseCompulsoryReflectionPosition(duel, position) == YgoConstants.POS_FACEUP_DEFENSE,
+                "A first attacker was exposed to lethal effect damage during a forced Battle Phase.");
+            duel.SubmitResponseInt((int)YgoConstants.POS_FACEUP_DEFENSE);
+            Drive(duel, IsIdle);
+            SubmitIdle(duel, 3, GeminiElf);
+            Drive(duel, IsIdle);
+            duel.SubmitResponseInt(7);
+            Drive(duel, IsIdle);
+            duel.SubmitResponseInt(7);
+            var main = Drive(duel, IsIdle);
+            Require(main.canEp && main.canBp && main.repositionable.Any(c => c.code == blueEyes) &&
+                main.summonable.Any(c => c.code == vennominon && DuelTactics.NeedsTributeProjection(duel, main, c)),
+                "A Tribute into an unmeasured forced battle should need projection.");
+            var master = TacticalAI.CreateMasterOpponent(null, null);
+            int move = main.summonable.FindIndex(c => c.code == vennominon) << 16;
+            int response = Read(master.ComputeComboResponse(duel, main, move));
+            Require(response == 7 && duel.RetryCount == 0,
+                $"An unverified Tribute or position change forced a losing battle. Command {response}.");
+            using var risk = duel.ReplayForPlanning(() => false);
+            Require(risk != null, "Could not replay the exposed attacker control.");
+            SubmitIdle(risk, 2, blueEyes);
+            var forced = Drive(risk, IsIdle);
+            Require(!forced.canEp && forced.canBp, "The first attacker should remove the End Phase action.");
+            risk.SubmitResponseInt(6);
+            for (int step = 0; step < 20 && !risk.IsFinished; step++)
+            {
+                if (risk.ActivePrompt == null) risk.StepUntilPrompt();
+                if (risk.ActivePrompt is not { } next) break;
+                risk.SubmitResponse(master.ComputeResponse(risk, next));
+            }
+            Require(risk.IsFinished && risk.Winner == 1 && risk.TurnNumber == 5 && risk.RetryCount == 0,
+                "The control did not reproduce lethal effect damage into a defending Loving Defender.");
         }
 
         private static void VerifyCompulsoryReflectionNormalSummon()

@@ -41,15 +41,28 @@ namespace YGOPortable.AI
         internal static bool ForcesReflectorTargets(PlayerFieldSnapshot side) =>
             HasNightmarePain(side) && side.mzone.Any(card => card?.IsFaceUp == true && IsYubel(card.code));
 
+        internal static bool OnlyReflectingTargets(DuelSession duel, byte player)
+        {
+            var rival = duel.Players[1 - player];
+            if (!HasNightmarePain(rival) || HasNightmarePain(duel.Players[player])) return false;
+
+            // Nightmare Pain redirects battle damage. Loving Defender also burns for the attacker's
+            // ATK at the end of the Damage Step, even when it is in Defense Position.
+            bool forced = false;
+            foreach (var card in rival.mzone)
+            {
+                if (card?.IsFaceUp != true || !IsYubel(card.code)) continue;
+                if (!(card.IsAttack && card.attack == 0) && (card.code != LovingDefender || card.effectsDisabled))
+                    return false;
+                forced = true;
+            }
+            return forced;
+        }
+
         internal static bool HasCompulsoryReflectionLethal(DuelSession duel, byte player, int addedAttack = 0)
         {
             var own = duel.Players[player];
-            var rival = duel.Players[1 - player];
-            if (own.lp <= 0 || HasNightmarePain(own) || !HasNightmarePain(rival)) return false;
-
-            // Reflected damage is clear when every forced target is a face-up, zero-ATK Yubel in Attack Position.
-            var targets = rival.mzone.Where(card => card?.IsFaceUp == true && IsYubel(card.code)).ToArray();
-            if (targets.Length == 0 || targets.Any(card => !card.IsAttack || card.attack != 0)) return false;
+            if (own.lp <= 0 || !OnlyReflectingTargets(duel, player)) return false;
 
             long attack = own.mzone.Where(card => card is { IsFaceUp: true, IsAttack: true, attack: > 0 } &&
                 !HasBulletTrainAttackCost(card)).Sum(card => (long)card.attack);

@@ -387,6 +387,7 @@ namespace YGOPortable.Core
         internal IReadOnlyList<uint> StartingMainDeck(byte player) => _startingMainDecks?[player] ?? Array.Empty<uint>();
         internal int StartingExtraCount(byte player) => _startingExtraCounts?[player] ?? 0;
         public int CurrentPhase { get; private set; }
+        internal bool MainPhaseCanBattle { get; private set; }
         internal bool MainPhaseRequiresBattle { get; private set; }
         public uint FieldDisabledMask { get; private set; }
         public bool IsFinished { get; private set; }
@@ -540,7 +541,7 @@ namespace YGOPortable.Core
             TurnInterruptions = 0;
             HasResolvedDrollThisTurn = false;
             CurrentPhase = YgoConstants.PHASE_DRAW;
-            MainPhaseRequiresBattle = false;
+            MainPhaseCanBattle = MainPhaseRequiresBattle = false;
             RetryCount = 0;
             _automaticReplayResponse = 0;
             LastHintMsg = 0;
@@ -1714,7 +1715,7 @@ namespace YGOPortable.Core
                     TurnPlayer = br.ReadByte();
                     TurnNumber++;
                     TurnInterruptions = 0;
-                    MainPhaseRequiresBattle = false;
+                    MainPhaseCanBattle = MainPhaseRequiresBattle = false;
                     HasResolvedDrollThisTurn = false;
                     ClearAttack();
                     string who = TurnPlayer == HumanPlayerIndex ? "내 턴" : "상대 턴";
@@ -2342,8 +2343,8 @@ namespace YGOPortable.Core
                     p.canBp = br.ReadByte() != 0;
                     p.canEp = br.ReadByte() != 0;
                     p.canShuffle = br.ReadByte() != 0;
-                    MainPhaseRequiresBattle = CurrentPhase == YgoConstants.PHASE_MAIN1 && p.playerId == TurnPlayer &&
-                        p.canBp && !p.canEp;
+                    MainPhaseCanBattle = CurrentPhase == YgoConstants.PHASE_MAIN1 && p.playerId == TurnPlayer && p.canBp;
+                    MainPhaseRequiresBattle = MainPhaseCanBattle && !p.canEp;
                     ActivePrompt = p;
                     break;
                 }
