@@ -7,6 +7,7 @@ namespace YGOPortable.AI
 {
     internal static partial class DuelTactics
     {
+        private const uint KingsSarcophagus = 16528181;
         private const uint FeatherDuster = 18144506, CosmicCyclone = 8267140, DarkRulerNoMore = 54693926;
         private const uint MaskChange = 21143940, FavoriteContact = 75047173, DarkLaw = 58481572;
         private const uint RemovalCategories = (1u << 0) | (1u << 1) | (1u << 2) | (1u << 3);
@@ -186,9 +187,34 @@ namespace YGOPortable.AI
             return null;
         }
 
+        internal static bool IsSarcophagusBattle(SelectableCardItem effect) =>
+            effect.code == KingsSarcophagus && effect.description == (((ulong)KingsSarcophagus << 20) | 1);
+
+        private static bool CanFinishHorusBattle(DuelSession duel, byte player)
+        {
+            var own = duel.Players[player];
+            var rival = duel.Players[1 - player];
+            if (!duel.HasActiveAttack || duel.AttackerCon != player || duel.TargetCon == player ||
+                duel.TargetCon >= duel.Players.Length || duel.AttackerLoc != YgoConstants.LOCATION_MZONE ||
+                duel.TargetLoc != YgoConstants.LOCATION_MZONE || duel.AttackerSeq >= own.mzone.Length ||
+                duel.TargetSeq >= rival.mzone.Length || rival.lp <= 0) return false;
+            return own.mzone[duel.AttackerSeq] is { IsFaceUp: true, IsAttack: true } attacker &&
+                rival.mzone[duel.TargetSeq] is { IsFaceUp: true, IsAttack: true } target &&
+                attacker.attack - target.attack >= rival.lp &&
+                !DuelCombat.ReflectsAttack(target, DuelCombat.HasNightmarePain(rival));
+        }
+
         internal static bool CanSpendMasterInterruption(DuelSession duel, DuelPrompt prompt, SelectableCardItem effect,
             bool projected = false)
         {
+            // Every copy has its own once-per-turn battle effect. All copies in this chain
+            // would send the same opposing battler, so leave the next one for the next attack.
+            if (!prompt.forced && IsSarcophagusBattle(effect) &&
+                (CanFinishHorusBattle(duel, prompt.playerId) ||
+                    duel.CurrentChain.Any(pending => pending.triggerPlayer == prompt.playerId &&
+                        pending.code == effect.code && pending.description == effect.description &&
+                        !pending.negated && !pending.Resolved)))
+                return false;
             if (effect.code == NightmarePain && effect.location == YgoConstants.LOCATION_SZONE &&
                 effect.description == ((ulong)NightmarePain << 20))
                 return CanSpendForOptionalSearch(duel, prompt, projected);

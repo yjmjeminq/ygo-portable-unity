@@ -1465,7 +1465,10 @@ namespace YGOPortable.AI
         {
             if (p.candidates.Count == 0) return -1;
             if (fallback) return p.forced ? 0 : -1;
-            string ChainKey(SelectableCardItem effect) => $"ch:{s.TurnNumber}:{effect.code}:{effect.description}:{s.CurrentChain.Count}";
+            string ChainKey(SelectableCardItem effect) =>
+                Difficulty == AIDifficulty.Master && DuelTactics.IsSarcophagusBattle(effect)
+                    ? $"sarcophagus:{s.TurnNumber}:{effect.sequence}"
+                    : $"ch:{s.TurnNumber}:{effect.code}:{effect.description}:{s.CurrentChain.Count}";
             if (p.IsTriggerChain && UsesTacticalRules)
             {
                 int trigger = -1, value = int.MinValue;

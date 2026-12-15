@@ -109,22 +109,28 @@ def audit(recipes):
     print(f"Validated {len(recipes)} NPC recipes, {dict(Counter(SERIES[d['seriesIdx']] for d in recipes))}")
 
 
-def emit(recipes, path, seed, rival="previous"):
+def matchups(recipes, seed, rival="previous", start=10000, both_seats=True):
     rng = random.Random(seed)
-    number = 0
+    number = start
+    for series, title in SERIES.items():
+        decks = sorted((d for d in recipes if d["seriesIdx"] == series), key=lambda d: d["id"])
+        rng.shuffle(decks)
+        if len(decks) % 2:
+            decks.append(next(d for d in decks if d["charId"] != decks[-1]["charId"]))
+        for first, second in zip(decks[::2], decks[1::2]):
+            number += 1
+            for seat in ((0, 1) if both_seats else (0,)):
+                yield dict(Id=number, Seed=seed, Seat=seat, Rival=rival, Method=0, Era=title,
+                           First=first, Second=second, FirstTargets=[first["sigCard"]], SecondTargets=[second["sigCard"]])
+
+
+def emit(recipes, path, seed, rival="previous"):
+    count = 0
     with path.open("x", encoding="utf-8") as output:
-        for series, title in SERIES.items():
-            decks = sorted((d for d in recipes if d["seriesIdx"] == series), key=lambda d: d["id"])
-            rng.shuffle(decks)
-            if len(decks) % 2:
-                decks.append(next(d for d in decks if d["charId"] != decks[-1]["charId"]))
-            for first, second in zip(decks[::2], decks[1::2]):
-                number += 1
-                for seat in (0, 1):
-                    row = dict(Id=10000 + number, Seed=seed, Seat=seat, Rival=rival, Method=0, Era=title,
-                               First=first, Second=second, FirstTargets=[first["sigCard"]], SecondTargets=[second["sigCard"]])
-                    output.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
-    print(f"Wrote {number * 2} matched games to {path}")
+        for row in matchups(recipes, seed, rival):
+            output.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
+            count += 1
+    print(f"Wrote {count} matched games to {path}")
 
 
 if __name__ == "__main__":

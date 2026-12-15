@@ -104,6 +104,7 @@ namespace YGOPortable.Editor
             VerifyNativeInfinityAbsorptionTargets();
             VerifyMaleficParadigmPlacesSupportingField();
             VerifyMaleficFieldReplacement();
+            VerifyHorusBattleResponses();
             VerifySkyIrisKeepsOpeningRitualScale();
             VerifyAdditionalRitualAces();
             VerifyGxSelfDamageAndDestruction();
@@ -147,6 +148,7 @@ namespace YGOPortable.Editor
             VerifyInterruptedRestart();
             VerifyEndAgainstMultipleAttackers();
             VerifyRecoveryPolicyBoundary();
+            VerifyIncludedImsetyRecovery();
             VerifyDuelistPlans();
             VerifyNativeCharacterTie();
             Debug.Log("[VERIFY AI TACTICS] Ash conservation, Baronne bait, summon budget, revealed sweeper and chain ordering passed. Retry=0");
@@ -772,6 +774,33 @@ namespace YGOPortable.Editor
             Require(Established(), "A field-supported Earthbound Immortal was not recognized.");
         }
 
+        private static void VerifyIncludedImsetyRecovery()
+        {
+            const uint imsety = 84941194, sarcophagus = 16528181;
+            var deck = Enumerable.Repeat(GeminiElf, 34).Concat(Enumerable.Repeat(imsety, 3))
+                .Concat(Enumerable.Repeat(sarcophagus, 3)).ToArray();
+            using var duel = YgoProjectBuilder.StartSeedMatching("Imsety as the last action", deck, Empty,
+                Deck(GeminiElf), Empty, true, d => d.Players[0].hand.Count(c => c.code == imsety) == 1 &&
+                    d.Players[0].hand.All(c => c.code != sarcophagus));
+            var prompt = Drive(duel, IsIdle);
+            var ai = TacticalAI.CreateMasterOpponent(DuelAiPolicy.LoadIncluded(), LinkComboPolicy.LoadIncluded());
+            int choice = Read(ai.ComputeComboResponse(duel, prompt, 7));
+            Require((choice & 0xffff) == 5 && prompt.activatable[choice >> 16].code == imsety,
+                "The installed policy ended with a legal Imsety restart available.");
+            duel.SubmitResponseInt(choice);
+            Drive(duel, IsIdle, sarcophagus);
+            Require(duel.Players[0].hand.Any(c => c.code == sarcophagus) &&
+                duel.Players[0].grave.Any(c => c.code == imsety),
+                "Imsety did not resolve the search for King's Sarcophagus.");
+            // Prove the recovered resource is playable using the native continuation.
+            SubmitIdle(duel, 5, sarcophagus);
+            Drive(duel, IsIdle);
+            SubmitIdle(duel, 1, imsety);
+            Drive(duel, IsIdle);
+            Require(duel.RetryCount == 0 && duel.Players[0].mzone.Any(c => c?.code == imsety && c.IsFaceUp),
+                "The Imsety recovery did not reach its native revival.");
+        }
+
         private static void VerifyRecoveryPolicyBoundary()
         {
             var policy = DuelAiPolicy.FromModel(new DuelAiPolicy.Model
@@ -925,6 +954,43 @@ namespace YGOPortable.Editor
             Drive(duel, IsIdle);
             Require(duel.RetryCount == 0 && duel.Players[0].mzone.Any(card => card?.code == exceed),
                 "The native alternate Red-Eyes summon did not resolve.");
+        }
+
+        private static void VerifyHorusBattleResponses()
+        {
+            const uint sarcophagus = 16528181;
+            const ulong battle = ((ulong)sarcophagus << 20) | 1;
+            using var duel = new DuelSession();
+            var prompt = new DuelPrompt { messageType = YgoConstants.MSG_SELECT_CHAIN, playerId = 0, speCount = 0x7f };
+            prompt.candidates.Add(new SelectableCardItem { code = sarcophagus, description = battle,
+                controller = 0, location = YgoConstants.LOCATION_SZONE, sequence = 1 });
+            var ai = TacticalAI.CreateMasterOpponent(DuelAiPolicy.LoadIncluded(), LinkComboPolicy.LoadIncluded());
+            duel.CurrentChain.Add(new ChainLinkInfo { code = sarcophagus, triggerPlayer = 1, description = battle });
+            Require(Read(ai.ComputeResponse(duel, prompt)) == 0,
+                "An opposing King's Sarcophagus must not consume our own activation.");
+            duel.CurrentChain.Add(new ChainLinkInfo { code = sarcophagus, triggerPlayer = 0, description = battle });
+            prompt.candidates[0].sequence = 3;
+            Require(Read(ai.ComputeResponse(duel, prompt)) == -1,
+                "A second King's Sarcophagus would send the same opposing battler.");
+            duel.CurrentChain[1].negated = true;
+            Require(DuelTactics.CanSpendMasterInterruption(duel, prompt, prompt.candidates[0]),
+                "A negated copy should not preclude a valid backup.");
+            duel.CurrentChain.RemoveAt(1);
+            Require(Read(ai.ComputeResponse(duel, prompt)) == 0,
+                "The other copy must still work in a new battle at the same chain depth.");
+            duel.CurrentChain.Clear();
+            typeof(DuelSession).GetProperty(nameof(DuelSession.HasActiveAttack)).SetValue(duel, true);
+            duel.AttackerCon = 0;
+            duel.TargetCon = 1;
+            duel.AttackerLoc = duel.TargetLoc = YgoConstants.LOCATION_MZONE;
+            duel.Players[0].mzone[0] = FieldMonster(84941194);
+            duel.Players[1].mzone[0] = FieldMonster(60764609);
+            duel.Players[1].lp = 700;
+            Require(!DuelTactics.CanSpendMasterInterruption(duel, prompt, prompt.candidates[0]),
+                "Sending a weaker monster before damage would lose visible lethal.");
+            duel.Players[1].mzone[0] = FieldMonster(78371393);
+            Require(DuelTactics.CanSpendMasterInterruption(duel, prompt, prompt.candidates[0]),
+                "A reflecting target must not be counted as ordinary lethal damage.");
         }
 
         private static void VerifyMaleficFieldReplacement()

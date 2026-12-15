@@ -25,6 +25,13 @@
         0.2596377730369568
     ],
     "decisions": 2,
+    "recovery": [
+        {
+            "card": 84941194,
+            "command": 5,
+            "location": 2
+        }
+    ],
     "styles": [
         {
             "style": 1,

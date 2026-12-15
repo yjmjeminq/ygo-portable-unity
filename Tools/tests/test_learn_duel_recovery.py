@@ -62,6 +62,28 @@ class RecoveryTrainingTests(unittest.TestCase):
         self.branches(before="01-00-00-00")
         self.assertEqual(list(learn.paired(self.args)), [])
 
+    def test_training_preserves_previous_rules_and_reserves_all_source_seeds(self):
+        self.branches()
+        installed = dict(card=84941194, command=5, location=2)
+        self.policy.write_text(json.dumps({"version": 2, "recovery": [installed]}))
+        path = self.args.cases / "index.json"
+        path.write_text(json.dumps(dict(learn.load(path), sourceSeeds=[101, 103, 107, 109])))
+        learn.fit(self.args)
+        model = learn.load(self.args.output / "candidate.json")
+        self.assertEqual(model["recovery"][0], installed)
+        self.assertEqual(len(model["recovery"]), 2)
+        args = argparse.Namespace(proposal=self.args.output, seeds=[109, 210], output=self.root / "test")
+        with self.assertRaisesRegex(ValueError, "unused seeds"):
+            learn.evaluate(args)
+        model["recovery"].reverse()
+        (self.args.output / "candidate.json").write_text(json.dumps(model))
+        with self.assertRaisesRegex(ValueError, "reordered"):
+            learn.evaluate(args)
+
+    def test_holdout_requires_seat_swaps(self):
+        with self.assertRaisesRegex(ValueError, "swaps"):
+            learn.fixtures(argparse.Namespace(pool="holdout", seeds=[37], one_seat=True))
+
     def test_rejects_holdout_training(self):
         self.branches(heldout=True)
         with self.assertRaisesRegex(ValueError, "matched training"):

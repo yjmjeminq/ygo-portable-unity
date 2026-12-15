@@ -10,7 +10,7 @@ import sys
 from math import comb
 from pathlib import Path
 
-from audit_free_duel import emit, read, roster
+from audit_free_duel import emit, matchups, read, roster
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,6 +37,20 @@ def dump(path, data):
 def holdout(deck):
     # Same playable split as DuelAiTraining.IsHoldout.
     return deck % 5 == 2 or deck in (51079, 51209, 50369, 51409, 51779, 82024, 51824, 51854)
+
+
+def fixtures(args):
+    if len(set(args.seeds)) != len(args.seeds) or args.one_seat and args.pool != "train":
+        raise ValueError("Use distinct seeds. Evaluation always swaps pilots.")
+    decks = [d for d in roster() if args.pool == "all" or holdout(d["id"]) == (args.pool == "holdout")]
+    count = 0
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    with args.output.open("x", encoding="utf-8") as out:
+        for seed in args.seeds:
+            for row in matchups(decks, seed, start=30000, both_seats=not args.one_seat):
+                out.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
+                count += 1
+    print(f"Wrote {count} games for {len(decks)} {args.pool} decks.")
 
 
 def fixture_key(d):
@@ -102,12 +116,13 @@ def prepare(args):
     out = args.output.resolve()
     out.mkdir(parents=True, exist_ok=False)
     (out / "tapes").mkdir()
-    index, seen = [], set()
+    index, seen, source_seeds = [], set(), set()
     with (out / "control.jsonl").open("x", encoding="utf-8") as controls, \
             (out / "alternative.jsonl").open("x", encoding="utf-8") as alternatives:
         for directory in args.source:
             fixtures = {fixture_key(f): f for path in directory.glob("fixtures-*.jsonl") for f in lines(path)}
             for r in records(directory):
+                source_seeds.add(r["seed"])
                 f = fixtures[key(r)]
                 if f.get("ResumeAtInspection") or f.get("AlternateResponse"):
                     raise ValueError("Mining a previous intervention would bias the sample")
@@ -142,7 +157,7 @@ def prepare(args):
                     index.append(dict(case=case, step=step, turn=tr["turn"], interrupted=bool(tr["interruptions"]),
                                       originalLoss=r["winner"] != seat, deck=r["sides"][seat]["deck"],
                                       name=cards[move["card"]]["name"], move=move, answer=data["AlternateResponse"]))
-    dump(out / "index.json", {"heldout": args.heldout, "samples": index})
+    dump(out / "index.json", {"heldout": args.heldout, "sourceSeeds": sorted(source_seeds), "samples": index})
     print(f"Collected {len(index)} empty-field decisions including {sum(x['originalLoss'] for x in index)} losses.")
 
 
@@ -194,13 +209,18 @@ def fit(args):
     shortlist = [r for r in report if r["comparisons"] >= 3 and r["seeds"] >= 2 and r["net"] >= 2 and
                  r["oneSidedP"] <= .25]
     model = load(POLICY)
-    model["recovery"] = [dict(zip(("card", "command", "location"), rule_key(r))) for r in shortlist]
+    installed = model.get("recovery") or []
+    known = {rule_key(r) for r in installed}
+    additions = [dict(zip(("card", "command", "location"), rule_key(r)))
+                 for r in shortlist if rule_key(r) not in known]
+    model["recovery"] = installed + additions
+    index = load(args.cases / "index.json")
     args.output.mkdir(parents=True, exist_ok=False)
     dump(args.output / "report.json", dict(summary=score(list(chain.from_iterable(groups.values()))),
-                                           trainingSeeds=sorted({r["case"][1] for r in load(args.cases / "index.json")["samples"]}),
+                                           trainingSeeds=index.get("sourceSeeds") or sorted({r["case"][1] for r in index["samples"]}),
                                            groups=report, decisions=list(chain.from_iterable(groups.values()))))
     dump(args.output / "candidate.json", model)
-    print(f"Compared {sum(map(len, groups.values()))} decisions. {len(shortlist)} candidate rules. No asset changed.")
+    print(f"Compared {sum(map(len, groups.values()))} decisions. {len(additions)} new candidate rules. No asset changed.")
 
 
 def run_matches(args, fixtures, directory, policy=None):
@@ -237,7 +257,12 @@ def evaluate(args):
     policy = load(POLICY)
     if {k: v for k, v in model.items() if k != "recovery"} != {k: v for k, v in policy.items() if k != "recovery"}:
         raise ValueError("Candidate changed weights outside the recovery table")
-    if not model.get("recovery"):
+    installed = policy.get("recovery") or []
+    proposed = model.get("recovery") or []
+    if proposed[:len(installed)] != installed:
+        raise ValueError("The proposal removed or reordered an installed rule")
+    additions = proposed[len(installed):]
+    if not additions:
         print("No candidate passed training. Keeping the included policy.")
         return
     training_seeds = set(load(args.proposal / "report.json")["trainingSeeds"])
@@ -251,12 +276,12 @@ def evaluate(args):
         for i, seed in enumerate(args.seeds):
             path = out / f"seed-{seed}.jsonl"
             if args.focus:
-                focus_matches(test, path, {r["card"] for r in model["recovery"]}, seed, i % 2)
+                focus_matches(test, path, {r["card"] for r in additions}, seed, i % 2)
             else:
                 emit(test, path, seed, rival="included")
             batch.write(path.read_bytes())
     run_matches(args, fixtures, out / "matches", args.proposal / "candidate.json")
-    result = assess(out / "matches", args.seeds, args.focus, model["recovery"])
+    result = assess(out / "matches", args.seeds, args.focus, additions)
     dump(out / "evaluation.json", result)
     print(result, "No installed policy was overwritten.")
 
@@ -280,7 +305,7 @@ def changed_end(pair, rules):
                 continue
             for move in trace["options"]:
                 rule = rule_key(move)
-                if (move["index"] << 16) | move["command"] == action and rule in rules:
+                if ((move["index"] << 16) | move["command"]) == action and rule in rules:
                     return rule
         return None
     return None
@@ -335,6 +360,12 @@ def cycle(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(required=True)
+    games = commands.add_parser("fixtures", help="Create reproducible Free Duel inputs for run_background_ai.py.")
+    games.add_argument("--pool", choices=("train", "holdout", "all"), required=True)
+    games.add_argument("--seeds", type=int, nargs="+", required=True)
+    games.add_argument("--one-seat", action="store_true", help="Only for self-play collection on training decks.")
+    games.add_argument("--output", type=Path, required=True)
+    games.set_defaults(run=fixtures)
     generate = commands.add_parser("prepare", help="Build one-step interventions and fresh controls.")
     generate.add_argument("source", type=Path, nargs="+")
     generate.add_argument("--output", type=Path, required=True)
