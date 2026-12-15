@@ -152,7 +152,7 @@ namespace YGOPortable.Editor
                 var combinedWeights = (float[])main.weights.Clone();
                 int chainStart = DuelAiPolicy.FirstChainFeature;
                 Array.Copy(chains.weights, chainStart, combinedWeights, chainStart, combinedWeights.Length - chainStart);
-                var combined = new DuelAiPolicy(combinedWeights, DuelAiPolicy.Decisions.Both);
+                var combined = DuelAiPolicy.ForTraining(combinedWeights, DuelAiPolicy.Decisions.Both, existingPolicy);
                 var candidatesList = new List<(DuelAiPolicy policy, Results results)>
                 {
                     (main.policy, main.results),
@@ -419,7 +419,7 @@ namespace YGOPortable.Editor
                 candidates[1] = finalists[^1];
                 for (int i = 2; i < candidates.Length; i++)
                     candidates[i] = Sample(center, deviations, random, first, end);
-                var ranked = candidates.Select(weights => (weights, results: Evaluate(new DuelAiPolicy(weights, decisions), fixtures, previousPolicy)))
+                var ranked = candidates.Select(weights => (weights, results: Evaluate(DuelAiPolicy.ForTraining(weights, decisions, previousPolicy), fixtures, previousPolicy)))
                     .OrderByDescending(entry => entry.results.Objective).ToArray();
                 finalists.Add(ranked[0].weights);
                 Debug.Log($"[AI TRAIN] {decisions} {generation + 1}/{Generations} best {ranked[0].results} at {elapsed.Elapsed.TotalSeconds:F0}s");
@@ -437,7 +437,7 @@ namespace YGOPortable.Editor
 
             finalists.Add(center);
             var evaluated = finalists.Where(weights => !weights.SequenceEqual(initial))
-                .Select(weights => (weights, policy: new DuelAiPolicy(weights, decisions)))
+                .Select(weights => (weights, policy: DuelAiPolicy.ForTraining(weights, decisions, previousPolicy)))
                 .Select(entry => (entry.weights, entry.policy, results: Evaluate(entry.policy, validation, previousPolicy)))
                 .OrderByDescending(entry => entry.results.Objective).ToArray();
             var best = evaluated.First();
@@ -569,7 +569,7 @@ namespace YGOPortable.Editor
                     if (!duel.StartNewDuel(match.first.main, match.first.extra, match.second.main, match.second.extra,
                         seed: (ulong[])match.seed.Clone()))
                         throw new InvalidOperationException("Could not start a training duel.");
-                    duel.SetAiAces(match.first.sigCard, match.second.sigCard);
+                    duel.SetAiProfiles(match.first, match.second);
                     // Only the cheap screening pass omits planning. Both validation seats run the game factory.
                     var candidate = links == null ? new TacticalAI(policy) { Difficulty = AIDifficulty.Master } :
                         TacticalAI.CreateMasterOpponent(policy, links);

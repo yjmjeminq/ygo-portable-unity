@@ -147,6 +147,8 @@ namespace YGOPortable.Editor
             VerifyInterruptedRestart();
             VerifyEndAgainstMultipleAttackers();
             VerifyRecoveryPolicyBoundary();
+            VerifyDuelistPlans();
+            VerifyNativeCharacterTie();
             Debug.Log("[VERIFY AI TACTICS] Ash conservation, Baronne bait, summon budget, revealed sweeper and chain ordering passed. Retry=0");
         }
 
@@ -668,6 +670,108 @@ namespace YGOPortable.Editor
                 "Restoring a second attacker was rejected because the highest ATK had not changed.");
         }
 
+        private static void VerifyNativeCharacterTie()
+        {
+            const uint emergencyCall = 213326;
+            using var duel = YgoProjectBuilder.StartSeedMatching("Duelist opening priority",
+                Deck(Reinforcement, emergencyCall, Stratos), Empty, Deck(GeminiElf), Empty, true,
+                d => d.Players[0].hand.Any(c => c.code == Reinforcement) &&
+                     d.Players[0].hand.Any(c => c.code == emergencyCall) &&
+                     d.Players[0].hand.All(c => c.code != Stratos) &&
+                     Drive(d, IsIdle).activatable.FirstOrDefault()?.code == Reinforcement);
+            var prompt = Drive(duel, IsIdle);
+            var policy = DuelAiPolicy.LoadIncluded();
+            var links = LinkComboPolicy.LoadIncluded();
+            int Choose(int id)
+            {
+                duel.SetAiProfiles(new PresetDeckInfo { charId = id }, null);
+                return Read(TacticalAI.CreateMasterOpponent(policy, links).ComputeWithoutSpeculation(duel, prompt));
+            }
+            int neutral = Choose(0);
+            Require((neutral & 0xffff) == 5 && prompt.activatable[neutral >> 16].code == Reinforcement,
+                "The generic search control no longer has equivalent first and second choices.");
+            int choice = Choose(119);
+            Require((choice & 0xffff) == 5 && prompt.activatable[choice >> 16].code == emergencyCall,
+                "Master did not use Judai's search preference in the shipped no-search fallback.");
+            duel.SubmitResponseInt(choice);
+            Drive(duel, IsIdle, Stratos);
+            Require(duel.RetryCount == 0 && duel.Players[0].hand.Any(c => c.code == Stratos),
+                "Judai's chosen opening did not resolve as a valid HERO search.");
+        }
+
+        private static void VerifyDuelistPlans()
+        {
+            using var duel = new DuelSession();
+            using var before = new DuelSession();
+            var own = duel.Players[0];
+            void Assign(int id) => duel.SetAiProfiles(new PresetDeckInfo { charId = id }, null);
+            bool Established() => DuelistPlan.Established(before, duel, 0);
+
+            foreach (var (id, code) in new (int, uint)[]
+                { (119, 213326), (137, 60600126), (107, 96729612), (136, 62318994), (35, 96363153),
+                  (16, 23008320), (1, 48686504), (10, 91351370), (19, 99177923), (3200, 56209279) })
+            {
+                Assign(id);
+                Require(DuelistPlan.Prefers(duel, 0, code) && !DuelistPlan.Prefers(duel, 1, code) &&
+                    !DuelistPlan.Prefers(duel, 0, GeminiElf), $"Wrong opening preference for character {id}.");
+            }
+            var prompt = new DuelPrompt { messageType = YgoConstants.MSG_SELECT_IDLECMD, playerId = 0, canEp = true };
+            foreach (uint code in new uint[] { Reinforcement, 213326 })
+                prompt.activatable.Add(new SelectableCardItem { code = code, location = YgoConstants.LOCATION_HAND });
+            var policy = new DuelAiPolicy(DuelAiPolicy.InitialWeights(), DuelAiPolicy.Decisions.Both);
+            Assign(119);
+            Require(policy.ChooseMainAction(duel, prompt, false, false, (_, _) => true) == 5 &&
+                policy.ChooseMainAction(duel, prompt, false, false, (_, _) => true, useCharacter: true) == ((1 << 16) | 5) &&
+                policy.ChooseMainAction(duel, prompt, false, false, (_, item) => item.code != 213326, useCharacter: true) == 5,
+                "A duelist preference was ignored at a tie or overrode the legal-action filter.");
+            own.mzone[0] = FieldMonster(22908820);
+            Require(!Established(), "A lone HERO incorrectly counted as a follow-up.");
+            own.hand.Add(new LiveCardState { code = 45906428 });
+            Require(Established(), "A HERO Fusion with Miracle Fusion was not recognized.");
+            Assign(137);
+            own.mzone[0] = FieldMonster(74157028);
+            Require(Established(), "Cyber Twin was not recognized.");
+            Assign(107);
+            own.mzone[0] = FieldMonster(78316184);
+            own.grave.Add(new LiveCardState { code = DuelAiPolicy.MachineAngelRitual });
+            Require(Established(), "A protected ritual monster was not recognized.");
+            Assign(136);
+            own.mzone[0] = FieldMonster(80453041);
+            own.szone[2] = new LiveCardState { code = 65261141, position = YgoConstants.POS_FACEUP_ATTACK };
+            Require(Established(), "Nightmare Pain with a Yubel monster was not recognized.");
+            own.szone[2].effectsDisabled = true;
+            Require(!Established(), "Disabled Nightmare Pain still earned a preference.");
+            Assign(35);
+            own.mzone[0] = FieldMonster(44508094);
+            own.hand[0].code = 63977008;
+            Require(Established(), "Synchro with a follow-up was not recognized.");
+            Assign(16);
+            own.mzone[0] = FieldMonster(9753964);
+            Require(Established(), "Red Dragon Archfiend Abyss was not recognized.");
+            Assign(1);
+            before.Players[0].hand.Add(new LiveCardState { code = 48686504 });
+            before.Players[1].mzone[0] = FieldMonster(GeminiElf);
+            before.Players[1].mzone[1] = FieldMonster(GeminiElf, 1);
+            Require(Established(), "A profitable reset with follow-up was not recognized.");
+            own.mzone[0] = null;
+            Require(!Established(), "A reset that left the board empty earned a preference.");
+            Assign(10);
+            own.mzone[0] = FieldMonster(2009101);
+            own.mzone[1] = FieldMonster(49003716, 1);
+            Require(Established(), "Blackwing pressure was not recognized.");
+            Assign(19);
+            own.hand.Clear();
+            Require(!Established(), "An empty hand with no Infernity payoff earned a preference.");
+            own.mzone[0] = FieldMonster(99177923);
+            own.szone[0] = new LiveCardState { code = 9059700, position = YgoConstants.POS_FACEDOWN_DEFENSE };
+            Require(Established(), "A live Infernity Barrier was not recognized.");
+            Assign(3200);
+            own.mzone[0] = FieldMonster(46263076);
+            Require(!Established(), "An unsupported Earthbound Immortal earned a preference.");
+            own.szone[YgoConstants.FIELD_ZONE_SEQUENCE] = new LiveCardState { code = 44710391, position = YgoConstants.POS_FACEUP_ATTACK };
+            Require(Established(), "A field-supported Earthbound Immortal was not recognized.");
+        }
+
         private static void VerifyRecoveryPolicyBoundary()
         {
             var policy = DuelAiPolicy.FromModel(new DuelAiPolicy.Model
@@ -681,6 +785,10 @@ namespace YGOPortable.Editor
             var idle = Drive(duel, IsIdle);
             Require(policy.ChooseLearnedRecovery(duel, idle, (_, _) => false) == null,
                 "A learned rule bypassed the current legal action filter.");
+            var tuned = DuelAiPolicy.ForTraining(policy.CopyWeights(), DuelAiPolicy.Decisions.Both, policy);
+            var restored = DuelAiPolicy.FromModel(JsonUtility.FromJson<DuelAiPolicy.Model>(tuned.ToJson()));
+            Require(restored?.ChooseLearnedRecovery(duel, idle, (_, _) => true) != null,
+                "Weight training or serialization discarded the active recovery rule.");
             var master = TacticalAI.CreateMasterOpponent(policy, null);
             int choice = Read(master.ComputeComboResponse(duel, idle, 7));
             Require((choice & 0xffff) == 5 && idle.activatable[choice >> 16].code == Reinforcement,
@@ -839,6 +947,14 @@ namespace YGOPortable.Editor
                 { code = 47679935, position = YgoConstants.POS_FACEUP_ATTACK };
             Require(ai.ComboMainOptions(duel, prompt).Contains(5),
                 "A separate active Field Spell should allow a safe field replacement.");
+            own.mzone[0] = FieldMonster(8310162);
+            own.szone[YgoConstants.FIELD_ZONE_SEQUENCE].code = 27564031;
+            prompt.activatable[0].code = 47679935;
+            Require(!ai.ComboMainOptions(duel, prompt).Contains(5),
+                "Malefic Paradox Dragon needs Malefic World even when the rival has a different Field Spell.");
+            duel.Players[1].szone[YgoConstants.FIELD_ZONE_SEQUENCE].code = 27564031;
+            Require(ai.ComboMainOptions(duel, prompt).Contains(5),
+                "The opponent's face-up Malefic World should also maintain the environment.");
         }
 
         private static void VerifyMaleficParadigmPlacesSupportingField()
@@ -2889,10 +3005,12 @@ namespace YGOPortable.Editor
                     $"Native Cyber-Stein opening changed. LP {rival.lp}, hand {string.Join(",", duel.Players[1].hand.Select(card => card.code))}.");
 
                 var master = TacticalAI.CreateMasterOpponent(DuelAiPolicy.LoadIncluded(), LinkComboPolicy.LoadIncluded());
-                duel.SetAiAces(ultimate, vishnu);
+                duel.SetAiProfiles(new PresetDeckInfo { sigCard = ultimate, charId = 137 },
+                    new PresetDeckInfo { sigCard = vishnu, charId = 107 });
                 using (var copy = duel.ReplayForPlanning(() => false))
                 {
                     Require(copy != null && copy.OwnAce(0) == ultimate && copy.OwnAce(1) == vishnu &&
+                        copy.OwnCharacter(0) == 137 && copy.OwnCharacter(1) == 107 &&
                         copy.Players[0].mzone.Count(copy.WasSummonedFromExtra) == 1,
                         "Planning lost seat-specific ace or the public Extra Deck origin.");
                 }

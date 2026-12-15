@@ -325,6 +325,7 @@ namespace YGOPortable.Core
         {
             internal uint[] firstDeck, firstExtra, secondDeck, secondExtra;
             internal uint playerAce, opponentAce;
+            internal int playerCharacter, opponentCharacter;
             internal ulong[] seed;
             internal bool first;
             internal int startingLp;
@@ -362,16 +363,25 @@ namespace YGOPortable.Core
         internal int TurnInterruptions { get; private set; }
         internal bool HasResolvedDrollThisTurn { get; private set; }
         private uint _playerAce, _opponentAce;
+        private int _playerCharacter, _opponentCharacter;
+        internal int OwnCharacter(byte player) => player == HumanPlayerIndex ? _playerCharacter : _opponentCharacter;
         internal uint OwnAce(byte player) => player == HumanPlayerIndex ? _playerAce : _opponentAce;
 
         // The arguments follow StartNewDuel's deck order even when the player goes second.
-        internal void SetAiAces(uint playerAce, uint opponentAce)
+        internal void SetAiProfiles(PresetDeckInfo player, PresetDeckInfo opponent) =>
+            SetAiAces(player?.sigCard ?? 0, opponent?.sigCard ?? 0, player?.charId ?? 0, opponent?.charId ?? 0);
+
+        internal void SetAiAces(uint playerAce, uint opponentAce, int playerCharacter = 0, int opponentCharacter = 0)
         {
+            _playerCharacter = playerCharacter;
+            _opponentCharacter = opponentCharacter;
             _playerAce = playerAce;
             _opponentAce = opponentAce;
             if (_planningReplay == null) return;
             _planningReplay.playerAce = playerAce;
             _planningReplay.opponentAce = opponentAce;
+            _planningReplay.playerCharacter = playerCharacter;
+            _planningReplay.opponentCharacter = opponentCharacter;
         }
 
         internal IReadOnlyList<uint> StartingMainDeck(byte player) => _startingMainDecks?[player] ?? Array.Empty<uint>();
@@ -543,6 +553,7 @@ namespace YGOPortable.Core
             _usedSharedTurnActivations?.Clear();
             _spentBaronneNegates.Clear();
             _playerAce = _opponentAce = 0;
+            _playerCharacter = _opponentCharacter = 0;
             _fromExtra.Clear();
             _directAttackGrant = null;
             ResetSummonTracking();
@@ -747,7 +758,7 @@ namespace YGOPortable.Core
                     if (CannotRestore()) yield break;
                 }
                 if (!started) yield break;
-                copy.SetAiAces(replay.playerAce, replay.opponentAce);
+                copy.SetAiAces(replay.playerAce, replay.opponentAce, replay.playerCharacter, replay.opponentCharacter);
                 foreach (var response in responses)
                 {
                     if (sliceDue()) yield return null;

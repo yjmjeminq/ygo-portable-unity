@@ -82,9 +82,10 @@ def build_runtime(unity, bee_response, work, previous_sources, *, detached_previ
         if path.parent == SCRIPTS / "AI" and baseline_control:
             contents = baseline_sources[path.name].read_bytes().replace(
                 b"namespace YGOPortable.BenchmarkPrevious", b"namespace YGOPortable.AI")
-        elif baseline_control and path == SCRIPTS / "Editor/TestDuelAiTactics.cs":
-            # The runner shares duel helpers with this suite. Its tests reference AI internals
-            # which only exist in the corresponding revision. Keep the actual evaluator current.
+        elif baseline_control and path in (SCRIPTS / "Editor/TestDuelAiTactics.cs",
+                                            SCRIPTS / "Editor/DuelAiTraining.cs"):
+            # These helpers use revision-specific AI internals (including the training policy
+            # factory). Keep the actual match evaluator and the common engine current.
             contents = subprocess.check_output(
                 ["git", "show", f"{control_commit}:{path.relative_to(ROOT).as_posix()}"], cwd=ROOT)
         else:

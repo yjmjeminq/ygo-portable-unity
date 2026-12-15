@@ -142,6 +142,10 @@ namespace YGOPortable.AI
                     decisions = entry.policy.EnabledDecisions }).ToArray(),
         }, true);
 
+        // Tuning the main/chain weights must not quietly retire an independently verified recovery table.
+        internal static DuelAiPolicy ForTraining(float[] weights, Decisions decisions, DuelAiPolicy installed) =>
+            new DuelAiPolicy(weights, decisions, null, installed?._recovery);
+
         internal DuelAiPolicy ForStyle(DuelDeckStyle style) => _styles?[(int)style] ?? this;
 
         internal DuelAiPolicy WithStyle(DuelDeckStyle style, DuelAiPolicy policy)
@@ -207,7 +211,7 @@ namespace YGOPortable.AI
         }
 
         internal int? ChooseMainAction(DuelSession session, DuelPrompt prompt, bool canBattle, bool preserveOpeningBoard,
-            Func<int, SelectableCardItem, bool> canUse)
+            Func<int, SelectableCardItem, bool> canUse, bool useCharacter = false)
         {
             var own = session.Players[prompt.playerId];
             var rival = session.Players[1 - prompt.playerId];
@@ -234,6 +238,7 @@ namespace YGOPortable.AI
             float threat = Math.Max(Math.Min(4, opposition) * .25f, Math.Clamp((strongestRival - strongestOwn) / 3000f, 0, 1));
 
             int? choice = canBattle ? 6 : null;
+            uint chosenCard = 0;
             float best = canBattle ? Weight(Feature.Battle) + (openBoard ? Weight(Feature.BattleOpen) +
                 Weight(Feature.BattleDamage) * Math.Min(1, (float)directDamage / Math.Max(rival.lp, 1)) : 0) : float.NegativeInfinity;
 
@@ -291,8 +296,13 @@ namespace YGOPortable.AI
                         if (extra && bodies > 0 && score <= 0 && prompt.canEp) continue;
                     }
 
-                    if (score <= best) continue;
+                    if (score < best) continue;
+                    // Preserve the action class and every strict score comparison, including Battle.
+                    if (score == best && (!useCharacter || (choice & 0xffff) != command ||
+                        !DuelistPlan.Prefers(session, prompt.playerId, item.code) ||
+                        DuelistPlan.Prefers(session, prompt.playerId, chosenCard))) continue;
                     best = score;
+                    chosenCard = item.code;
                     choice = (i << 16) | command;
                 }
             }

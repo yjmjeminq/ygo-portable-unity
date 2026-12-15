@@ -325,7 +325,8 @@ namespace YGOPortable.AI
         {
             bool planLinks = PlanLinks(session, prompt);
             bool preserveOpeningBoard = prompt.spSummonable.Count > 0 && FusionXyzTurnPlan.PreserveOpeningBoard(session, prompt.playerId);
-            var choices = new List<(int action, int priority)>();
+            var choices = new List<(int action, int priority, bool preferred)>();
+            bool useCharacter = Difficulty == AIDifficulty.Master && session.OwnCharacter(prompt.playerId) != 0;
             var distinct = new HashSet<(int command, uint code, uint location, ulong description)>();
 
             void Add(List<SelectableCardItem> items, int command)
@@ -350,7 +351,8 @@ namespace YGOPortable.AI
                     if (Difficulty == AIDifficulty.Master && command == 5 &&
                         ComboSearch.IsPublicFieldDraw(session.Players[prompt.playerId], item))
                         developmentBonus = Math.Max(developmentBonus, 480);
-                    choices.Add(((i << 16) | command, priority + developmentBonus));
+                    choices.Add(((i << 16) | command, priority + developmentBonus,
+                        useCharacter && DuelistPlan.Prefers(session, prompt.playerId, item.code)));
                 }
             }
 
@@ -361,11 +363,12 @@ namespace YGOPortable.AI
                 if (DuelTactics.ChooseDefensiveSet(session, prompt, summon, followupUnproven: true, compareWithBattle: true) is int setIndex &&
                     CanUseMainAction(session, prompt, planLinks, 3, prompt.mSetable[setIndex], projected: true) &&
                     !choices.Any(choice => choice.action == ((setIndex << 16) | 3)))
-                    choices.Add(((setIndex << 16) | 3, 510));
-            if (prompt.canBp && HasWorthwhileAttack(session, prompt.playerId)) choices.Add((6, 850));
+                    choices.Add(((setIndex << 16) | 3, 510, false));
+            if (prompt.canBp && HasWorthwhileAttack(session, prompt.playerId)) choices.Add((6, 850, false));
             if (prompt.canEp && CountOwnMonsters(session, prompt.playerId) > 0 && prompt.sSetable.Count == 0)
-                choices.Add((7, 900));
-            var ordered = choices.OrderByDescending(choice => choice.priority).Select(choice => choice.action);
+                choices.Add((7, 900, false));
+            var ordered = choices.OrderByDescending(choice => choice.priority)
+                .ThenByDescending(choice => choice.preferred).Select(choice => choice.action);
             if (!planLinks || !_linkPolicy.HasPlannerPreferencesFor(prompt.playerId)) return ordered.Take(10).ToArray();
 
             bool IsLinkAlternative(int action)
@@ -808,7 +811,7 @@ namespace YGOPortable.AI
             }
 
             int? genericAction = usePolicy
-                ? policy.ChooseMainAction(s, p, canBattle, preserveBoard, CanUse)
+                ? policy.ChooseMainAction(s, p, canBattle, preserveBoard, CanUse, Difficulty == AIDifficulty.Master)
                 : ChooseRuleMainAction(s, p, preserveBoard, CanUse);
             if (genericAction is int selected)
             {
@@ -1137,7 +1140,7 @@ namespace YGOPortable.AI
                 preservePlannedAction: _comboProjection || _comboSearch?.HasVerifiedWin == true);
         }
 
-        private static int? ChooseRuleMainAction(DuelSession session, DuelPrompt prompt, bool preserveBoard,
+        private int? ChooseRuleMainAction(DuelSession session, DuelPrompt prompt, bool preserveBoard,
             Func<int, SelectableCardItem, bool> canUse)
         {
             int? bestChoice = null;
@@ -1158,7 +1161,12 @@ namespace YGOPortable.AI
                             (card?.IsPendulum == true && item.location == YgoConstants.LOCATION_HAND ? 300 : 0),
                         _ => (card?.atk ?? 1000) + (card?.IsMonster == true && (card.type & YgoConstants.TYPE_EFFECT) != 0 ? 400 : 0),
                     };
-                    if (score <= bestScore) continue;
+                    if (score < bestScore) continue;
+                    // The shipped model delegates main-phase scoring to these rules. Only break
+                    // ties inside the already selected command and keep the first preferred option.
+                    if (score == bestScore && (Difficulty != AIDifficulty.Master || bestChoice == null ||
+                        !DuelistPlan.Prefers(session, prompt.playerId, item.code) ||
+                        DuelistPlan.Prefers(session, prompt.playerId, items[bestChoice.Value >> 16].code))) continue;
                     bestScore = score;
                     bestChoice = (i << 16) | command;
                 }
@@ -1209,12 +1217,21 @@ namespace YGOPortable.AI
             var current = own.szone[YgoConstants.FIELD_ZONE_SEQUENCE];
             // Replacement removes the old field before the new one is face-up. Do not trigger
             // self-destruction, even when the old field is negated or the monster has a Union equip.
-            if (current?.IsFaceUp == true &&
-                session.Players[1 - prompt.playerId].szone[YgoConstants.FIELD_ZONE_SEQUENCE]?.IsFaceUp != true &&
-                own.mzone.Any(c => c is { IsFaceUp: true, effectsDisabled: false } &&
-                    c.code is 598988 or 1710476 or 9433350 or 36521459 or 37115575 or 55343236 or
-                        10875327 or 15187079 or 33537328 or 41181774 or 46263076 or 69931927 or 79798060))
-                return false;
+            if (current?.IsFaceUp == true)
+            {
+                var other = session.Players[1 - prompt.playerId].szone[YgoConstants.FIELD_ZONE_SEQUENCE];
+                foreach (var monster in own.mzone)
+                {
+                    if (monster is not { IsFaceUp: true, effectsDisabled: false }) continue;
+                    // Paradox Dragon needs Malefic World specifically, even with a second Field Spell.
+                    if (monster.code == 8310162 && current.code == MaleficWorld &&
+                        other is not { IsFaceUp: true, code: MaleficWorld }) return false;
+                    if (other?.IsFaceUp != true && monster.code is
+                        598988 or 1710476 or 9433350 or 36521459 or 37115575 or 55343236 or
+                        10875327 or 15187079 or 33537328 or 41181774 or 46263076 or 69931927 or 79798060)
+                        return false;
+                }
+            }
             if (current == null || current.effectsDisabled) return true;
 
             // Flip a set field or use an available effect of the existing field before replacing it.

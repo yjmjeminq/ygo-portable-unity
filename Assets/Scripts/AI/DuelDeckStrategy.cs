@@ -186,7 +186,7 @@ namespace YGOPortable.AI
                 ? DuelDeckStyle.Control : DuelDeckStyle.Development, false);
         }
 
-        private static bool IsArchetype(CardInfo card, ushort archetype)
+        internal static bool IsArchetype(CardInfo card, ushort archetype)
         {
             for (ulong codes = card.setcode; codes != 0; codes >>= 16)
                 if ((codes & 0x0fff) == (uint)(archetype & 0x0fff) && (codes & archetype) == archetype)

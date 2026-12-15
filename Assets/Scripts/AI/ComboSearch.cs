@@ -172,6 +172,7 @@ namespace YGOPortable.AI
             internal bool exposedBeforeReveal;
             internal bool testedAttackPosition;
             internal bool measuredTurnEnd;
+            internal bool establishedPlan;
             internal bool unverifiedArchfiendEndPhase;
             internal Position ending;
             internal int unpaidAceTrade = int.MaxValue;
@@ -564,6 +565,10 @@ namespace YGOPortable.AI
                             break;
                         }
                     }
+                    if (master && !stoppedAtDeadline && !recovering && !mustSurviveBattle &&
+                        line.complete && line.measuredTurnEnd && !line.needsHiddenInformation &&
+                        !line.endPhaseDegradedBoard && !line.ending.exposedToBattleLethal && !trial.IsFinished)
+                        line.establishedPlan = DuelistPlan.Established(live, trial, prompt.playerId);
                     blocksResourceZone = !stoppedAtDeadline && keepResourceZoneOpen &&
                         DuelDeckStrategy.BlocksMainMonsterZoneSpells(trial, prompt.playerId);
                 }
@@ -614,6 +619,12 @@ namespace YGOPortable.AI
                     valid &= line.won || (line.complete && line.measuredTurnEnd && !line.needsHiddenInformation);
                 bool better = valid && (best == null || ((line.complete || line.verifiedDraw) &&
                     (!(best.complete || best.verifiedDraw) || Value(line) > Value(best) + .08)));
+                // Inside the planner's existing .08 tie margin, prefer a verified character plan only
+                // if it costs no score, interaction, defense against lethal, or response to a disruption.
+                if (!better && valid && line.establishedPlan && !comparingDefense && !line.assumesPhantomPass &&
+                    best is { complete: true, measuredTurnEnd: true, won: false, establishedPlan: false } &&
+                    line.ending.interaction >= best.ending.interaction && Value(line) >= Value(best))
+                    better = true;
                 if (endangered && !line.won)
                 {
                     // A native line that reaches Main Phase 2 alive can spend an ace to avoid a verified loss.

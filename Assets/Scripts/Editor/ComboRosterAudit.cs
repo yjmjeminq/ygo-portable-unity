@@ -219,7 +219,7 @@ namespace YGOPortable.Editor
             if (!duel.StartNewDuel(deck.main, deck.extra, rival.main, rival.extra, first, seed: seed))
                 throw new InvalidOperationException($"Could not start {deck.id} against {rival.id}.");
             byte seat = (byte)duel.HumanPlayerIndex;
-            if (freeDuel) duel.SetAiAces(deck.sigCard, rival.sigCard);
+            if (freeDuel) duel.SetAiProfiles(deck, rival);
             var testAi = freeDuel ? TacticalAI.CreateMasterOpponent(general, links) :
                 new TacticalAI(general, links, searchCombos: true);
             var rivalAi = freeDuel ? TacticalAI.CreateMasterOpponent(general, links) : new TacticalAI(general, links);

@@ -46,6 +46,8 @@ namespace YGOPortable.Editor
                 Require(active == OpponentDeckLevels.GetFreeDuelDecks(character.id).First() &&
                     active != opponent && OpponentDeckLevels.IsEraRecipe(active) &&
                     masterDuel.OwnAce((byte)masterDuel.AiPlayerIndex) == active.sigCard &&
+                    masterDuel.OwnCharacter((byte)masterDuel.AiPlayerIndex) == character.id &&
+                    masterDuel.OwnCharacter((byte)masterDuel.HumanPlayerIndex) == 0 &&
                     masterDuel.StartingExtraCount((byte)masterDuel.HumanPlayerIndex) == player.extra.Length &&
                     deck.extra.SequenceEqual(player.extra),
                     "The game failed to substitute the NPC recipe or changed the unrestricted player's Extra Deck.");

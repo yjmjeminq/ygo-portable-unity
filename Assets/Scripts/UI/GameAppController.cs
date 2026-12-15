@@ -750,7 +750,7 @@ namespace YGOPortable.UI
                 ShowDuelStartFailure(isStoryDuel, "듀얼을 시작하지 못했습니다.", isTournamentDuel, isRankedDuel, isTagForceDuel);
                 return;
             }
-            if (!isCampaignMatch) _session.SetAiAces(0, oppDeck.sigCard);
+            if (!isCampaignMatch) _session.SetAiProfiles(null, oppDeck);
             if (ridingMachine != null)
                 _session.RecordRidingLaunch(ridingMachine, isBeyondDestiny ? _beyondDestinyDuelist : "카이");
             if (isStoryDuel && !CollectionProgress.TryConsumeRaidSupports(_activeStoryPlan.Supports, raid.HasValue, out string error))

@@ -600,9 +600,9 @@ namespace YGOPortable.Editor
             Dictionary<int, PresetDeckInfo> decks, Func<int> errors, int seat, Pilot candidate, Pilot rival)
         {
             if (step < 0 || step >= original.replay.Length || original.replay[step].player != seat ||
-                original.replay[step].message != YgoConstants.MSG_SELECT_IDLECMD ||
+                original.replay[step].message is not (YgoConstants.MSG_SELECT_IDLECMD or YgoConstants.MSG_SELECT_CARD) ||
                 original.nativeErrors != 0 || original.capped || original.sides.Any(side => side.retries != 0))
-                throw new InvalidOperationException("A branch requires a clean recorded Main Phase choice by the candidate.");
+                throw new InvalidOperationException("A branch requires a clean candidate Main Phase action or card selection.");
             ReplayRecordedMatch(original, -1, null, false, decks, errors);
             int cursor = 0;
             byte[] Choose(DuelSession duel, DuelPrompt prompt)
@@ -616,6 +616,15 @@ namespace YGOPortable.Editor
                     if (!string.IsNullOrEmpty(alternate))
                     {
                         byte[] response = ParseReplayAnswer(alternate);
+                        if (prompt.messageType == YgoConstants.MSG_SELECT_CARD)
+                        {
+                            // Only one mandatory index in the engine's 32-bit array encoding.
+                            if (prompt.min != 1 || prompt.max != 1 || response.Length != 3 * sizeof(int) ||
+                                BitConverter.ToInt32(response, 0) != 0 || BitConverter.ToInt32(response, 4) != 1 ||
+                                BitConverter.ToUInt32(response, 8) >= prompt.candidates.Count)
+                                throw new InvalidOperationException("Expected one offered card selection.");
+                            return response;
+                        }
                         if (response.Length != sizeof(int)) throw new InvalidOperationException("Expected one idle command.");
                         int action = BitConverter.ToInt32(response, 0), index = action >> 16;
                         var choices = (action & 0xffff) switch
@@ -686,7 +695,7 @@ namespace YGOPortable.Editor
             if (!duel.StartNewDuel(first.main, first.extra, second.main, second.extra,
                 seed: new[] { n * 29 + 101, n * 47 + 7, n * 71 + 13, n * 97 + 3 }))
                 throw new InvalidOperationException($"Could not start fixture {matchup}/{seed}.");
-            duel.SetAiAces(first.sigCard, second.sigCard);
+            duel.SetAiProfiles(first, second);
         }
 
         private static void AuditRoster(string output, int start, int stride, Func<int, Pilot> candidate, Func<int> nativeErrors, bool captureReplays)

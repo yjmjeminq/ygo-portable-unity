@@ -694,7 +694,7 @@ namespace YGOPortable.Editor
                     throw new InvalidOperationException($"Could not start {opening.deck.title} training duel.");
                 int seat = duel.HumanPlayerIndex;
                 int comboTurn = opening.first ? 1 : 2;
-                duel.SetAiAces(opening.deck.sigCard, opening.opponent.sigCard);
+                duel.SetAiProfiles(opening.deck, opening.opponent);
                 var candidate = runtimePlanning ? TacticalAI.CreateMasterOpponent(general, link) : new TacticalAI(general, link);
                 var opponent = runtimePlanning ? TacticalAI.CreateMasterOpponent(general, rivalLink) : new TacticalAI(general, rivalLink);
                 var side = opening.first ? results.First : results.Second;
