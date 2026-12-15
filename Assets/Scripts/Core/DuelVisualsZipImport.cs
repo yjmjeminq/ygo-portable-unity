@@ -77,7 +77,10 @@ namespace YGOPortable.Core
             if (parts.Length == 1)
                 return parts[0] is CardArtLoader.DuelArtFileName or CardArtLoader.SourceOverframeFileName or "Field.png" or "Ground.png";
             if (parts[0] is not ("CutIns" or "Audio" or "Hud" or "CardIcons" or "Effects")) return false;
-            return Path.GetExtension(parts[parts.Length - 1]).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".wav" or ".mp4";
+            string file = parts[parts.Length - 1].ToLowerInvariant();
+            if (parts[0] == "Effects" && file is "fusion_vortex.png" or "synchro_rings.png" or "xyz_galaxy.png" or "link_circuit.png")
+                return false;
+            return Path.GetExtension(file) is ".png" or ".jpg" or ".jpeg" or ".wav";
         }
 
         private static void Publish(string root, string staging)

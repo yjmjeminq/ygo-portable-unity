@@ -20,19 +20,6 @@ namespace YGOPortable.UI
         private static float ImpactPulse(float time) =>
             Mathf.SmoothStep(0f, 1f, 1f - Mathf.Abs(time - SummonImpactTime) / .24f);
 
-        private void PoseSummonTexture(float time)
-        {
-            bool replacesPortal = Kind is DuelEffectKind.Fusion or DuelEffectKind.Xyz;
-            float envelope = Mathf.SmoothStep(0f, 1f, Mathf.Min(time * 4.5f, (1f - time) * 3.5f));
-            // Keep live tuner rings and link markers legible over the decorative art.
-            float alpha = SummonFinale ? .29f * ImpactPulse(time) : envelope * (replacesPortal ? .86f : .29f);
-            var rect = _texture.rectTransform;
-            _texture.color = new Color(1f, 1f, 1f, alpha);
-            rect.localScale = Vector3.one * (SummonFinale ? Mathf.Lerp(.79f, 1.08f, time) : Mathf.Lerp(1.10f, .87f, time));
-            float rotation = Kind == DuelEffectKind.Fusion ? -33f : Kind == DuelEffectKind.Xyz ? 26f : 0f;
-            rect.localRotation = Quaternion.Euler(0f, 0f, rotation * time);
-        }
-
         private void DrawSummonSignature(VertexHelper mesh, Rect rect, float radius, float time, float glow)
         {
             if (SummonFinale)
@@ -86,11 +73,6 @@ namespace YGOPortable.UI
             var core = new Color(.023f, .011f, .063f);
             var indigo = new Color(.35f, .29f, .95f);
             Glow(mesh, center, radius * 1.18f, .69f, Shade(indigo, glow * .61f));
-            if (_texture != null)
-            {
-                Glow(mesh, center, radius * .39f, .61f, Shade(core, glow * .66f));
-                return;
-            }
             for (int i = 0; i < 3; i++)
                 DrawSpiral(mesh, center, new Vector2(radius * 1.21f, radius * .65f), time * .74f + i / 3f,
                     .81f, i == 2 ? 1.8f : 3f, Shade(i == 2 ? DuelStyle.Gold : Tint, glow * .82f), 36);
@@ -110,7 +92,7 @@ namespace YGOPortable.UI
             var center = rect.center;
             var inlet = new Color(.35f, .46f, 1f);
             Glow(mesh, center, reach.y * 1.14f, .81f, Shade(Tint, glow * .42f));
-            for (int i = 0; _texture == null && i < 4; i++)
+            for (int i = 0; i < 4; i++)
             {
                 float turn = time * .79f + i * .25f;
                 Color ink = i switch { 0 => inlet, 2 => VortexAmber, _ => Tint };

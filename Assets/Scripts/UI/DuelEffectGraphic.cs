@@ -34,13 +34,9 @@ namespace YGOPortable.UI
             _progress = progress;
             if (_texture != null)
             {
-                if (SummonSignature) PoseSummonTexture(progress);
-                else
-                {
-                    float opacity = Mathf.Clamp01(Mathf.Min(progress * 7f, (1f - progress) * 3.2f));
-                    _texture.color = new Color(1f, 1f, 1f, opacity * .84f);
-                    _texture.rectTransform.localScale = Vector3.one * Mathf.Lerp(.66f, 1.22f, progress);
-                }
+                float opacity = Mathf.Clamp01(Mathf.Min(progress * 7f, (1f - progress) * 3.2f));
+                _texture.color = new Color(1f, 1f, 1f, opacity * .84f);
+                _texture.rectTransform.localScale = Vector3.one * Mathf.Lerp(.66f, 1.22f, progress);
             }
             SetVerticesDirty();
         }
@@ -82,7 +78,7 @@ namespace YGOPortable.UI
                 return;
             }
 
-            if (SummonSignature && HasSummonSignature(Kind))
+            if (SummonSignature && (SummonFinale || HasSummonSignature(Kind)))
             {
                 DrawSummonSignature(mesh, rect, radius, t, glow);
                 return;

@@ -24,6 +24,13 @@ namespace YGOPortable.UI
         private CanvasGroup _caption;
         private Sprite _portrait;
         private bool _skip;
+        private SummonStage _gate;
+
+        internal void SetSummonStage(DuelEffectKind kind, int units, uint markers)
+        {
+            _gate = SummonStage.Create((RectTransform)transform, kind, units, markers, interactive: false);
+            if (_gate != null) _gate.transform.SetAsFirstSibling();
+        }
 
         internal static DuelCutInCinematic Create(RectTransform parent, uint cardCode, Sprite portrait,
             DuelCardReadout card, string method, Color accent, bool opponent)
@@ -90,21 +97,29 @@ namespace YGOPortable.UI
         internal IEnumerator Play(Func<bool> paused, Action<float> land = null, Action playSound = null,
             float soundAt = SlideStart)
         {
-            float elapsed = 0f;
+            float start = _gate != null ? SlideStart - SummonStage.ChargeSeconds : 0f;
+            float elapsed = start;
             bool played = false;
             while (!_skip && elapsed < Duration)
             {
-                Pose(elapsed);
+                Pose(Mathf.Max(0f, elapsed));
+                if (_gate != null)
+                {
+                    float progress = elapsed < SlideStart
+                        ? SummonStage.Burst * Mathf.InverseLerp(start, SlideStart, elapsed)
+                        : Mathf.Lerp(SummonStage.Burst, 1f, Mathf.InverseLerp(SlideStart, Duration, elapsed));
+                    _gate.Pose(progress, paused());
+                }
                 if (elapsed >= LandingStart)
                     land?.Invoke(Mathf.InverseLerp(LandingStart, Duration, elapsed));
-                if (!played && elapsed >= soundAt)
+                if (!played && elapsed >= (_gate == null ? soundAt : SlideStart))
                 {
                     played = true;
                     if (playSound != null) playSound();
                     else DuelAudio.PlaySummon();
                 }
                 yield return null;
-                if (!paused()) elapsed += Time.unscaledDeltaTime;
+                if (!paused()) elapsed += Time.unscaledDeltaTime * DuelFieldUI.PlaybackRate;
             }
             Pose(Duration);
             land?.Invoke(1f);

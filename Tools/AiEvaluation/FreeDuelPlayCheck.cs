@@ -24,6 +24,8 @@ namespace YGOPortable.Editor
         private static DuelPrompt _previous;
         private static int _npcPrompts, _playerInputs, _peakBoard;
         private static bool _captured, _activePlayer;
+        private static readonly bool CaptureSummons = Environment.GetEnvironmentVariable("YGO_PLAYCHECK_SUMMONS") == "1";
+        private static readonly System.Collections.Generic.HashSet<string> CapturedSummons = new();
         private static readonly BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
 
         static FreeDuelPlayCheck() => EditorApplication.playModeStateChanged += StateChanged;
@@ -110,7 +112,11 @@ namespace YGOPortable.Editor
 
                 if (_match.RetryCount != 0) throw new InvalidOperationException("Native retry.");
                 var field = Field<DuelFieldUI>("_duelField");
-                if (field.IsPresenting) return;
+                if (field.IsPresenting)
+                {
+                    if (CaptureSummons) CheckSummon();
+                    return;
+                }
                 if (_match.IsFinished)
                 {
                     if (!Field<bool>("_resultShown")) return;
@@ -162,6 +168,24 @@ namespace YGOPortable.Editor
                 else _previous = null;
             }
             catch (Exception error) { Debug.LogException(error); Finish(1); }
+        }
+
+        private static void CheckSummon()
+        {
+            var stage = UnityEngine.Object.FindFirstObjectByType<SummonStage>();
+            if (stage == null) return;
+            string frame = stage.Progress switch
+            {
+                >= .30f and < .53f => "gate",
+                >= .59f and < .68f => "burst",
+                >= .849f and < .90f => "arrival",
+                _ => null
+            };
+            if (frame == null) return;
+            string key = stage.Method + "-" + frame;
+            if (!CapturedSummons.Add(key)) return;
+            Capture(key);
+            Debug.Log($"[SUMMON LIVE] {key} t={stage.Progress:F3} turn={_match.TurnNumber}");
         }
 
         private static void Finish(int code)

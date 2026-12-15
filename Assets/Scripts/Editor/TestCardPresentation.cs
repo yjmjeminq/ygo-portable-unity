@@ -115,9 +115,6 @@ namespace YGOPortable.Editor
                 using (var writer = new BinaryWriter(File.Create(pack)))
                     WriteArtPack(writer, illustration);
                 WriteImage(local, "Effects/Summon.png", 18, 18);
-                WriteImage(local, "Effects/Fusion_Vortex.png", 20, 20);
-                string video = Path.Combine(packaged, "Effects", "Fusion.mp4");
-                File.WriteAllBytes(video, new byte[] { 1 });
                 File.Delete(Path.Combine(local, CardArtLoader.CardSleeveFile));
                 CardArtLoader.Reload();
                 Require(CardArtLoader.GetCardBackSprite().texture.width == 24,
@@ -128,9 +125,10 @@ namespace YGOPortable.Editor
                     CardArtLoader.ActiveDuelArtCount == 1 && installed.texture.width == 16,
                     "Reloading did not index and decode the installed artwork.");
                 Require(DuelVisualAssets.Effect(DuelEffectKind.Summon)?.texture.width == 18 &&
-                    DuelVisualAssets.SummonTexture(DuelEffectKind.Fusion)?.texture.width == 20 &&
-                    DuelVisualAssets.FindSummonVideo(DuelEffectKind.Fusion, local, streaming) == video,
-                    "The runtime did not pick up the local effect or bundled summon video.");
+                    DuelVisualsZipImport.IsVisualFile(new[] { "Effects", "Summon.png" }) &&
+                    !DuelVisualsZipImport.IsVisualFile(new[] { "Effects", "Fusion.mp4" }) &&
+                    !DuelVisualsZipImport.IsVisualFile(new[] { "Effects", "Synchro_Rings.PNG" }),
+                    "Visual packs must preserve ordinary effects and ignore retired summon footage.");
 
                 string nested = Path.Combine(local, "DuelVisuals");
                 Directory.CreateDirectory(nested);

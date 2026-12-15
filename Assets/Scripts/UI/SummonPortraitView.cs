@@ -9,13 +9,13 @@ namespace YGOPortable.UI
         private Action _release;
         private CanvasGroup _visibility;
 
-        internal void Bind(Sprite portrait, Color accent, bool artworkPanel, Action release)
+        internal void Bind(Sprite portrait, Color accent, bool artworkPanel, Action release, bool lightStrips = true)
         {
             _release = release;
             _visibility = gameObject.AddComponent<CanvasGroup>();
             _visibility.interactable = _visibility.blocksRaycasts = false;
             _visibility.alpha = 0f;
-            for (int i = 0; i < 2; i++)
+            for (int i = 0; lightStrips && i < 2; i++)
             {
                 float y = .21f + i * .48f;
                 var light = DuelUiKit.CreateRect("Light", transform, new Vector2(-.08f, y),

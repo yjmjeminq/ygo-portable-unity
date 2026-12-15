@@ -62,7 +62,6 @@ namespace YGOPortable.UI
             graphic.Tint = tint;
             graphic.SummonSignature = true;
             graphic.SummonFinale = finale;
-            graphic.ApplyTexture(DuelVisualAssets.SummonTexture(kind));
             return graphic;
         }
 
@@ -76,23 +75,28 @@ namespace YGOPortable.UI
             return portal;
         }
 
+        private static int StageUnits(DuelEffectKind kind, int recorded, LiveCardState live) =>
+            kind == DuelEffectKind.Xyz ? Mathf.Max(recorded, live?.overlayCodes.Count ?? 0) : recorded;
+
         private IEnumerator PlaySummonCutIn(DuelCutInCinematic cinematic, CardFlight flight, CardMotion motion,
-            LiveCardState live, Action<float> land = null, Transform movingCard = null)
+            LiveCardState live, Action<float> land = null, Transform movingCard = null, int signatureUnits = 0)
         {
             var (kind, accent, _) = SummonEffect(flight.Code, motion);
             bool signature = DuelEffectGraphic.HasSummonSignature(kind);
-            var clip = signature ? DuelAudio.GetSummonImpactClip(kind) : null;
+            var clip = DuelAudio.GetSummonImpactClip(kind);
             cinematic.transform.SetAsLastSibling();
+            int units = StageUnits(kind, signatureUnits, live);
+            cinematic.SetSummonStage(kind, units, kind == DuelEffectKind.Link ? SummonedLinkMarkers(flight.Code, live) : 0);
 
             DuelEffectGraphic impact = null;
-            if (signature && DuelVisualAssets.SummonTexture(kind) != null)
+            if (signature)
             {
                 Vector2 view = _layer.rect.size;
                 float height = Mathf.Min(view.y * .36f, 330f);
                 impact = CreateSignatureEffect(kind, SummonShowcaseCenter(view),
                     new Vector2(height * 2.18f, height * 1.55f), accent, finale: true);
                 if (kind == DuelEffectKind.Link) impact.DirectionMask = SummonedLinkMarkers(flight.Code, live);
-                if (kind == DuelEffectKind.Xyz) impact.SummonUnits = LimitSummonUnits(live?.overlayCodes.Count ?? 0);
+                if (kind == DuelEffectKind.Xyz) impact.SummonUnits = LimitSummonUnits(units);
                 movingCard?.SetAsLastSibling();
             }
 
@@ -109,7 +113,7 @@ namespace YGOPortable.UI
                 land?.Invoke(progress);
             }, () =>
             {
-                if (signature) DuelAudio.PlaySummonImpact(clip);
+                if (clip != null) DuelAudio.PlaySummonImpact(clip);
                 else DuelAudio.PlaySummon(motion);
             }, signature ? DuelCutInCinematic.ImpactPeak : DuelCutInCinematic.SlideStart);
             if (impact != null) RemoveTransient(impact.gameObject);
@@ -252,60 +256,6 @@ namespace YGOPortable.UI
             DuelUiKit.AddImage(top.gameObject, DuelUiKit.WhiteSprite, shade, false, false);
             AddBandBackground(bottom, null, Color.Lerp(shade, accent, .40f));
             return visibility;
-        }
-
-        private SummonVideoOverlay _summonVideo;
-
-        private static string FindSummonVideo(CardFlight flight, CardMotion motion)
-        {
-            if (flight.EndsFaceDown || motion != CardMotion.ExtraDeckSummon || !SummonVideoOverlay.CanRender) return null;
-            return DuelVisualAssets.FindSummonVideo(SummonEffect(flight.Code, motion).kind);
-        }
-
-        private static bool HasSummonVideo(IReadOnlyList<FieldArrival> moves)
-        {
-            foreach (var move in moves)
-                if (FindSummonVideo(move.Flight, move.Motion) != null) return true;
-            return false;
-        }
-
-        private System.Collections.IEnumerator PlayVideoArrivalGroup(IReadOnlyList<FieldArrival> moves, System.Action refresh)
-        {
-            foreach (var move in moves)
-            {
-                yield return MoveCard(move.Flight, move.Motion, () => { move.Release(); refresh(); },
-                    move.Readout, move.Depart, move.Handoff, move.SignatureUnits, move.LandingImpact, move.WideCutIn);
-            }
-        }
-
-        private SummonVideoOverlay StartSummonVideo() =>
-            _summonVideo = DuelUiKit.FillRect("SummonVideoOverlay", _layer).gameObject.AddComponent<SummonVideoOverlay>();
-
-        private void StopSummonVideo()
-        {
-            var overlay = _summonVideo;
-            _summonVideo = null;
-            if (overlay == null) return;
-            overlay.ReleasePlayback();
-            RemoveTransient(overlay.gameObject);
-        }
-
-        private System.Collections.IEnumerator LandVideoSummon(CardFlight flight, CardMotion motion, LiveCardState live,
-            bool showCutIn)
-        {
-            Vector2 area = _layer.rect.size;
-            float height = Mathf.Min(area.y * .30f, 290f);
-            var start = new CardPose(SummonShowcaseCenter(area), new Vector2(height * DuelUiKit.CardAspectRatio, height));
-            var landing = new CardFlight(flight.Code, start, flight.To, false, flight.EndsFaceDown, flight.Appearance);
-            var proxy = PrepareFlightCard(landing);
-            var cinematic = showCutIn ? CreateWideCutIn(flight, motion, live) : null;
-            if (cinematic != null) yield return PlayWideCutIn(cinematic, proxy, flight, motion, live);
-            else
-            {
-                if (!IsSpecialEditionLanding(flight)) DuelAudio.PlaySummon(motion);
-                yield return Animate(.20f, progress => ApplyFlight(proxy, landing, progress, 8f, live));
-            }
-            RecycleCard(proxy);
         }
 
     }

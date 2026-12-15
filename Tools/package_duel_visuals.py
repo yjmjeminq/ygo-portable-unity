@@ -12,7 +12,8 @@ DEFAULT_SOURCE = Path.home() / "AppData/LocalLow/YGOPortable/Yu-Gi-Oh LOTD Porta
 DEFAULT_OUTPUT = Path("G:/내 드라이브/DuelVisuals.zip")
 ROOT_FILES = ("cardart.pack", "overframeart.pack", "Field.png", "Ground.png")
 VISUAL_FOLDERS = ("CutIns", "Audio", "Hud", "CardIcons", "Effects")
-MEDIA_TYPES = {".png", ".jpg", ".jpeg", ".wav", ".mp4"}
+MEDIA_TYPES = {".png", ".jpg", ".jpeg", ".wav"}
+RETIRED_STILLS = {"fusion_vortex.png", "synchro_rings.png", "xyz_galaxy.png", "link_circuit.png"}
 
 
 def collect_visual_files(source):
@@ -38,6 +39,8 @@ def collect_visual_files(source):
         if not folder.is_dir() or folder.resolve(strict=True) != folder:
             raise ValueError(f"DuelVisuals 안에 실제 폴더를 넣으세요. {folder}")
         for file in sorted(folder.rglob("*")):
+            if name == "Effects" and file.name.lower() in RETIRED_STILLS:
+                continue
             if file.suffix.lower() in MEDIA_TYPES and file.is_file():
                 include(file)
 

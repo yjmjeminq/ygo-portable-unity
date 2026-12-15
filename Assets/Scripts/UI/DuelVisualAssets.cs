@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.IO.Compression;
 using System.Security.Cryptography;
 using UnityEngine;
 using YGOPortable.Core;
@@ -91,20 +90,6 @@ namespace YGOPortable.UI
 
         internal static Sprite Effect(DuelEffectKind kind) =>
             CardArtLoader.GetDuelVisualsSprite(Path.Combine("Effects", kind + ".png"));
-
-        internal static Sprite SummonTexture(DuelEffectKind kind)
-        {
-            string name = kind switch
-            {
-                DuelEffectKind.Fusion => "Fusion_Vortex",
-                DuelEffectKind.Synchro => "Synchro_Rings",
-                DuelEffectKind.Xyz => "Xyz_Galaxy",
-                DuelEffectKind.Link => "Link_Circuit",
-                _ => null,
-            };
-            return name == null ? null : Effect(kind) ??
-                CardArtLoader.GetDuelVisualsSprite(Path.Combine("Effects", name + ".png"));
-        }
 
         internal static bool CanDisplayCutIn(uint artCode, int artVariant) => GetCutIn(artCode, artVariant) != null;
 
@@ -279,46 +264,6 @@ namespace YGOPortable.UI
             return ReadSound(Path.Combine(Application.streamingAssetsPath, "TagForce", "Audio", file), name) ??
                 ReadSound(Path.Combine(CardArtLoader.ActiveDuelVisualsPath, "Audio", file), name) ??
                 ReadSound(Path.Combine(CardArtLoader.PackagedDuelVisualsPath, "Audio", file), name);
-        }
-
-        internal static string FindSummonVideo(DuelEffectKind kind) =>
-            (CardDataPack.Root == null ? null : FindSummonVideo(kind, CardArtLoader.ActiveDuelVisualsPath, CardDataPack.Root)) ??
-            FindSummonVideo(kind, CardArtLoader.ActiveDuelVisualsPath, Application.streamingAssetsPath);
-
-        internal static string FindSummonVideo(DuelEffectKind kind, string visualPack, string streamingAssets)
-        {
-            if (!DuelEffectGraphic.HasSummonSignature(kind)) return null;
-            string name = kind + ".mp4";
-            string local = Path.Combine(visualPack, "Effects", name);
-            if (File.Exists(local)) return local;
-
-            // Packaged Android files are addressed inside the APK. Check the archive before handing Unity a URL.
-            if (streamingAssets.StartsWith("jar:file:", StringComparison.OrdinalIgnoreCase))
-            {
-                int separator = streamingAssets.IndexOf("!/", StringComparison.Ordinal);
-                if (separator < 0 || !Uri.TryCreate(streamingAssets.Substring(4, separator - 4),
-                    UriKind.Absolute, out var archive) || !archive.IsFile) return null;
-                string root = streamingAssets.Substring(separator + 2).TrimEnd('/');
-                try
-                {
-                    using var stream = File.OpenRead(archive.LocalPath);
-                    using var zip = new ZipArchive(stream, ZipArchiveMode.Read);
-                    foreach (string directory in new[] { "DuelVisuals/Effects", "Effects" })
-                        if (zip.GetEntry($"{root}/{directory}/{name}") != null)
-                            return $"{streamingAssets.TrimEnd('/')}/{directory}/{name}";
-                    return null;
-                }
-                catch (Exception error) when (error is IOException || error is InvalidDataException ||
-                    error is UnauthorizedAccessException)
-                {
-                    return null;
-                }
-            }
-
-            string packaged = Path.Combine(streamingAssets, "DuelVisuals", "Effects", name);
-            if (File.Exists(packaged)) return packaged;
-            string standalone = Path.Combine(streamingAssets, "Effects", name);
-            return File.Exists(standalone) ? standalone : null;
         }
 
         internal static AudioClip ReadSound(string path, string name)
