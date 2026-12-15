@@ -79,9 +79,47 @@ class RecoveryTrainingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "sources"):
             learn.fit(self.args)
 
+    def test_rejects_a_match_played_entirely_in_fallback(self):
+        self.branches()
+        path = self.args.control / "matches-0.jsonl"
+        matches = list(learn.lines(path))
+        for side in matches[0]["sides"]:
+            side.update(detachedRequested=16, detachedAccepted=0)
+        path.write_text("".join(json.dumps(row) + "\n" for row in matches))
+        with self.assertRaisesRegex(ValueError, "No planning result"):
+            learn.fit(self.args)
+
+    def test_requires_a_matching_end_option_on_the_correct_seat(self):
+        move = dict(index=1, card=213326, command=5, location=2)
+        rule = learn.rule_key(move)
+        trace = dict(step=0, monsters=0, options=[move])
+        for player in (0, 1):
+            pair = {}
+            for seat in (0, 1):
+                action = "05-00-01-00" if player == seat else "07-00-00-00"
+                replay = [dict(player=player, turn=1, phase=4, message=11, hint=0, answer=action)]
+                sides = [dict(unusedDevelopmentTraces=[]) for _ in range(2)]
+                if player != seat:
+                    sides[player]["unusedDevelopmentTraces"] = [trace]
+                pair[seat] = dict(replay=replay, sides=sides)
+            self.assertEqual(learn.changed_end(pair, {rule}), rule)
+            self.assertIsNone(learn.changed_end(pair, set()))
+            pair[player]["replay"][0]["answer"] = "05-00-02-00"
+            self.assertIsNone(learn.changed_end(pair, {rule}))
+
+    def test_unrelated_wins_cannot_validate_an_unused_table(self):
+        seeds = list(range(8))
+        games = [dict(matchup=1, seed=seed, candidate=seat, winner=seat, replay=[],
+                      sides=[dict(deck=d, initial=[1]) for d in (7, 12)])
+                 for seed in seeds for seat in (0, 1)]
+        with patch.object(learn, "records", return_value=games):
+            result = learn.assess(None, seeds, False, [dict(card=213326, command=5, location=2)])
+        self.assertLess(result["oneSidedP"], .05)
+        self.assertFalse(result["validated"])
+
     def test_score_counts_harm_and_ignores_unchanged_pairs_in_sign_test(self):
         result = learn.score([dict(change=c) for c in [1, 1, 1, 0, 0, -1]])
-        self.assertEqual(result, dict(comparisons=6, gained=3, lost=1, net=2, oneSidedP=5/16))
+        self.assertEqual(result, dict(comparisons=6, gained=3, lost=1, net=2, oneSidedP=5 / 16))
         self.assertEqual(learn.score([])["oneSidedP"], 1)
 
 

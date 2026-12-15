@@ -57,6 +57,11 @@ def records(directory):
             if (key(r) in seen or r.get("winner") not in (0, 1) or r.get("capped") or r.get("error") or
                     r["nativeErrors"] or any(s["retries"] for s in r["sides"])):
                 raise ValueError(f"Invalid or duplicate game in {path}")
+            # A hung speculative duel can make both pilots fall back on every subsequent
+            # request even though the foreground game still returns a valid winner.
+            if (sum(s.get("detachedRequested", 0) for s in r["sides"]) >= 12 and
+                    not any(s.get("detachedAccepted", 0) for s in r["sides"])):
+                raise ValueError(f"No planning result in an entire game at {key(r)} in {path}")
             seen.add(key(r))
             yield r
     if len(seen) != summary["scheduled"]:
@@ -251,22 +256,64 @@ def evaluate(args):
                 emit(test, path, seed, rival="included")
             batch.write(path.read_bytes())
     run_matches(args, fixtures, out / "matches", args.proposal / "candidate.json")
+    result = assess(out / "matches", args.seeds, args.focus, model["recovery"])
+    dump(out / "evaluation.json", result)
+    print(result, "No installed policy was overwritten.")
+
+
+def changed_end(pair, rules):
+    # A timing difference can change a winner without ever exercising the table.
+    # Count only the first divergence after identical native inputs, at an actual End
+    # decision of the included controller. Both runs have the same acting player here.
+    for step, (left, right) in enumerate(zip(pair[0]["replay"], pair[1]["replay"])):
+        if left == right:
+            continue
+        player = left["player"]
+        if left["message"] != 11 or any(left[k] != right[k] for k in ("turn", "phase", "player", "message", "hint")):
+            return None
+        candidate, control = (left, right) if player == 0 else (right, left)
+        if control["answer"] != "07-00-00-00":
+            return None
+        action = int.from_bytes(bytes.fromhex(candidate["answer"].replace("-", "")), "little")
+        for trace in pair[1 - player]["sides"][player]["unusedDevelopmentTraces"]:
+            if trace["step"] != step or trace["monsters"]:
+                continue
+            for move in trace["options"]:
+                rule = rule_key(move)
+                if (move["index"] << 16) | move["command"] == action and rule in rules:
+                    return rule
+        return None
+    return None
+
+
+def assess(directory, seeds, focus, recovery):
     results = defaultdict(dict)
-    for r in records(out / "matches"):
+    for r in records(directory):
         results[(r["matchup"], r["seed"])][r["candidate"]] = r
+    if {key[1] for key in results} != set(seeds):
+        raise ValueError("Evaluation seed coverage changed")
     changes = []
+    observed = {rule_key(r): [] for r in recovery}
     for pair in results.values():
         if set(pair) != {0, 1} or any((x["deck"], x["initial"]) != (y["deck"], y["initial"])
                                       for x, y in zip(pair[0]["sides"], pair[1]["sides"])):
             raise ValueError("Mismatched evaluation seats or hands")
-        changes.append({"change": sum(int(row["winner"] == seat) for seat, row in pair.items()) - 1})
+        outcome = {"change": sum(int(row["winner"] == seat) for seat, row in pair.items()) - 1}
+        changes.append(outcome)
+        rule = changed_end(pair, observed)
+        if rule is not None:
+            observed[rule].append(outcome)
+    evidence = [dict(card=card, command=command, location=location, **score(rows))
+                for (card, command, location), rows in observed.items()]
+    direct = score(list(chain.from_iterable(observed.values())))
     result = score(changes)
     result.update(decks=len({s["deck"] for pair in results.values() for s in pair[0]["sides"]}),
-                  focus=args.focus, seeds=args.seeds, games=len(changes) * 2,
+                  focus=focus, seeds=seeds, games=len(changes) * 2,
                   candidateWins=len(changes) + result["net"],
-                  validated=len(args.seeds) >= 3 and result["net"] > 0 and result["oneSidedP"] <= .05)
-    dump(out / "evaluation.json", result)
-    print(result, "No installed policy was overwritten.")
+                  confirmedFirstChanges=direct, byRule=evidence,
+                  validated=len(set(seeds)) >= 3 and result["net"] > 0 and result["oneSidedP"] <= .05 and
+                  direct["oneSidedP"] <= .05 and all(rule["net"] > 0 for rule in evidence))
+    return result
 
 
 def cycle(args):
