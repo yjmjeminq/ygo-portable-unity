@@ -1028,6 +1028,7 @@ namespace YGOPortable.AI
                     if (live == null) continue;
                     int oppMax = MaxOpponentAtk(s, p.playerId);
                     if (live.IsDefense && live.attack >= oppMax && live.attack >= 1400 && p.canBp &&
+                        !DuelCombat.GivesForcedYubelHeal(live, s.Players[1 - p.playerId]) &&
                         !DuelCombat.HasCompulsoryReflectionLethal(s, p.playerId, live.attack))
                         return EncodeIdleAction(s, p, 2, i);
                     if (!UsesPositioningRules && !live.IsDefense && live.attack < oppMax && live.defense > live.attack + 400)

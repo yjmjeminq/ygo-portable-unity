@@ -138,6 +138,7 @@ namespace YGOPortable.Editor
             VerifyNightmarePainDefenseLethal();
             VerifyCompulsoryReflectionSummonPosition();
             VerifyFirstAttackerAgainstLovingDefender();
+            VerifyGeistgrinderAgainstYubel();
             VerifyCompulsoryReflectionNormalSummon();
             VerifyCompulsoryReflectionLinkRescue();
             VerifyCompulsoryReflectionRemoval();
@@ -472,6 +473,65 @@ namespace YGOPortable.Editor
                     duel.Players[player].lp == life - (life == 3000 ? 1900 : 4900),
                     "The native compulsory reflection did not match the selected position and surviving LP.");
             }
+        }
+
+        private static void VerifyGeistgrinderAgainstYubel()
+        {
+            const uint pain = 65261141, spirit = 90829280, golem = 26913989, blueEyes = 89631139, reborn = 83764718;
+            using var duel = new DuelSession(recordPlanningReplay: true);
+            var setup = new[] { Foolish, reborn, pain, spirit, blueEyes, blueEyes, blueEyes, blueEyes };
+            Require(duel.StartNewDuel(setup, Empty, Deck(blueEyes).Append(golem).ToArray(), Empty,
+                seed: new[] { 3UL, 23UL, 37UL, 67UL }, opponentOpening: new DuelOpening(8000, 0, 0, deckMonster: golem)),
+                "Could not start the Geistgrinder control.");
+            Drive(duel, IsIdle);
+            SubmitIdle(duel, 5, pain);
+            Drive(duel, IsIdle);
+            SubmitIdle(duel, 5, Foolish);
+            Drive(duel, IsIdle, spirit);
+            SubmitIdle(duel, 5, reborn);
+            Drive(duel, p => p.messageType == YgoConstants.MSG_SELECT_POSITION, spirit);
+            duel.SubmitResponseInt((int)YgoConstants.POS_FACEUP_DEFENSE);
+            Drive(duel, IsIdle);
+            duel.SubmitResponseInt(7);
+            var main = Drive(duel, IsIdle);
+            int index = main.repositionable.FindIndex(c => c.code == golem);
+            Require(main.playerId == 1 && main.canBp && !main.canEp && index >= 0 &&
+                DuelCombat.ForcesReflectorTargets(duel.Players[0]), "Expected a forced battle against Spirit of Yubel.");
+
+            var live = duel.Players[1].mzone.Single(c => c != null);
+            var enchantment = duel.Players[0].szone.Single(c => c?.code == pain);
+            live.effectsDisabled = true;
+            Require(!DuelCombat.GivesForcedYubelHeal(live, duel.Players[0]), "Ignored a disabled Golem.");
+            live.effectsDisabled = false;
+            enchantment.effectsDisabled = true;
+            Require(!DuelCombat.GivesForcedYubelHeal(live, duel.Players[0]), "An inactive Pain forced a Golem attack.");
+            enchantment.effectsDisabled = false;
+            using var control = duel.ReplayForPlanning(() => false);
+            Require(control != null, "The forced Golem replay was unavailable.");
+            control.SubmitResponseInt(6);
+            var battle = Drive(control, p => p.messageType == YgoConstants.MSG_SELECT_BATTLECMD);
+            var master = TacticalAI.CreateMasterOpponent(null, null);
+            int forced = Read(master.ComputeResponse(control, battle));
+            Require((forced & 0xffff) == 1, "An unavoidable attack still needs a legal answer.");
+            control.SubmitResponseInt(forced);
+            Drive(control, p => IsIdle(p) || p.messageType == YgoConstants.MSG_SELECT_BATTLECMD);
+            Require(control.Players[0].lp == 11000 && control.RetryCount == 0,
+                $"Geistgrinder's attack should give the Yubel player 3000 LP, got {control.Players[0].lp}.");
+
+            master = TacticalAI.CreateMasterOpponent(null, null);
+            int move = Read(master.ComputeResponse(duel, main));
+            Require(move == (index << 16 | 2), $"Master allowed the avoidable Golem heal. Command {move}.");
+            duel.SubmitResponseInt(move);
+            var safe = Drive(duel, IsIdle);
+            Require(safe.canEp && duel.Players[0].lp == 8000 && duel.RetryCount == 0 &&
+                Read(master.ComputeResponse(duel, safe)) == 7, "The Golem failed to stay in Defense Position.");
+            duel.SubmitResponseInt(7);
+            Drive(duel, IsIdle);
+            duel.SubmitResponseInt(7);
+            var later = Drive(duel, IsIdle);
+            Require(later.repositionable.Any(c => c.code == golem) && Read(master.ComputeResponse(duel, later)) == 7 &&
+                duel.Players[0].lp == 8000 && duel.RetryCount == 0,
+                "Master reopened the Golem attack on the next turn.");
         }
 
         private static void VerifyFirstAttackerAgainstLovingDefender()

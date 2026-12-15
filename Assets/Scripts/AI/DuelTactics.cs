@@ -1943,6 +1943,18 @@ namespace YGOPortable.AI
         {
             int opponent = 1 - prompt.playerId;
             var rival = duel.Players[opponent];
+            if (beforeBattle && prompt.canBp && duel.CurrentPhase == YgoConstants.PHASE_MAIN1)
+            {
+                var monsters = duel.Players[prompt.playerId].mzone;
+                for (int i = 0; i < prompt.repositionable.Count; i++)
+                {
+                    var move = prompt.repositionable[i];
+                    if (move.controller == prompt.playerId && move.location == YgoConstants.LOCATION_MZONE &&
+                        move.sequence < monsters.Length && monsters[move.sequence] is { IsAttack: true } card &&
+                        card.code == move.code && DuelCombat.GivesForcedYubelHeal(card, rival))
+                        return i;
+                }
+            }
             int threat = StrongestAttacker(rival);
             if (!beforeBattle) threat = Math.Max(threat, duel.PotentialReturningAttack(opponent));
             bool rivalCanSummon = !beforeBattle && CanPresentNewBattleThreat(rival);

@@ -41,6 +41,10 @@ namespace YGOPortable.AI
         internal static bool ForcesReflectorTargets(PlayerFieldSnapshot side) =>
             HasNightmarePain(side) && side.mzone.Any(card => card?.IsFaceUp == true && IsYubel(card.code));
 
+        // Geistgrinder gives the opposing player 3000 LP when it battles a Yubel monster.
+        internal static bool GivesForcedYubelHeal(LiveCardState card, PlayerFieldSnapshot rival) =>
+            card is { code: 26913989, IsFaceUp: true, effectsDisabled: false } && ForcesReflectorTargets(rival);
+
         internal static bool OnlyReflectingTargets(DuelSession duel, byte player)
         {
             var rival = duel.Players[1 - player];
