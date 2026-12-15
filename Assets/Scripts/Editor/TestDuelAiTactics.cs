@@ -139,6 +139,7 @@ namespace YGOPortable.Editor
             VerifyCompulsoryReflectionSummonPosition();
             VerifyFirstAttackerAgainstLovingDefender();
             VerifyGeistgrinderAgainstYubel();
+            VerifyCompulsoryBattleWithdrawal();
             VerifyCompulsoryReflectionNormalSummon();
             VerifyCompulsoryReflectionLinkRescue();
             VerifyCompulsoryReflectionRemoval();
@@ -473,6 +474,42 @@ namespace YGOPortable.Editor
                     duel.Players[player].lp == life - (life == 3000 ? 1900 : 4900),
                     "The native compulsory reflection did not match the selected position and surviving LP.");
             }
+        }
+
+        private static void VerifyCompulsoryBattleWithdrawal()
+        {
+            const uint pain = 65261141, phantom = 80453041, blueEyes = 89631139, reborn = 83764718;
+            using var duel = new DuelSession(recordPlanningReplay: true);
+            var setup = new[] { Foolish, reborn, GeminiElf, blueEyes, blueEyes, blueEyes, blueEyes, blueEyes };
+            Require(duel.StartNewDuel(setup, Empty, Deck(blueEyes), new[] { phantom },
+                seed: new[] { 3UL, 23UL, 37UL, 67UL }, opponentOpening: new DuelOpening(8000, 0, pain, deckMonster: phantom),
+                playerOpening: new DuelOpening(400, 5, 0)), "Could not start the two-attacker withdrawal.");
+            Drive(duel, IsIdle);
+            SubmitIdle(duel, 5, Foolish);
+            Drive(duel, IsIdle, blueEyes);
+            SubmitIdle(duel, 5, reborn);
+            Drive(duel, p => p.messageType == YgoConstants.MSG_SELECT_POSITION, blueEyes);
+            duel.SubmitResponseInt((int)YgoConstants.POS_FACEUP_ATTACK);
+            Drive(duel, IsIdle);
+            SubmitIdle(duel, 0, GeminiElf);
+            Drive(duel, IsIdle);
+            duel.SubmitResponseInt(7);
+            Drive(duel, IsIdle);
+            duel.SubmitResponseInt(7);
+            var master = TacticalAI.CreateMasterOpponent(null, null);
+            for (int count = 2; count > 0; count--)
+            {
+                var main = Drive(duel, IsIdle);
+                Require(main.canBp && !main.canEp && main.repositionable.Count == count &&
+                    DuelCombat.HasCompulsoryReflectionLethal(duel, 0),
+                    "Expected a mandatory losing battle with movable attackers.");
+                int move = Read(master.ComputeWithoutSpeculation(duel, main));
+                Require((move & 0xffff) == 2, $"Master entered a losing battle with {count} movable attackers. Command {move}.");
+                duel.SubmitResponseInt(move);
+            }
+            var safe = Drive(duel, IsIdle);
+            Require(safe.canEp && Read(master.ComputeWithoutSpeculation(duel, safe)) == 7 &&
+                duel.Players[0].lp == 400 && duel.RetryCount == 0, "Master reopened the compulsory battle after withdrawing.");
         }
 
         private static void VerifyGeistgrinderAgainstYubel()

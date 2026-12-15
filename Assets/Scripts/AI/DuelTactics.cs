@@ -1946,14 +1946,23 @@ namespace YGOPortable.AI
             if (beforeBattle && prompt.canBp && duel.CurrentPhase == YgoConstants.PHASE_MAIN1)
             {
                 var monsters = duel.Players[prompt.playerId].mzone;
+                // A zero-ATK reflector is still lethal when we have to attack it. The engine
+                // can offer End Phase again after the last legal attacker switches to defense.
+                bool lethal = !prompt.canEp && prompt.repositionable.Count > 0 &&
+                    DuelCombat.HasCompulsoryReflectionLethal(duel, prompt.playerId);
+                int withdraw = -1, highest = 0;
                 for (int i = 0; i < prompt.repositionable.Count; i++)
                 {
                     var move = prompt.repositionable[i];
-                    if (move.controller == prompt.playerId && move.location == YgoConstants.LOCATION_MZONE &&
-                        move.sequence < monsters.Length && monsters[move.sequence] is { IsAttack: true } card &&
-                        card.code == move.code && DuelCombat.GivesForcedYubelHeal(card, rival))
-                        return i;
+                    if (move.controller != prompt.playerId || move.location != YgoConstants.LOCATION_MZONE ||
+                        move.sequence >= monsters.Length || monsters[move.sequence] is not { IsFaceUp: true, IsAttack: true } card ||
+                        card.code != move.code) continue;
+                    if (DuelCombat.GivesForcedYubelHeal(card, rival)) return i;
+                    if (!lethal || card.attack <= highest || DuelCombat.HasBulletTrainAttackCost(card)) continue;
+                    withdraw = i;
+                    highest = card.attack;
                 }
+                if (withdraw >= 0) return withdraw;
             }
             int threat = StrongestAttacker(rival);
             if (!beforeBattle) threat = Math.Max(threat, duel.PotentialReturningAttack(opponent));
