@@ -1,0 +1,89 @@
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import learn_duel_recovery as learn
+
+
+class RecoveryTrainingTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.args = argparse.Namespace(**{name: self.root / name for name in
+                                         ("cases", "control", "alternative", "output")})
+        self.policy = self.root / "included.json"
+        learn.dump(self.policy, {"version": 2, "weights": [1, 2]})
+        policy = patch.object(learn, "POLICY", self.policy)
+        policy.start()
+        self.addCleanup(policy.stop)
+
+    def branches(self, *, heldout=False, before="07-00-00-00", mismatched=False):
+        args = self.args
+        args.cases.mkdir()
+        seeds = [101, 103, 107]
+        alternative = "05-00-00-00"
+        move = dict(card=213326, command=5, location=2)
+        cases = [dict(case=[7, seed, 0], move=move, answer=alternative, step=1, name="E") for seed in seeds]
+        learn.dump(args.cases / "index.json", dict(heldout=heldout, samples=cases))
+        for folder, winner, answer in [(args.control, 1, before), (args.alternative, 0, alternative)]:
+            folder.mkdir()
+            fixture = args.cases / (folder.name + ".jsonl")
+            fixture.write_text(answer)
+            learn.dump(folder / "manifest.json", dict(fixtureSha256=hashlib.sha256(fixture.read_bytes()).hexdigest()))
+            learn.dump(folder / "summary.json", dict(finishedCleanly=3, scheduled=3, invalidMatches=0))
+            with (folder / "matches-0.jsonl").open("w") as stream:
+                for seed in seeds:
+                    sides = [dict(deck=i, initial=[12], retries=0) for i in (100, 101)]
+                    replay = [dict(answer="different" if mismatched and winner == 1 else "same"), dict(answer=answer)]
+                    stream.write(json.dumps(dict(seed=seed, matchup=7, candidate=0, winner=winner, sides=sides,
+                                                 nativeErrors=0, replay=replay)) + "\n")
+
+    def test_proposal_is_offline_and_preserves_weights(self):
+        self.branches()
+        before = self.policy.read_bytes()
+        learn.fit(self.args)
+        proposed = learn.load(self.args.output / "candidate.json")
+        self.assertEqual(proposed.pop("recovery"), [dict(card=213326, command=5, location=2)])
+        self.assertEqual(proposed, learn.load(self.policy))
+        self.assertEqual(self.policy.read_bytes(), before)
+        args = argparse.Namespace(proposal=self.args.output, seeds=[101, 202], output=self.root / "test")
+        with self.assertRaisesRegex(ValueError, "unused seeds"):
+            learn.evaluate(args)
+        self.assertFalse(args.output.exists())
+
+    def test_controller_already_recovered(self):
+        self.branches(before="01-00-00-00")
+        self.assertEqual(list(learn.paired(self.args)), [])
+
+    def test_rejects_holdout_training(self):
+        self.branches(heldout=True)
+        with self.assertRaisesRegex(ValueError, "matched training"):
+            learn.fit(self.args)
+
+    def test_rejects_divergent_prefix(self):
+        self.branches(mismatched=True)
+        with self.assertRaisesRegex(ValueError, "Prefix"):
+            learn.fit(self.args)
+
+    def test_rejects_changed_build(self):
+        self.branches()
+        path = self.args.control / "manifest.json"
+        path.write_text(json.dumps(dict(learn.load(path), sources={"controller": "changed"})))
+        with self.assertRaisesRegex(ValueError, "sources"):
+            learn.fit(self.args)
+
+    def test_score_counts_harm_and_ignores_unchanged_pairs_in_sign_test(self):
+        result = learn.score([dict(change=c) for c in [1, 1, 1, 0, 0, -1]])
+        self.assertEqual(result, dict(comparisons=6, gained=3, lost=1, net=2, oneSidedP=5/16))
+        self.assertEqual(learn.score([])["oneSidedP"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -103,6 +103,7 @@ namespace YGOPortable.Editor
             VerifyNativeCyberDragonDuplication();
             VerifyNativeInfinityAbsorptionTargets();
             VerifyMaleficParadigmPlacesSupportingField();
+            VerifyMaleficFieldReplacement();
             VerifySkyIrisKeepsOpeningRitualScale();
             VerifyAdditionalRitualAces();
             VerifyGxSelfDamageAndDestruction();
@@ -816,6 +817,28 @@ namespace YGOPortable.Editor
             Drive(duel, IsIdle);
             Require(duel.RetryCount == 0 && duel.Players[0].mzone.Any(card => card?.code == exceed),
                 "The native alternate Red-Eyes summon did not resolve.");
+        }
+
+        private static void VerifyMaleficFieldReplacement()
+        {
+            using var duel = new DuelSession();
+            var ai = TacticalAI.CreateMasterOpponent(DuelAiPolicy.LoadIncluded(), LinkComboPolicy.LoadIncluded());
+            var own = duel.Players[0];
+            var prompt = new DuelPrompt { playerId = 0, messageType = YgoConstants.MSG_SELECT_IDLECMD, canEp = true };
+            prompt.activatable.Add(new SelectableCardItem { code = 27564031, location = YgoConstants.LOCATION_HAND });
+            own.szone[YgoConstants.FIELD_ZONE_SEQUENCE] = new LiveCardState
+                { code = 47679935, position = YgoConstants.POS_FACEUP_ATTACK, effectsDisabled = true };
+            own.szone[0] = new LiveCardState { code = 42940404, position = YgoConstants.POS_FACEUP_ATTACK };
+            own.mzone[0] = FieldMonster(1710476);
+            Require(!ai.ComboMainOptions(duel, prompt).Contains(5),
+                "A field replacement exposed an equipped Malefic Cyber End to self-destruction.");
+            own.mzone[0] = FieldMonster(46263076);
+            Require(!ai.ComboMainOptions(duel, prompt).Contains(5),
+                "An Earthbound Immortal lost its only field support.");
+            duel.Players[1].szone[YgoConstants.FIELD_ZONE_SEQUENCE] = new LiveCardState
+                { code = 47679935, position = YgoConstants.POS_FACEUP_ATTACK };
+            Require(ai.ComboMainOptions(duel, prompt).Contains(5),
+                "A separate active Field Spell should allow a safe field replacement.");
         }
 
         private static void VerifyMaleficParadigmPlacesSupportingField()

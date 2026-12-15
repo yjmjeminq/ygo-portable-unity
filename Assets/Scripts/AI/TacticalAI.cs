@@ -391,6 +391,7 @@ namespace YGOPortable.AI
         private bool CanUseMainAction(DuelSession session, DuelPrompt prompt, bool planLinks, int command, SelectableCardItem item,
             bool projected = false) =>
             CanUseIdleAction(session, command, item) &&
+            (command != 4 || CanPlayFieldSpell(session, prompt, item)) &&
             (!UsesTacticalRules || DuelTactics.CanExtend(ExtensionRisk(session, prompt), session.Players[prompt.playerId], command, item)) &&
             (command is not (0 or 3) || projected || !UsesTacticalRules ||
                 !DuelTactics.NeedsRitualTributeProjection(session.Players[prompt.playerId], item)) &&
@@ -1204,7 +1205,16 @@ namespace YGOPortable.AI
                 CardDatabase.Get(item.code) is not CardInfo incoming || (incoming.type & YgoConstants.TYPE_FIELD) == 0)
                 return true;
 
-            var current = session.Players[prompt.playerId].szone[YgoConstants.FIELD_ZONE_SEQUENCE];
+            var own = session.Players[prompt.playerId];
+            var current = own.szone[YgoConstants.FIELD_ZONE_SEQUENCE];
+            // Replacement removes the old field before the new one is face-up. Do not trigger
+            // self-destruction, even when the old field is negated or the monster has a Union equip.
+            if (current?.IsFaceUp == true &&
+                session.Players[1 - prompt.playerId].szone[YgoConstants.FIELD_ZONE_SEQUENCE]?.IsFaceUp != true &&
+                own.mzone.Any(c => c is { IsFaceUp: true, effectsDisabled: false } &&
+                    c.code is 598988 or 1710476 or 9433350 or 36521459 or 37115575 or 55343236 or
+                        10875327 or 15187079 or 33537328 or 41181774 or 46263076 or 69931927 or 79798060))
+                return false;
             if (current == null || current.effectsDisabled) return true;
 
             // Flip a set field or use an available effect of the existing field before replacing it.

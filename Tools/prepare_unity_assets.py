@@ -632,10 +632,28 @@ def build_script_pack(all_codes: set):
             newline = b"\r\n" if b"\r\n" in rainbow else b"\n"
             scripts["c79407975.lua"] = rainbow.replace(search, guard + newline + search, 1)
 
+    patch_sephylon(scripts)
     patch_red_eyes_exceed(scripts)
     out = encode_script_pack(scripts)
     (STREAMING / "cardscripts.pack").write_bytes(out)
     print(f"  cardscripts.pack: {len(scripts)} scripts ({len(out)/1024/1024:.2f} MB)")
+
+
+def patch_sephylon(scripts):
+    # Necrovalley or a chained effect can leave no valid Fairy at resolution.
+    # Keep the activation check and apply all modifiers only to a selected monster.
+    name = "c8967776.lua"
+    script = scripts.get(name)
+    if not script:
+        return
+    newline = b"\r\n" if b"\r\n" in script else b"\n"
+    selection = b"\tlocal tc=g:GetFirst()" + newline
+    guard = b"\tif not tc then return end" + newline
+    if selection + guard in script:
+        return
+    if script.count(selection + b"\tlocal e1=Effect.CreateEffect(c)") != 1:
+        raise ValueError("Review the Sephylon target guard after the CardScripts update.")
+    scripts[name] = script.replace(selection, selection + guard, 1)
 
 
 def patch_red_eyes_exceed(scripts):
