@@ -72,6 +72,9 @@ def build_runtime(unity, bee_response, work, previous_sources, *, detached_previ
     compiler = [str(unity / "NetCoreRuntime/dotnet.exe"), str(unity / "DotNetSdkRoslyn/csc.dll")]
     options = [line for line in bee_response.read_text(encoding="utf-8-sig").splitlines()
                if not line.startswith(("-out:", "-refout:", '"Assets/'))]
+    # No result screens are shown by a console match. In particular, an older A/A pilot
+    # may not expose the latest public-deck labels used by the Unity recap.
+    options.append("/define:YGO_HEADLESS_AI")
     baseline_sources = {path.name: path for path in previous_sources} if baseline_control else {}
     sources = sorted(path for path in SCRIPTS.rglob("*.cs")
                      if not baseline_control or path.parent != SCRIPTS / "AI")

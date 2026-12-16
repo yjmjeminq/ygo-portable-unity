@@ -104,6 +104,10 @@ namespace YGOPortable.UI
 
         internal static string Advice(DuelSession duel)
         {
+#if YGO_HEADLESS_AI
+            // The console runner can compile this UI against a previous generation of the AI.
+            return string.Empty;
+#else
             var plan = new DuelDeckStrategy.OpponentPlan(duel, (byte)duel.HumanPlayerIndex);
             if (plan.Crystal) return "보옥수  ·  마법·함정 존에 쌓인 보옥수도 다음 전개의 자원입니다.";
             if (plan.Ritual) return "의식  ·  의식 마법과 소재 중 상대가 다시 구하기 어려운 쪽을 견제하세요.";
@@ -114,6 +118,7 @@ namespace YGOPortable.UI
             if (plan.TrapHeavy) return "함정  ·  핵심 몬스터를 내기 전에 세트 카드부터 확인하세요.";
             if (plan.SpellHeavy) return "마법  ·  패를 늘리거나 전개를 시작하는 마법을 우선 견제하세요.";
             return "공개 카드만으로는 상대 전략을 좁히기 어렵습니다.";
+#endif
         }
     }
 }
