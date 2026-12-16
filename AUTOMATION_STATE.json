@@ -1,4 +1,43 @@
 {
+  "aceRouting": {
+    "taskId": "ace-routes-20261216",
+    "stage": "Free Duel Master AI and Windows release",
+    "status": "Updated Builds/Windows/YGOPortable.exe. Previous installation is kept under Logs/AceRouting20261216/Windows-before.",
+    "codeRevisions": [
+      "b2f49ca"
+    ],
+    "baseline": "04ff991",
+    "lastPassedVerification": "Unity tactics, three native summon lines, material reuse across a turn and replay, two sets of 96 games, 6 paired late-game cases and 6 Play Mode games across revisions. New seeds gave 53 wins and 36 signature appearances versus 43 and 18. Final single-worker late comparison matched 186 main decisions. Fixed seeds tied 48:48. Empty monster end turns grew from 23 to 33 in that set and fell from 30 to 24 in the holdout.",
+    "nextRun": "python -B -X utf8 Tools/run_background_ai.py Logs/AceRouting20261216/holdout.jsonl Logs/AceEvalNext --baseline 04ff991 --jobs 4 --detached-both",
+    "nextTask": "Review the remaining defensive Set in 67218/49109 and empty-board endings before the next Link policy changes. Replay the long Link match 41072/64709 under a deterministic branch budget. Explore alternate HERO routes without Polymerization and review the Link trade in 67410/52147.",
+    "changedFiles": [
+      "Assets/Scripts/AI/ComboSearch.cs",
+      "Assets/Scripts/AI/DetachedAiPlanning.cs",
+      "Assets/Scripts/AI/DuelAiPolicy.cs",
+      "Assets/Scripts/AI/DuelDeckStrategy.cs",
+      "Assets/Scripts/AI/DuelTactics.cs",
+      "Assets/Scripts/AI/LinkComboPolicy.cs",
+      "Assets/Scripts/AI/SignatureTurnPlan.cs",
+      "Assets/Scripts/AI/TacticalAI.cs",
+      "Assets/Scripts/Core/DuelSession.cs",
+      "Assets/Scripts/Editor/TestDuelAiTactics.cs",
+      "AI_REPORT.md",
+      "ISSUES.md",
+      "PLAN.md",
+      "QA_REPORT.md",
+      "AUTOMATION_STATE.json"
+    ],
+    "evidence": [
+      "qa/metrics/ace-routes-20261216.json",
+      "qa/replays/ace-routes-20261216.jsonl",
+      "qa/screenshots/ace-routes-20261216/",
+      "Logs/AceRouting20261216/"
+    ],
+    "blockers": [
+      "No physical iOS or Android validation. iOS C# compile only. Android module unavailable.",
+      "Missing local art 46985799, manual Malefic field replacement engine risk and near-1s planning tail remain."
+    ]
+  },
   "summonFollowup": {
     "taskId": "summon-playback-20261216",
     "stage": "Free Duel summon playback and Windows QA",

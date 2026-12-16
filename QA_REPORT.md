@@ -1,5 +1,26 @@
 # GX UI 검수
 
+## 2026-12-16 에이스 소환과 장기전
+
+Windows x64, Unity 6000.3.27f1, 프로젝트 OCGCore. 배포본은 `b2f49ca`이며 비교 대상은 `04ff991`이다. 이번 검증의 원본 로그는 `Logs/AceRouting20261216/`에 있다. 개인 세이브와 분리한 QA 프로필을 사용했다.
+
+| 검사 | 결과 |
+| --- | --- |
+| Unity 전술 회귀 | `YGOPortable.Editor.TestDuelAiTactics.RunHeadless` 종료 코드 0. 네이티브 엔진에서 융합과 싱크로 전개 세 가지, 도트스케이퍼의 묘지 발동과 턴 전환 후 재생을 확인했다. 후보 순서 반전, 묘지 봉쇄, 뒷면 정보 차단, 무효화, 필드와 제외 존에 같은 소재가 있을 때의 선택과 링크 존 검사는 별도 조건 테스트다. |
+| Unity 프리 듀얼 | 테스트용 플레이어 입력으로 결과 화면까지 도달했다. 중간 버전의 NPC 선공은 51199·50162·51812 순서로 5·9·3턴, 최종 버전의 NPC 후공은 4·4·6턴이었다. 6판 모두 응답 재시도 0건. 수동 플레이 승률과 난이도 평가는 별도로 남는다. |
+| 화면 검수 | 최종 실행에서 융합·싱크로·링크의 시작·전환·착지 프레임과 각 대전의 필드·결과 화면을 남겼다. 선라이저와 염마룡 레드 데몬의 이름·공격력·수비력 표기, 마이크로 코더의 사이바넷 컨플릭트 서치를 확인했다. 51812 화면에 플레이어 스타터의 그림 누락과 기본 초상화가 보인다. |
+| 컴파일 | 프리 듀얼 전용 및 전체 모드의 런타임·에디터 4종과 iOS C# 런타임이 통과했다. 기기에서 실행하는 iOS와 Android 빌드, 프레임 시간과 발열은 검증하지 않았다. |
+| Windows 플레이어 | 배포용, 격리 프로필용 빌드 각각 1004.5 MB, 경고 0개. 런타임 원본과 셰이더 171개의 해시를 대조했다. 두 플레이어의 `Assembly-CSharp.dll` SHA-256은 `e23b0e5c39ac9fdacdd58339c654b8bec740195efe6561307d7659d5221f3f1e`로 동일하다. 격리 플레이어에서 자동 화면 6장과 정상 종료를 확인했다. |
+| 설치 | 기존 폴더에만 있던 파일 0개를 확인한 뒤 `Builds/Windows/`를 교체하고 DLL 해시를 다시 확인했다. 이전 버전은 `Logs/AceRouting20261216/Windows-before/`에 있다. 영상 파일을 재도입하지 않았다. |
+
+로컬 증거는 `qa/screenshots/ace-routes-20261216/`, `qa/metrics/ace-routes-20261216.json`, `qa/replays/ace-routes-20261216.jsonl`에 보관한다. 상대의 비공개 정보와 개인 세이브를 배포 파일에 포함하지 않았다. 아래 명령은 이 작업 폴더에서 비어 있는 새 출력 경로를 사용한다.
+
+```powershell
+python -B -X utf8 Tools/check_free_duel_play.py --output Logs/AcePlayNext --decks 51199 50162 51812 --capture-summons --summon-mode first --player-first
+python -B -X utf8 Tools/run_background_ai.py Logs/AceRouting20261216/holdout.jsonl Logs/AceEvalNext --baseline 04ff991 --jobs 4 --detached-both
+python -B -X utf8 Tools/run_background_ai.py Logs/AceRouting20261216/validation.jsonl Logs/AceFixedNext --baseline 04ff991 --jobs 4 --detached-both
+```
+
 ## 2026-12-16 반복 소환과 일시 정지
 
 Unity 6000.3.27f1, Windows, Direct3D 11. 소환 연출 `b5a07ad`, 메타데이터 `d3295f0`, 자동 캡처 `a6227e3`. 로컬 기록은 `Logs/SummonFollowup20261216/`, 집계는 `qa/metrics/summon-playback-20261216.json`, 대표 화면 18장은 `qa/screenshots/summon-playback-20261216/`에 있다.
