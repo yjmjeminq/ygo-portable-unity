@@ -99,15 +99,21 @@ namespace YGOPortable.Editor
                 var deck = holder.Find("DeckEditor/Button").GetComponent<Button>();
                 var pointer = new PointerEventData(EventSystem.current) { button = PointerEventData.InputButton.Left };
                 var motion = deck.GetComponent<MenuButtonMotion>();
+                var text = deck.GetComponentInChildren<Text>().rectTransform;
+                var surface = deck.GetComponent<ButtonSurfaceMotion>();
                 ExecuteEvents.Execute(deck.gameObject, pointer, ExecuteEvents.pointerDownHandler);
                 motion.Advance(.08f);
                 Draw("pressed");
+                if (text.localScale != Vector3.one || surface.Scale >= 1f)
+                    throw new InvalidOperationException("Press must shrink the surface alone.");
                 if (deck.image.overrideSprite != deck.spriteState.pressedSprite ||
                     deck.image.overrideSprite == deck.image.sprite)
                     throw new InvalidOperationException("Deck press is not distinct.");
                 ExecuteEvents.Execute(deck.gameObject, pointer, ExecuteEvents.pointerUpHandler);
                 motion.Advance(.2f);
                 Draw("focused");
+                if (text.localScale != Vector3.one || surface.Scale <= 1f)
+                    throw new InvalidOperationException("Focus must enlarge the surface alone.");
                 if (deck.image.overrideSprite != deck.spriteState.selectedSprite ||
                     deck.image.overrideSprite == deck.spriteState.pressedSprite)
                     throw new InvalidOperationException("Deck focus is indistinguishable from a press.");

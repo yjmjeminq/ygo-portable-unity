@@ -31,8 +31,8 @@ namespace YGOPortable.UI
         // These controls already draw a focus frame in the same mesh as their pressed surface.
         internal static void AnimateMenuButton(Button button)
         {
-            var label = button.GetComponentInChildren<Text>(true);
-            MenuButtonMotion.Attach(button, label.rectTransform, label.color, underline: false, surface: button.image);
+            // Keep rasterized text and icons at native scale while the backing plate moves.
+            MenuButtonMotion.Attach(button, underline: false, surface: button.image);
             button.GetComponent<MenuButtonMotion>().HandlesFocusFrame = true;
         }
 

@@ -107,7 +107,8 @@ namespace YGOPortable.UI
             return button;
         }
 
-        private void Activate() { if (isActiveAndEnabled && _visual != null) _activation = .075f; }
+        private bool ScalesOnFocus => _visual != null || _surface != null;
+        private void Activate() { if (isActiveAndEnabled && ScalesOnFocus) _activation = .075f; }
 
         public void OnPointerEnter(PointerEventData data) => _hovered = true;
         public void OnPointerExit(PointerEventData data) => _pressed = _hovered = false;
@@ -120,7 +121,7 @@ namespace YGOPortable.UI
 
         internal void Advance(float delta)
         {
-            bool selected = _visual != null ? EventSystem.current?.currentSelectedGameObject == gameObject : _selected;
+            bool selected = ScalesOnFocus ? EventSystem.current?.currentSelectedGameObject == gameObject : _selected;
             if (!_hovered && !selected && !_pressed && _activation <= 0f && _amount <= 0f && _scale == 1f) return;
             bool held = _pressed || _activation > 0f;
             _activation = Mathf.Max(0f, _activation - delta);
@@ -131,12 +132,12 @@ namespace YGOPortable.UI
                 _amount = Mathf.MoveTowards(_amount, target, delta * (held ? 12f : 7f));
                 Paint(_amount);
             }
-            if (_visual == null) return;
+            if (!ScalesOnFocus) return;
             float scaleTarget = _button.IsInteractable() && held ? .96f : focused ? 1.035f : 1f;
             if (_scale == scaleTarget) return;
             _scale = Mathf.Abs(_scale - scaleTarget) < .0002f ? scaleTarget :
                 Mathf.Lerp(_scale, scaleTarget, 1f - Mathf.Exp(-(held ? 30f : 16f) * delta));
-            _visual.localScale = _restScale * _scale;
+            if (_visual != null) _visual.localScale = _restScale * _scale;
             _surface?.SetScale(_scale);
         }
 
