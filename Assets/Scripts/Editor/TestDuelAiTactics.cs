@@ -1120,6 +1120,29 @@ namespace YGOPortable.Editor
             duel.Players[0].mzone[1] = new LiveCardState { position = YgoConstants.POS_FACEDOWN_DEFENSE };
             Require(DuelTactics.ChooseCoverSet(duel, prompt, (_, _) => true) == null,
                 "Cover defense spent a second monster while already protected.");
+
+            duel.Players[0].mzone[1] = null;
+            prompt.mSetable.Clear();
+            prompt.activatable.Add(new SelectableCardItem { code = Upstart, location = YgoConstants.LOCATION_HAND });
+            duel.Players[0].deckCount = 3;
+            Require(DuelTactics.ChooseOpeningRefill(duel, prompt, (_, _) => true) == null, "An empty field encouraged deck-out.");
+            duel.Players[0].deckCount = 30;
+            Require(Read(master.ComputeComboResponse(duel, prompt, 7)) == 5 &&
+                Read(master.ComputeComboResponse(duel, prompt, 7)) == 7,
+                "An empty-field pass skipped a draw or attempted the same recovery twice.");
+
+            const uint mining = 57160136, smallWorld = 89558743;
+            var cost = new DuelPrompt { messageType = YgoConstants.MSG_SELECT_CARD, playerId = 0, min = 1, max = 1,
+                SelectionHint = DuelTactics.SendToGrave };
+            cost.candidates.Add(new SelectableCardItem { code = Ash, location = YgoConstants.LOCATION_HAND });
+            cost.candidates.Add(new SelectableCardItem { code = smallWorld, location = YgoConstants.LOCATION_HAND });
+            duel.Players[0].hand.Add(new LiveCardState { code = smallWorld });
+            Require(LinkComboPolicy.MiningChoice(duel, cost, mining) == null, "A unique spell was marked as a spare.");
+            duel.Players[0].hand.Add(new LiveCardState { code = smallWorld });
+            Require(LinkComboPolicy.MiningChoice(duel, cost, mining) == 1, "Mining missed a duplicate spell.");
+            cost.SelectionHint = DuelTactics.AddToHand;
+            cost.candidates.Add(new SelectableCardItem { code = LinkComboPolicy.LadyDebug, location = YgoConstants.LOCATION_DECK });
+            Require(LinkComboPolicy.MiningChoice(duel, cost, mining) == 2, "Mining missed a legal starter.");
         }
 
         private static void VerifyAdvancedCrystalBeasts()

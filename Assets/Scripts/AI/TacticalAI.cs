@@ -1147,12 +1147,18 @@ namespace YGOPortable.AI
                 return EncodeIdleAction(session, prompt, 3, defender);
             }
             if (allowStabilization && !_comboProjection && Difficulty == AIDifficulty.Master && !_usedLearnedRecovery &&
-                _actionsThisTurn < 48 && _policy?.ChooseLearnedRecovery(session, prompt,
-                    (command, item) => CanUseMainAction(session, prompt, PlanLinks(session, prompt), command, item)) is int restart)
+                _actionsThisTurn < 48)
             {
-                _usedLearnedRecovery = true;
-                _comboSearch?.ClearPreparedLine();
-                return EncodeIdleAction(session, prompt, restart & 0xffff, restart >> 16);
+                bool CanUse(int command, SelectableCardItem item) =>
+                    CanUseMainAction(session, prompt, PlanLinks(session, prompt), command, item);
+                int? action = _policy?.ChooseLearnedRecovery(session, prompt, CanUse);
+                if (UsesTacticalRules) action ??= DuelTactics.ChooseOpeningRefill(session, prompt, CanUse);
+                if (action is int restart)
+                {
+                    _usedLearnedRecovery = true;
+                    _comboSearch?.ClearPreparedLine();
+                    return EncodeIdleAction(session, prompt, restart & 0xffff, restart >> 16);
+                }
             }
             if (allowStabilization && !_comboProjection && UsesTacticalRules && Difficulty == AIDifficulty.Master &&
                 _actionsThisTurn < 48 && DuelTactics.ChooseCoverSet(session, prompt,
@@ -1683,8 +1689,9 @@ namespace YGOPortable.AI
                 return PackIndexList(new[] { combatTarget });
             uint effect = SelectionEffect(s, p);
             if (UsesTacticalRules && Difficulty == AIDifficulty.Master &&
-                SignatureTurnPlan.ChooseCrystalSetup(s, p) is int crystal)
-                return PackIndexList(new[] { crystal });
+                (SignatureTurnPlan.ChooseCrystalSetup(s, p) ??
+                 (_usedLearnedRecovery ? LinkComboPolicy.MiningChoice(s, p, effect) : null)) is int setup)
+                return PackIndexList(new[] { setup });
             if (UsesTacticalRules && ChooseCyberDragonDuplicationCopies(s, p) is int[] duplicated)
                 return PackIndexList(duplicated);
             if (UsesTacticalRules && effect == DuelTactics.MeklordAssembly && p.candidates.Count > 0 && p.min == 1 && p.max == 1)

@@ -15,6 +15,42 @@ namespace YGOPortable.AI
         private const uint BackupSecretary = 63528891, CodeRadiator = 75130221, CynetMining = 57160136;
         private const uint Dotscaper = 18789533;
 
+        private const uint Draconnet = 62706865;
+
+        internal static int? MiningFromSpare(DuelSession duel, DuelPrompt prompt, Func<int, SelectableCardItem, bool> canUse)
+        {
+            var own = duel.Players[prompt.playerId];
+            int mining = prompt.activatable.FindIndex(c => c.code == CynetMining && c.location == YgoConstants.LOCATION_HAND &&
+                c.controller == prompt.playerId && canUse(5, c));
+            if (mining < 0 || own.hand.Any(c => c.code is LadyDebug or Draconnet) ||
+                !own.hand.Any(c => c.code != CynetMining && CardDatabase.Get(c.code)?.IsSpell == true &&
+                    own.hand.Count(other => other.code == c.code) >= 2) ||
+                duel.CountOwnDeckCopies(prompt.playerId, LadyDebug) == 0 &&
+                duel.CountOwnDeckCopies(prompt.playerId, Draconnet) == 0) return null;
+            return (mining << 16) | 5;
+        }
+
+        internal static int? MiningChoice(DuelSession duel, DuelPrompt prompt, uint effect)
+        {
+            if (effect != CynetMining || prompt.min != 1 || prompt.max != 1) return null;
+            var own = duel.Players[prompt.playerId];
+            if (own.mzone.Any(c => c != null)) return null;
+            if (prompt.SelectionHint == DuelTactics.SendToGrave)
+            {
+                int spare = prompt.candidates.FindIndex(c => c.location == YgoConstants.LOCATION_HAND &&
+                    c.controller == prompt.playerId && CardDatabase.Get(c.code)?.IsSpell == true &&
+                    own.hand.Count(other => other.code == c.code) >= 2);
+                return spare >= 0 ? spare : null;
+            }
+            if (prompt.SelectionHint != DuelTactics.AddToHand || own.hand.Any(c => c.code is LadyDebug or Draconnet))
+                return null;
+            int FromDeck(uint code) => prompt.candidates.FindIndex(c =>
+                c.controller == prompt.playerId && c.location == YgoConstants.LOCATION_DECK && c.code == code);
+            int starter = FromDeck(LadyDebug);
+            if (starter < 0) starter = FromDeck(Draconnet);
+            return starter >= 0 ? starter : null;
+        }
+
         internal static bool IsCodeTalker(uint code) => CardDatabase.Get(code) is { IsLink: true } info &&
             DuelDeckStrategy.IsArchetype(info, 0x101);
         private const uint Deploy = (1u << 5) | (1u << 6) | (1u << 7) | (1u << 14);

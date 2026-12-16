@@ -1836,6 +1836,19 @@ namespace YGOPortable.AI
             return best < 0 ? null : best;
         }
 
+        // A search that stops before seeing a hidden draw may leave a whole opening hand unused.
+        internal static int? ChooseOpeningRefill(DuelSession duel, DuelPrompt prompt, Func<int, SelectableCardItem, bool> canUse)
+        {
+            var own = duel.Players[prompt.playerId];
+            if (!prompt.canEp || duel.TurnPlayer != prompt.playerId || duel.HasResolvedDrollThisTurn ||
+                duel.CurrentChain.Count != 0 || own.deckCount <= 3 || own.mzone.Any(c => c != null) ||
+                OpenFieldInDanger(duel, prompt)) return null;
+            if (LinkComboPolicy.MiningFromSpare(duel, prompt, canUse) is int search) return search;
+            int index = prompt.activatable.FindIndex(item => item.controller == prompt.playerId &&
+                item.location == YgoConstants.LOCATION_HAND && item.code == UpstartGoblin && canUse(5, item));
+            return index >= 0 ? (index << 16) | 5 : null;
+        }
+
         // A projected pass may have reserved the hand even though the field was cleared.
         // Block a substantial visible hit without sacrificing a hand response or an open-zone strategy.
         internal static int? ChooseCoverSet(DuelSession duel, DuelPrompt prompt, Func<int, SelectableCardItem, bool> canUse)
