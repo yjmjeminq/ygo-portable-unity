@@ -20,8 +20,11 @@ namespace YGOPortable.AI
         private const uint Increase = 22865492;
         private const uint Vyon = 27780618;
         private const uint ShadowMist = 50720316;
-        private const uint Stratos = 40044918, Blazeman = 63060238, LiquidSoldier = 59392529;
-        private const uint FlameShoot = 93347961, FavoriteHero = 11881272;
+        internal const uint Stratos = 40044918;
+        private const uint Blazeman = 63060238, LiquidSoldier = 59392529;
+        internal const uint FlameShoot = 93347961, ShiningNeos = 56733747;
+        private const uint FavoriteHero = 11881272;
+        private const uint Neos = 89943723, FavoriteContact = 75047173, EmergencyCall = 213326;
         private const uint AHeroLives = 8949584;
         private const uint FusionDestiny = 52947044;
         private const uint Polymerization = 24094653;
@@ -596,6 +599,221 @@ namespace YGOPortable.AI
                 (recruit.location != YgoConstants.LOCATION_HAND || card.sequence != recruit.sequence) &&
                 (card.code != after || canRecruitFromDeck || copiesInHand > 1));
             return hasPayment ? index : null;
+        }
+
+        // On an empty opening board these pairs already make a live boss. Finish
+        // before committing more hand extenders or exposing them to a field wipe.
+        internal static int? ChooseReadyOpening(DuelSession duel, DuelPrompt prompt,
+            Func<int, SelectableCardItem, bool> canUse)
+        {
+            byte player = prompt.playerId;
+            uint ace = duel.OwnAce(player);
+            if (duel.TurnNumber != 1 || duel.TurnPlayer != player || duel.TurnInterruptions != 0 ||
+                ace is not (ShiningNeos or RedDragonAbyss or LinkComboPolicy.DecodeIntegration) ||
+                duel.Players[1 - player].mzone.Any(c => c != null)) return null;
+            if (ace == ShiningNeos)
+            {
+                var field = duel.Players[player];
+                if (!field.mzone.Any(c => c is { code: Stratos, IsFaceUp: true }) ||
+                    field.mzone.Any(DuelTactics.IsEstablishedFieldAce) ||
+                    !field.hand.Any(c => c.code == Neos) || !field.hand.Any(c => c.code == LiquidSoldier) ||
+                    !CanUseLiquidSoldier(duel, player) || !field.extra.Any(c => c.code == FlameShoot) ||
+                    !field.extra.Any(c => c.code == Sunrise) || !field.extra.Any(c => c.code == ShiningNeos) ||
+                    (!field.hand.Any(c => c.code == MiracleFusion) && duel.CountOwnDeckCopies(player, MiracleFusion) == 0))
+                    return null;
+                int poly = prompt.activatable.FindIndex(c => c.code == Polymerization &&
+                    c.controller == player && c.location == YgoConstants.LOCATION_HAND && canUse(Activate, c));
+                return poly < 0 ? null : (poly << 16) | Activate;
+            }
+            int index = prompt.spSummonable.FindIndex(c => c.code == ace && c.controller == player &&
+                c.location == YgoConstants.LOCATION_EXTRA);
+            if (index < 0 || !canUse(SpecialSummon, prompt.spSummonable[index])) return null;
+            var own = duel.Players[player];
+            var bodies = own.mzone.Where(c => c is { IsFaceUp: true }).ToArray();
+            if (bodies.Length != 2) return null;
+            if (ace == RedDragonAbyss)
+            {
+                if (!bodies.Any(c => c.code == RedRisingDragon && c.level == 6) ||
+                    !bodies.Any(c => c.code == SoulResonator && c.level == 3) ||
+                    own.extra.Any(c => c.code == RedSupernova)) return null;
+            }
+            else
+            {
+                if (!bodies.Any(c => c.code == 45462149 && c.sequence >= 5) ||
+                    bodies.Any(c => LinkComboPolicy.Rank(c.code) >= 3) ||
+                    !own.hand.Concat(own.szone).Any(c => c?.code == LinkComboPolicy.CynetConflict) ||
+                    prompt.activatable.Any(c => c.code == LinkTurnPlan.CynetCodec) ||
+                    prompt.spSummonable.Any(c => LinkComboPolicy.Rank(c.code) >= 4)) return null;
+            }
+            return (index << 16) | SpecialSummon;
+        }
+
+        internal static bool HoldResonator(DuelSession duel, DuelPrompt prompt, int command, SelectableCardItem item)
+        {
+            if (item.code is not (VisionResonator or 83445539) || item.location != YgoConstants.LOCATION_HAND ||
+                command is not (0 or 1 or 5) || duel.TurnNumber != 1 || duel.OwnAce(prompt.playerId) != RedDragonAbyss ||
+                duel.TurnInterruptions != 0 || duel.Players[1 - prompt.playerId].mzone.Any(c => c != null)) return false;
+            var own = duel.Players[prompt.playerId];
+            if (own.extra.Any(c => c.code == RedSupernova) ||
+                own.extra.Any(c => c.level == 9 + CardDatabase.Get(item.code)?.level)) return false;
+            return own.mzone.Count(c => c != null) == 1 &&
+                own.mzone.Any(c => c is { code: RedDragonAbyss, IsFaceUp: true, effectsDisabled: false });
+        }
+
+        internal static bool HoldFavoriteContact(DuelSession duel, DuelPrompt prompt, SelectableCardItem effect)
+        {
+            byte player = prompt.playerId;
+            if (effect.code != FavoriteContact || duel.TurnPlayer == player || duel.OwnAce(player) != ShiningNeos ||
+                prompt.forced || duel.CurrentPhase >= YgoConstants.PHASE_BATTLE_START ||
+                duel.Players[1 - player].mzone.Any(c => c != null)) return false;
+            var own = duel.Players[player];
+            if (!own.extra.Any(c => c.code == ShiningNeos) || !own.mzone.Any(c => c?.IsFaceUp == true) ||
+                !own.grave.Any(c => c.code == FlameShoot) && !own.banished.Any(c => c.code == FlameShoot && c.IsFaceUp))
+                return false;
+            // Wait for something to destroy, except when the set trap is itself threatened.
+            return duel.CurrentChain.All(link => link.triggerPlayer == player || link.negated ||
+                link.code is not (18144506 or 53129443) && link.PublicTargets?.Any(t =>
+                    t.Controller == player && t.Location == YgoConstants.LOCATION_SZONE && t.Sequence == effect.sequence) != true);
+        }
+
+        // Bone can change either half of a 4+3 pair. 3+3 keeps Soul at level 3
+        // in the grave, enabling Red Rising to revive it for a 6+3 Abyss.
+        internal static int? ChooseResonatorRoute(DuelSession duel, DuelPrompt prompt)
+        {
+            byte player = prompt.playerId;
+            if (prompt.messageType is not (YgoConstants.MSG_SELECT_OPTION or YgoConstants.MSG_SELECT_CARD) ||
+                duel.TurnPlayer != player || duel.OwnAce(player) != RedDragonAbyss ||
+                duel.SelectionChainLink is not { negated: false } link || link.triggerPlayer != player ||
+                link.code is not (BoneArchfiend or RedRisingDragon)) return null;
+
+            var own = duel.Players[player];
+            if (!own.extra.Any(c => c.code == RedDragonAbyss)) return null;
+            bool Has(uint code, uint level) => own.mzone.Any(c => c is { IsFaceUp: true } &&
+                c.code == code && c.level == level);
+            int? Pick(uint code, uint location)
+            {
+                if (prompt.messageType != YgoConstants.MSG_SELECT_CARD || prompt.min != 1 || prompt.max != 1)
+                    return null;
+                int index = prompt.candidates.FindIndex(c => c.code == code && c.controller == player && c.location == location);
+                return index < 0 ? null : index;
+            }
+            if (link.code == RedRisingDragon)
+                return prompt.SelectionHint == 509 && Has(RedRisingDragon, 6)
+                    ? Pick(SoulResonator, YgoConstants.LOCATION_GRAVE) : null;
+            // Macro Cosmos, Dimensional Fissure, Necrovalley and Skill Drain
+            // respectively cut off the send, the revival or the on-field effect.
+            if (!Has(BoneArchfiend, 4) || !Has(SoulResonator, 3) ||
+                own.mzone.Count(c => c is { IsFaceUp: true }) != 2 ||
+                !own.extra.Any(c => c.code == RedRisingDragon) ||
+                duel.Players.Any(side => side.szone.Any(c => c is { IsFaceUp: true, effectsDisabled: false } &&
+                    c.code is 30241314 or 81674782 or 47355498 or 82732705))) return null;
+
+            if (prompt.messageType == YgoConstants.MSG_SELECT_OPTION)
+            {
+                int decrease = prompt.options.IndexOf(((ulong)BoneArchfiend << 20) | 4UL);
+                return decrease < 0 ? null : decrease;
+            }
+            if (prompt.SelectionHint == DuelTactics.SendToGrave &&
+                duel.LastActivationTurn(player, VisionResonator, YgoConstants.LOCATION_GRAVE) != duel.TurnNumber)
+                return Pick(VisionResonator, YgoConstants.LOCATION_DECK);
+            return prompt.SelectionHint == 514 ? Pick(BoneArchfiend, YgoConstants.LOCATION_MZONE) : null;
+        }
+
+        private static bool CanUseLiquidSoldier(DuelSession duel, byte player) =>
+            duel.Players[player].deckCount >= 4 && !duel.HasResolvedDrollThisTurn &&
+            duel.LastActivationTurn(player, LiquidSoldier, YgoConstants.LOCATION_MZONE) != duel.TurnNumber &&
+            duel.LastActivationTurn(player, LiquidSoldier, YgoConstants.LOCATION_GRAVE) != duel.TurnNumber &&
+            duel.LastActivationTurn(player, LiquidSoldier, YgoConstants.LOCATION_REMOVED) != duel.TurnNumber;
+
+        // Only plan this route for a deck whose declared payoff is actually still available.
+        // A Normal Neos used for Flame Wingman enables its tribute into Sunrise. Miracle
+        // Fusion can then use both cards from the graveyard without spending Sunrise.
+        internal static int? ChooseWingmanRoute(DuelSession duel, DuelPrompt prompt)
+        {
+            byte player = prompt.playerId;
+            if (prompt.messageType != YgoConstants.MSG_SELECT_CARD || prompt.min != 1 || prompt.max != 1 ||
+                duel.OwnAce(player) != ShiningNeos || duel.SelectionChainLink is not { negated: false } link ||
+                link.triggerPlayer != player || prompt.candidates.Count == 0 ||
+                prompt.candidates.Any(item => item.controller != player)) return null;
+            var own = duel.Players[player];
+            if (!own.extra.Any(c => c.code == ShiningNeos)) return null;
+            int? Pick(uint code)
+            {
+                int i = prompt.candidates.FindIndex(c => c.code == code);
+                return i >= 0 ? i : null;
+            }
+            bool Held(uint code) => own.hand.Any(c => c.code == code);
+            bool InPlay(uint code) => own.mzone.Any(c => c is { IsFaceUp: true } && c.code == code);
+            bool Grave(uint code) => own.grave.Any(c => c.code == code);
+            if (prompt.SelectionHint == 509 && prompt.candidates.All(c => c.location == YgoConstants.LOCATION_EXTRA))
+            {
+                bool Recyclable(uint code) => Grave(code) || link.code == FavoriteContact &&
+                    own.banished.Any(c => c.code == code && c.IsFaceUp);
+                if (link.code is MiracleFusion or FavoriteContact && Recyclable(Neos) && Recyclable(FlameShoot))
+                    return Pick(ShiningNeos);
+                if (link.code == Polymerization && (Held(Neos) || InPlay(Neos)) &&
+                    InPlay(FlameShoot)) return Pick(ShiningNeos);
+                if (link.code == FlameShoot && Grave(Neos) && Grave(FlameShoot)) return Pick(Sunrise);
+                if (link.code != Polymerization || duel.TurnPlayer != player ||
+                    !Held(Neos) && !InPlay(Neos) || own.mzone.Any(DuelTactics.IsEstablishedFieldAce)) return null;
+                if (own.extra.Any(c => c.code == Sunrise) &&
+                    (Held(MiracleFusion) || duel.CountOwnDeckCopies(player, MiracleFusion) > 0))
+                    return Pick(FlameShoot);
+            }
+            if (prompt.SelectionHint != DuelTactics.AddToHand) return null;
+            if (link.code == FlameShoot && !Held(FavoriteContact) &&
+                !own.szone.Any(c => c?.code == FavoriteContact)) return Pick(FavoriteContact);
+            if (link.code is not (Stratos or EmergencyCall) || !own.extra.Any(c => c.code == FlameShoot) ||
+                !prompt.candidates.All(c => c.location == YgoConstants.LOCATION_DECK)) return null;
+            // With Neos and Polymerization secured, prefer a material that replaces
+            // itself instead of another copy of the starter already on the board.
+            if (link.code == Stratos && Held(Polymerization) && Held(Neos) && InPlay(Stratos) &&
+                !Held(LiquidSoldier) && !InPlay(LiquidSoldier) && CanUseLiquidSoldier(duel, player))
+                return Pick(LiquidSoldier);
+            if (Held(Polymerization) && !Held(Neos) && !InPlay(Neos) &&
+                (InPlay(Stratos) || own.hand.Any(c => c.code is Blazeman or Stratos or LiquidSoldier)))
+                return Pick(Neos);
+            if (Held(Neos) && !Held(Polymerization) && !Held(Blazeman) && !InPlay(Blazeman) &&
+                duel.CountOwnDeckCopies(player, Polymerization) > 0) return Pick(Blazeman);
+            return null;
+        }
+
+        // A draw stops a speculative replay before its identities can be seen. Do not
+        // prefer a smaller field simply because that path is easier to simulate through.
+        internal static bool PreserveStratos(DuelSession duel, DuelPrompt prompt)
+        {
+            if (prompt.SelectionHint != 511 || duel.TurnNumber != 1 || duel.TurnInterruptions != 0 ||
+                duel.OwnAce(prompt.playerId) != ShiningNeos ||
+                duel.SelectionChainLink is not { code: Polymerization, negated: false } link ||
+                link.triggerPlayer != prompt.playerId || !CanUseLiquidSoldier(duel, prompt.playerId)) return false;
+            var pair = prompt.candidates.Concat(prompt.unselectCandidates);
+            return pair.Any(c => c.code == Neos && c.location == YgoConstants.LOCATION_HAND) &&
+                pair.Any(c => c.code == LiquidSoldier && c.location == YgoConstants.LOCATION_HAND);
+        }
+
+        internal static int? ChooseWingmanMaterial(DuelSession duel, DuelPrompt prompt, ChainLinkInfo fusion)
+        {
+            if (fusion == null || !ReferenceEquals(fusion, duel.SelectionChainLink) || prompt.finishable ||
+                prompt.SelectionHint != 511 || fusion.negated || fusion.triggerPlayer != prompt.playerId ||
+                prompt.candidates.Any(c => c.controller != prompt.playerId)) return null;
+            if (fusion.code == MiracleFusion || fusion.code == FavoriteContact)
+            {
+                if (fusion.code == FavoriteContact)
+                {
+                    int removed = prompt.candidates.FindIndex(c => c.location == YgoConstants.LOCATION_REMOVED &&
+                        c.code is Neos or FlameShoot);
+                    if (removed >= 0) return removed;
+                }
+                int grave = prompt.candidates.FindIndex(c => c.location == YgoConstants.LOCATION_GRAVE &&
+                    c.code is Neos or FlameShoot);
+                return grave < 0 ? null : grave;
+            }
+            if (fusion.code != Polymerization) return null;
+            int normal = prompt.candidates.FindIndex(c => c.code == Neos);
+            if (normal >= 0) return normal;
+            if (!CanUseLiquidSoldier(duel, prompt.playerId)) return null;
+            int liquid = prompt.candidates.FindIndex(c => c.code == LiquidSoldier);
+            return liquid < 0 ? null : liquid;
         }
 
         private static bool HasFlameShootPayoff(DuelSession session, byte player)

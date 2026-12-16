@@ -401,6 +401,8 @@ namespace YGOPortable.AI
         }
 
         internal static bool? BackrowFieldCondition(PlayerFieldSnapshot field, CardInfo card) =>
+            card.code == LinkComboPolicy.CynetConflict
+                ? field.mzone.Any(c => c is { IsFaceUp: true } && LinkComboPolicy.IsCodeTalker(c.code)) :
             BoardRoleCache.GetValue(card, info => new BoardRoles(info)).RequiredFieldMonster is { } name
                 ? HasNamedFieldMonster(field, name) : null;
 

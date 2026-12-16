@@ -402,6 +402,13 @@ namespace YGOPortable.Core
         public PlayerFieldSnapshot[] Players { get; } = { new PlayerFieldSnapshot(), new PlayerFieldSnapshot() };
         public List<ChainLinkInfo> CurrentChain { get; } = new List<ChainLinkInfo>();
         private HashSet<(byte Player, ulong Description)> _activatedMonsterEffects;
+        // Some material rewards activate from the graveyard. Others share a turn limit
+        // across locations but have separate once-per-duel limits. Replay rebuilds this
+        // public history from MSG_CHAINING, including activations that were negated.
+        private Dictionary<(byte Player, uint Code, uint Location), int> _lastActivationTurns;
+        internal int LastActivationTurn(byte player, uint code, uint location) =>
+            _lastActivationTurns != null && _lastActivationTurns.TryGetValue((player, code, location), out int turn)
+                ? turn : -1;
         private HashSet<(byte Player, uint Code)> _usedSharedTurnEffects;
         private HashSet<(byte Player, uint Code)> _usedSharedTurnActivations;
 
@@ -550,6 +557,7 @@ namespace YGOPortable.Core
             ActivePrompt = null;
             CurrentChain.Clear();
             _activatedMonsterEffects?.Clear();
+            _lastActivationTurns?.Clear();
             _usedSharedTurnEffects?.Clear();
             _usedSharedTurnActivations?.Clear();
             _spentBaronneNegates.Clear();
@@ -2118,6 +2126,9 @@ namespace YGOPortable.Core
                         _spentBaronneNegates.Add((source.controller, source.sequence));
                     if (tLoc == YgoConstants.LOCATION_MZONE && code != 0 && (desc >> 20) == code)
                         (_activatedMonsterEffects ??= new()).Add((tCon, desc));
+                    if (code != 0 && (tLoc == YgoConstants.LOCATION_MZONE ||
+                        tLoc == YgoConstants.LOCATION_GRAVE || tLoc == YgoConstants.LOCATION_REMOVED))
+                        (_lastActivationTurns ??= new())[(tCon, code, tLoc)] = TurnNumber;
                     if (HasSharedOncePerTurnText(CardDatabase.Get(code)))
                         (_usedSharedTurnEffects ??= new()).Add((tCon, CardDatabase.GetDeckPrintingKey(code)));
                     AddLog($"체인 {chainNo}: [{CardDatabase.GetName(code)}] 발동");

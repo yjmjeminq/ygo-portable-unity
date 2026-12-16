@@ -18,9 +18,14 @@ namespace YGOPortable.AI
         {
             Prompt = prompt;
             if (!ReferenceEquals(session.ActivePrompt, prompt)) return;
+            var detached = advisor.ForkForDetachedPlanning();
+            if (detached.CanAnswerWithoutReplay(session, prompt))
+            {
+                _work = Task.FromResult((detached, prompt, (string)null));
+                return;
+            }
             var restore = session.CapturePlanningReplay();
             if (restore == null) return;
-            var detached = advisor.ForkForDetachedPlanning();
             ulong fingerprint = ComboSearch.Fingerprint(session, prompt);
             _work = Task.Run(() => Prepare(restore, detached, fingerprint));
         }

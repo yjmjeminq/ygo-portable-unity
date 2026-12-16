@@ -54,6 +54,7 @@ namespace YGOPortable.AI
         private uint _attackerSequence = uint.MaxValue;
         private uint _plannedAttackTargetSequence = uint.MaxValue;
         private uint _linkSummon;
+        private ChainLinkInfo _wingmanFusion;
         private uint? _crossoutDeclaration;
         private uint _lastAnnouncedEffect, _calledByTarget;
         private bool _zeroMachinexEntitiesFollowup;
@@ -122,6 +123,7 @@ namespace YGOPortable.AI
                 _attackerSequence = uint.MaxValue;
                 _plannedAttackTargetSequence = uint.MaxValue;
                 _linkSummon = 0;
+                _wingmanFusion = null;
                 _lastAnnouncedEffect = _calledByTarget = 0;
                 _zeroMachinexEntitiesFollowup = false;
                 _flambergeBattleTurn = _accesscodeBattleTurn = -1;
@@ -197,10 +199,20 @@ namespace YGOPortable.AI
                 _comboSearch?.TakePlannedSelection(session, prompt, berserkerCost);
                 return PackIndexList(new[] { berserkerCost });
             }
+            // Explicit alternatives are part of the verified line. Where no override
+            // was recorded the native projection and the live duel must use the same default.
             if (_comboSearch?.TakePlannedSelection(session, prompt) is int selected)
             {
                 if (prompt.messageType == YgoConstants.MSG_SELECT_UNSELECT_CARD) _unselectCount++;
+                RememberFusionChoice(session, prompt, selected);
                 return EncodePlannedSelection(prompt, selected);
+            }
+            if (UsesTacticalRules && Difficulty == AIDifficulty.Master && session.RetryCount == 0 &&
+                (SignatureTurnPlan.ChooseResonatorRoute(session, prompt) ??
+                 SignatureTurnPlan.ChooseWingmanRoute(session, prompt)) is int route)
+            {
+                RememberFusionChoice(session, prompt, route);
+                return EncodePlannedSelection(prompt, route);
             }
 
             // Prevent retry deadlock: fallback safely if core rejected our last answer
@@ -398,6 +410,7 @@ namespace YGOPortable.AI
         private bool CanUseMainAction(DuelSession session, DuelPrompt prompt, bool planLinks, int command, SelectableCardItem item,
             bool projected = false) =>
             CanUseIdleAction(session, command, item) &&
+            (Difficulty != AIDifficulty.Master || !UsesTacticalRules || !SignatureTurnPlan.HoldResonator(session, prompt, command, item)) &&
             (command != 4 || CanPlayFieldSpell(session, prompt, item)) &&
             (!UsesTacticalRules || DuelTactics.CanExtend(ExtensionRisk(session, prompt), session.Players[prompt.playerId], command, item)) &&
             (command is not (0 or 3) || projected || !UsesTacticalRules ||
@@ -503,6 +516,29 @@ namespace YGOPortable.AI
 
         internal bool UsesDetachedPlanning(DuelPrompt prompt) => Difficulty == AIDifficulty.Master && _comboSearch != null &&
             (prompt.messageType is YgoConstants.MSG_SELECT_IDLECMD or YgoConstants.MSG_SELECT_BATTLECMD || IsFieldInvestmentPrompt(prompt));
+
+        // A pure phase exit needs no native branch. The normal response encoder
+        // still runs, including any mandatory battle and position checks.
+        internal bool CanAnswerWithoutReplay(DuelSession session, DuelPrompt prompt)
+        {
+            if (session.RetryCount != 0 || session.TurnInterruptions != 0 || session.TurnPlayer != prompt.playerId)
+                return false;
+            if (prompt.messageType == YgoConstants.MSG_SELECT_BATTLECMD)
+                return prompt.attackable.Count == 0 && prompt.activatable.Count == 0 && (prompt.canEp || prompt.canM2);
+            if (prompt.messageType != YgoConstants.MSG_SELECT_IDLECMD) return false;
+            if (prompt.summonable.Count == 0 && prompt.spSummonable.Count == 0 &&
+                prompt.repositionable.Count == 0 && prompt.activatable.Count == 0)
+            {
+                if (prompt.canEp && !prompt.canBp && prompt.sSetable.Count == 0 && prompt.mSetable.Count == 0) return true;
+                // For other decks these prompts cannot enter CanSearchCombo. Preserve
+                // special deck comparisons, forced combat and direct-attack proofs.
+                if (prompt.canEp && !session.MainPhaseRequiresBattle && !session.HasGrantedDirectAttackLethal(prompt.playerId) &&
+                    !PlanLinks(session, prompt) && !DddTurnPlan.IsDddDeck(session.Players[prompt.playerId])) return true;
+            }
+            return _lastTurn == session.TurnNumber && _comboSearch != null &&
+                _comboSearch.CanReusePreparedLine(session, prompt, ComboSearch.Fingerprint(session, prompt)) &&
+                FindPotentialEffectWin(session, prompt, PlanLinks(session, prompt)) == null;
+        }
 
         internal TacticalAI ForkForDetachedPlanning()
         {
@@ -931,6 +967,11 @@ namespace YGOPortable.AI
                 }
                 if (_baitAction is int bait) return bait;
             }
+
+            if (Difficulty == AIDifficulty.Master && _comboSearch?.HasVerifiedWin != true &&
+                SignatureTurnPlan.ChooseReadyOpening(session, prompt, (command, item) =>
+                    CanUseMainAction(session, prompt, planLinks, command, item, projected: _comboProjection)) is int opening)
+                return opening;
 
             if (SignatureTurnPlan.ChooseMonarchOpening(session, prompt, CanUse) is int tributeSetup)
                 return tributeSetup;
@@ -1894,6 +1935,8 @@ namespace YGOPortable.AI
                 uint effect = SelectionEffect(s, p);
                 if (UsesTacticalRules && DddTurnPlan.ChooseOrthrosRescueTarget(s, p, effect) is int contract)
                     return PackTwoInts(1, contract);
+                if (SignatureTurnPlan.ChooseWingmanMaterial(s, p, _wingmanFusion) is int hero)
+                    return PackTwoInts(1, hero);
                 if (ShouldRankThemedMaterials(effect, p.SelectionHint) ||
                     (UsesTacticalRules && p.SelectionHint == DuelTactics.SendToGrave && effect == DuelTactics.ForbiddenDroplet))
                 {
@@ -2245,6 +2288,16 @@ namespace YGOPortable.AI
             Buffer.BlockCopy(BitConverter.GetBytes(a), 0, buf, 0, 4);
             Buffer.BlockCopy(BitConverter.GetBytes(b), 0, buf, 4, 4);
             return buf;
+        }
+
+        internal void RememberFusionChoice(DuelSession duel, DuelPrompt prompt, int selected)
+        {
+            if (prompt.messageType != YgoConstants.MSG_SELECT_CARD || prompt.SelectionHint != 509 ||
+                duel.OwnAce(prompt.playerId) != SignatureTurnPlan.ShiningNeos) return;
+            _wingmanFusion = (uint)selected < (uint)prompt.candidates.Count &&
+                prompt.candidates[selected] is { location: YgoConstants.LOCATION_EXTRA,
+                    code: SignatureTurnPlan.ShiningNeos or SignatureTurnPlan.FlameShoot }
+                ? duel.SelectionChainLink : null;
         }
 
         internal static byte[] EncodePlannedSelection(DuelPrompt prompt, int index) => prompt.messageType switch

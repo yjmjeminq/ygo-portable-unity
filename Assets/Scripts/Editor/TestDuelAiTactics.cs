@@ -59,6 +59,9 @@ namespace YGOPortable.Editor
             VerifyPublicCounterCosts();
             VerifyMasterChoosesOneNegation();
             VerifyPublicMatchupDecisions();
+            VerifyAceRouteGuards();
+            VerifyNativeAceRoutes();
+            VerifyMaterialRewardHistory();
             VerifyNativeMulcharmyReadiness();
             VerifyUnconfirmedLethalScore();
             VerifyNativeFieldDrawPlanning();
@@ -1670,6 +1673,194 @@ namespace YGOPortable.Editor
                 Require(DuelAiPolicy.ReadyHandInterruptions(own) == 0,
                     $"Mulcharmy {mulcharmy} still counted after occupying the field, setSpell={setSpell}.");
             }
+        }
+
+        private static void VerifyNativeAceRoutes()
+        {
+            const uint neos = 89943723, poly = 24094653, miracle = 45906428, sunrise = 22908820;
+            const uint shoot = SignatureTurnPlan.FlameShoot, wingman = SignatureTurnPlan.ShiningNeos;
+            const uint soul = 62991792, bone = 25784595, rising = 66141736, abyss = SignatureTurnPlan.RedDragonAbyss;
+            var policy = DuelAiPolicy.LoadIncluded();
+            var links = LinkComboPolicy.LoadIncluded();
+
+            void Resolve(DuelSession duel, uint target)
+            {
+                var pilot = TacticalAI.CreateMasterOpponent(policy, links);
+                for (int step = 0; step < 56 && duel.TurnNumber == 1 && duel.RetryCount == 0; step++)
+                {
+                    if (duel.Players[0].mzone.Any(c => c?.code == target)) return;
+                    if (duel.ActivePrompt == null) { duel.StepUntilPrompt(); continue; }
+                    duel.SubmitResponse(pilot.ComputeResponse(duel, duel.ActivePrompt));
+                }
+                throw new InvalidOperationException($"Did not reach {target}, retries {duel.RetryCount}. " +
+                    string.Join(" | ", duel.Logs.TakeLast(14)));
+            }
+
+            using (var duel = new DuelSession(recordPlanningReplay: true))
+            {
+                OpenGxAiFixture(duel, Deck(neos, Stratos, poly, miracle, 75047173), new[] { sunrise, shoot, wingman },
+                    8000, 0, f => new[] { neos, Stratos, poly }.All(code => f.hand.Any(c => c.code == code)));
+                duel.SetAiAces(0, wingman);
+                Drive(duel, IsIdle);
+                SubmitIdle(duel, 5, poly);
+                Resolve(duel, wingman);
+                var field = duel.Players[0];
+                Require(field.mzone.Any(c => c?.code == sunrise) && field.banished.Any(c => c.code == neos) &&
+                    field.banished.Any(c => c.code == shoot), "Miracle Fusion spent the field instead of the graveyard.");
+            }
+            using (var duel = new DuelSession(recordPlanningReplay: true))
+            {
+                const uint liquid = 59392529;
+                OpenGxAiFixture(duel, Deck(neos, Stratos, poly, miracle, liquid, 75047173), new[] { sunrise, shoot, wingman },
+                    8000, 0, f => new[] { neos, Stratos, poly, liquid }.All(code => f.hand.Any(c => c.code == code)));
+                duel.SetAiAces(0, wingman);
+                Drive(duel, IsIdle);
+                SubmitIdle(duel, 0, Stratos);
+                Drive(duel, IsIdle);
+                SubmitIdle(duel, 5, poly);
+                Resolve(duel, shoot);
+                var field = duel.Players[0];
+                Require(field.mzone.Any(c => c?.code == Stratos) && field.grave.Any(c => c.code == neos) &&
+                    field.grave.Any(c => c.code == liquid), "Flame Shoot lost Stratos instead of using the live hand pair.");
+            }
+            using (var duel = new DuelSession(recordPlanningReplay: true))
+            {
+                OpenGxAiFixture(duel, Deck(soul, bone, 98396890, GeminiElf, 98173209),
+                    new[] { 39765958u, rising, abyss }, 8000, 0,
+                    f => f.hand.Any(c => c.code == soul) && f.hand.Any(c => c.code == bone));
+                duel.SetAiAces(0, abyss);
+                Drive(duel, IsIdle);
+                SubmitIdle(duel, 0, soul);
+                Resolve(duel, abyss);
+                Require(duel.Players[0].grave.Any(c => c.code == rising), "Abyss did not use Red Rising Dragon.");
+            }
+            Debug.Log("[VERIFY ACE ROUTES] Three native openings and their material checks passed.");
+        }
+
+        private static void VerifyMaterialRewardHistory()
+        {
+            const uint dotscaper = 18789533;
+            using var duel = new DuelSession(recordPlanningReplay: true);
+            OpenGxAiFixture(duel, Deck(Foolish, dotscaper, GeminiElf), Empty, 8000, 0,
+                f => f.hand.Any(c => c.code == Foolish));
+            Drive(duel, IsIdle);
+            SubmitIdle(duel, 5, Foolish);
+            var revive = Drive(duel, p => p.messageType == YgoConstants.MSG_SELECT_EFFECTYN ||
+                IncludesChainEffect(p, dotscaper), dotscaper);
+            duel.SubmitResponseInt(revive.messageType == YgoConstants.MSG_SELECT_EFFECTYN
+                ? 1 : revive.candidates.FindIndex(c => c.code == dotscaper));
+            Drive(duel, IsIdle);
+            Require(duel.Players[0].mzone.Any(c => c?.code == dotscaper) &&
+                duel.LastActivationTurn(0, dotscaper, YgoConstants.LOCATION_GRAVE) == 1 &&
+                duel.LastActivationTurn(1, dotscaper, YgoConstants.LOCATION_GRAVE) == -1 &&
+                duel.LastActivationTurn(0, dotscaper, YgoConstants.LOCATION_REMOVED) == -1,
+                "Dotscaper's once-per-duel revival was attributed to the wrong seat or zone.");
+            duel.SubmitResponseInt(7);
+            Drive(duel, IsIdle);
+            using var restored = duel.ReplayForPlanning(() => false);
+            Require(restored != null && restored.TurnNumber == 2 &&
+                restored.LastActivationTurn(0, dotscaper, YgoConstants.LOCATION_GRAVE) == 1,
+                "Replay forgot the once-per-duel material reward on a new turn.");
+            restored.CurrentChain.Add(new ChainLinkInfo { code = LinkComboPolicy.CodeGenerator });
+            var send = new DuelPrompt { messageType = YgoConstants.MSG_SELECT_CARD, min = 1, max = 1,
+                SelectionHint = DuelTactics.SendToGrave, candidates = {
+                    new SelectableCardItem { code = dotscaper, location = YgoConstants.LOCATION_DECK } } };
+            Require(LinkComboPolicy.ChooseSupport(restored, send) == null,
+                "Code Generator forced another Dotscaper after spending the revival.");
+            Debug.Log("[VERIFY MATERIAL HISTORY] Native grave activation survived a replay and a turn change.");
+        }
+
+        private static void VerifyAceRouteGuards()
+        {
+            using var duel = new DuelSession();
+            var own = duel.Players[0];
+            var rival = duel.Players[1];
+            var master = TacticalAI.CreateMasterOpponent(null, null);
+            var exit = new DuelPrompt { messageType = YgoConstants.MSG_SELECT_IDLECMD, canEp = true };
+            Require(master.CanAnswerWithoutReplay(duel, exit), "Empty Main Phase replayed the entire duel.");
+            exit.activatable.Add(Effect(Upstart, 0));
+            Require(!master.CanAnswerWithoutReplay(duel, exit), "A fresh activation bypassed the native planner.");
+            var battle = new DuelPrompt { messageType = YgoConstants.MSG_SELECT_BATTLECMD, canM2 = true };
+            Require(master.CanAnswerWithoutReplay(duel, battle), "Empty Battle Phase replayed the entire duel.");
+            battle.attackable.Add(Effect(GeminiElf, 0, YgoConstants.LOCATION_MZONE));
+            Require(!master.CanAnswerWithoutReplay(duel, battle), "A legal attack bypassed the native planner.");
+
+            const uint bone = 25784595, soul = 62991792, rising = 66141736, abyss = SignatureTurnPlan.RedDragonAbyss;
+            var link = new ChainLinkInfo { triggerPlayer = 0, code = bone };
+            duel.CurrentChain.Add(link);
+            var level = new DuelPrompt { messageType = YgoConstants.MSG_SELECT_OPTION,
+                options = { ((ulong)bone << 20) | 3, ((ulong)bone << 20) | 4 } };
+            own.mzone[0] = FieldMonster(bone);
+            own.mzone[1] = FieldMonster(soul, 1);
+            own.extra.Add(FieldMonster(abyss));
+            duel.SetAiAces(abyss, 0);
+            Require(SignatureTurnPlan.ChooseResonatorRoute(duel, level) == null, "Missing Red Rising was ignored.");
+            own.extra.Add(FieldMonster(rising));
+            Require(Read(master.ComputeResponse(duel, level)) == 1, "Bone did not choose the legal level decrease.");
+            level.options.Reverse();
+            Require(SignatureTurnPlan.ChooseResonatorRoute(duel, level) == 0, "Bone assumed the option order.");
+            rival.szone[0] = new LiveCardState { code = 47355498, position = YgoConstants.POS_FACEUP_ATTACK };
+            Require(SignatureTurnPlan.ChooseResonatorRoute(duel, level) == null, "Bone ignored a public graveyard lock.");
+            rival.szone[0].position = YgoConstants.POS_FACEDOWN_DEFENSE;
+            Require(SignatureTurnPlan.ChooseResonatorRoute(duel, level) == 0, "Bone inspected a hidden spell.");
+            link.negated = true;
+            Require(SignatureTurnPlan.ChooseResonatorRoute(duel, level) == null, "A negated effect forced the route.");
+            duel.SetAiAces(0, 0);
+            link.negated = false;
+            Require(SignatureTurnPlan.ChooseResonatorRoute(duel, level) == null, "A different deck inherited the Abyss route.");
+
+            const uint talker = 45462149, conflict = LinkComboPolicy.CynetConflict, micro = LinkComboPolicy.MicroCoder;
+            rival.hand.Add(FieldMonster(micro));
+            rival.extra.Add(FieldMonster(talker));
+            rival.mzone[0] = FieldMonster(LinkComboPolicy.LadyDebug);
+            rival.mzone[0].position = YgoConstants.POS_FACEDOWN_DEFENSE;
+            Require(!new DuelDeckStrategy.OpponentPlan(duel, 0).LinkEngine, "Private Link information influenced counterplay.");
+            rival.mzone[0].position = YgoConstants.POS_FACEUP_ATTACK;
+            rival.grave.Add(FieldMonster(micro));
+            Require(new DuelDeckStrategy.OpponentPlan(duel, 0).KeyPlay(LinkTurnPlan.TranscodeTalker),
+                "Public Link recursion was not identified.");
+            own.mzone[0] = FieldMonster(talker);
+            own.extra.Add(FieldMonster(LinkComboPolicy.DecodeIntegration));
+            link.code = micro;
+            SelectableCardItem Item(uint code, uint location) => new() { code = code, location = location };
+            var add = new DuelPrompt { messageType = YgoConstants.MSG_SELECT_CARD, min = 1, max = 1,
+                SelectionHint = DuelTactics.AddToHand, candidates = { Item(36368606, YgoConstants.LOCATION_DECK),
+                    Item(conflict, YgoConstants.LOCATION_DECK), Item(LinkTurnPlan.CynetCodec, YgoConstants.LOCATION_DECK) } };
+            Require(LinkComboPolicy.ChooseSupport(duel, add) == 1, "Micro Coder missed a live negate.");
+            own.szone[0] = new LiveCardState { code = conflict };
+            Require(LinkComboPolicy.ChooseSupport(duel, add) == 2, "Micro Coder duplicated a set Conflict.");
+            var material = new DuelPrompt { messageType = YgoConstants.MSG_SELECT_UNSELECT_CARD,
+                SelectionHint = LinkComboPolicy.LinkMaterial, candidates = { Item(talker, YgoConstants.LOCATION_MZONE),
+                    Item(micro, YgoConstants.LOCATION_HAND) } };
+            Require(LinkComboPolicy.ChooseMaterial(duel, material, LinkComboPolicy.DecodeIntegration, true) == 1,
+                "An unused hand material lost to a field body.");
+            Require(LinkComboPolicy.ChooseMonsterZone(own, 0x24, LinkComboPolicy.DecodeIntegration) == 5,
+                "Integration missed its available Extra Monster Zone.");
+            const uint favorite = 75047173, neos = 89943723;
+            duel.SetAiAces(0, SignatureTurnPlan.ShiningNeos);
+            link.code = favorite;
+            link.triggerPlayer = 1;
+            rival.mzone[0] = FieldMonster(SignatureTurnPlan.ShiningNeos);
+            rival.extra.Add(FieldMonster(SignatureTurnPlan.ShiningNeos));
+            rival.banished.Add(FieldMonster(SignatureTurnPlan.FlameShoot));
+            rival.banished.Add(FieldMonster(neos));
+            var fusion = new DuelPrompt { playerId = 1, messageType = YgoConstants.MSG_SELECT_CARD,
+                min = 1, max = 1, SelectionHint = 509, candidates = {
+                    new SelectableCardItem { code = 22908820, controller = 1, location = YgoConstants.LOCATION_EXTRA },
+                    new SelectableCardItem { code = SignatureTurnPlan.ShiningNeos, controller = 1, location = YgoConstants.LOCATION_EXTRA } } };
+            Require(ReadIndex(master.ComputeResponse(duel, fusion)) == 1 &&
+                ReadIndex(master.ForkForComboSearch().ComputeResponse(duel, fusion)) == 1,
+                "Projected and live Favorite Contact disagreed on the banished Wingman pair.");
+            var materials = new DuelPrompt { playerId = 1, messageType = YgoConstants.MSG_SELECT_UNSELECT_CARD,
+                SelectionHint = 511, candidates = {
+                    new SelectableCardItem { code = neos, controller = 1, location = YgoConstants.LOCATION_MZONE },
+                    new SelectableCardItem { code = neos, controller = 1, location = YgoConstants.LOCATION_REMOVED } } };
+            Require(BitConverter.ToInt32(master.ComputeResponse(duel, materials), 4) == 1,
+                "Favorite Contact spent a field monster instead of the face-up banished copy.");
+            Require(SignatureTurnPlan.ChooseWingmanMaterial(duel, materials, new ChainLinkInfo { code = favorite }) == null,
+                "The material choice leaked into a different chain link.");
+            static int ReadIndex(byte[] response) => BitConverter.ToInt32(response, 8);
+            Debug.Log("[VERIFY ACE GUARDS] Checked replay exits, legal options, public information and Link selection.");
         }
 
         private static void VerifyPublicMatchupDecisions()

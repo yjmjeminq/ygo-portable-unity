@@ -155,6 +155,7 @@ namespace YGOPortable.AI
             DuelAiPolicy.Barkion,
             4280258,  // 소명의 신궁-아폴로우사
             SolemnStrike,
+            LinkComboPolicy.CynetConflict,
         };
 
         internal static bool IsFieldMonsterSuppression(SelectableCardItem effect) =>
@@ -194,6 +195,7 @@ namespace YGOPortable.AI
             if (effect.code == ChickenGame && effect.location == YgoConstants.LOCATION_SZONE &&
                 effect.description == ChickenGamePaidEffect && duel.Players[prompt.playerId].lp <= ChickenGamePayment)
                 return false;
+            if (SignatureTurnPlan.HoldFavoriteContact(duel, prompt, effect)) return false;
             if (effect.code == EternalFavorite && FlippingFavoriteIsLethal(duel, prompt.playerId, effect)) return false;
             if (effect.code == SamsaraLotus && effect.location == YgoConstants.LOCATION_GRAVE &&
                 !CanReviveSamsaraLotus(duel, prompt.playerId)) return false;

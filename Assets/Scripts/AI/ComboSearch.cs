@@ -344,6 +344,15 @@ namespace YGOPortable.AI
             return TakePreparedAction(live, prompt);
         }
 
+        // Mirror the cached-line early exit in Prepare. A disruption or a late Link
+        // trade may open a new comparison even with the same visible cards.
+        internal bool CanReusePreparedLine(DuelSession live, DuelPrompt prompt, ulong state) =>
+            _turn == live.TurnNumber && _interruptions == live.TurnInterruptions &&
+            _next.Count != 0 && _next.Peek().state == state &&
+            (_next.Peek().action == KeepSetup || _searches < _searchLimit ||
+                _lateLinkSearches >= MaxLateLinkSearches || !prompt.spSummonable.Any(item =>
+                    LinkComboPolicy.NeedsMaterialProjection(live.Players[prompt.playerId], item)));
+
         internal int? TakePreparedAction(DuelSession live, DuelPrompt prompt) =>
             _next.Count > 0 && _next.Peek().state == Fingerprint(live, prompt) ? _next.Dequeue().action : null;
 
@@ -839,6 +848,7 @@ namespace YGOPortable.AI
                         if (nextSelection < branch.Targets.Length && branch.Targets[nextSelection] is var target &&
                             target.State == selectionState && target.AfterMainActions <= line.moves.Count && targetAlternatives.Contains(target.Index))
                         {
+                            ai.RememberFusionChoice(trial, prompt, target.Index);
                             choiceResponse = TacticalAI.EncodePlannedSelection(prompt, target.Index);
                             line.selectedTargets.Add(new SelectionOverride(selectionState, target.Index, line.moves.Count));
                             line.testedAttackPosition |= prompt.messageType == YgoConstants.MSG_SELECT_POSITION;
@@ -1256,8 +1266,11 @@ namespace YGOPortable.AI
                 selected = -1;
             else return false;
             if (prompt.SelectionHint is not (501 or 502 or 503 or 504 or 506 or 509 or 511 or 512 or 513 or 533)) return false;
+            bool preserveStratos = !mustSurviveBattle && SignatureTurnPlan.PreserveStratos(duel, prompt);
             var options = prompt.candidates.Select((card, index) => (card, index))
                 .Where(entry => entry.index != selected && entry.card.code != 0 &&
+                    !(preserveStratos && entry.card.code == SignatureTurnPlan.Stratos &&
+                        entry.card.controller == prompt.playerId && entry.card.location == YgoConstants.LOCATION_MZONE) &&
                     (prompt.SelectionHint != DuelTactics.Destroy || entry.card.controller != prompt.playerId));
             int Priority(SelectableCardItem card) => DuelTactics.SelectionPriority(duel, prompt.playerId, card, prompt.SelectionHint);
             var monsters = duel.Players[prompt.playerId].mzone;
@@ -1490,6 +1503,8 @@ namespace YGOPortable.AI
                 }
                 if (card.IsLink) score += (utilityLinkOne ? .12 : card.level * .28) + (card.level >= 5 ? 1.65 : card.level >= 4 ? .55 : 0);
                 if (monster.effectsDisabled) continue;
+                if (monster.code == LinkComboPolicy.DecodeIntegration && monster.sequence >= 5 &&
+                    !breakingBoard && monster.attack > rivalMaxAtk) score += .65;
                 if (preferredAce != 0 && monster.code == preferredAce)
                 {
                     // A label alone must not displace a starter or turn two available attacks into one.

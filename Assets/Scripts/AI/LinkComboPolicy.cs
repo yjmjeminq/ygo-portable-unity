@@ -10,6 +10,13 @@ namespace YGOPortable.AI
     {
         internal const string ResourceName = "LinkComboPolicy";
         internal const ulong LinkMaterial = 533;
+        internal const uint CynetConflict = 7403341, DecodeIntegration = 74665150;
+        internal const uint MicroCoder = 2347477, CodeGenerator = 30114823, LadyDebug = 16188701;
+        private const uint BackupSecretary = 63528891, CodeRadiator = 75130221, CynetMining = 57160136;
+        private const uint Dotscaper = 18789533;
+
+        internal static bool IsCodeTalker(uint code) => CardDatabase.Get(code) is { IsLink: true } info &&
+            DuelDeckStrategy.IsArchetype(info, 0x101);
         private const uint Deploy = (1u << 5) | (1u << 6) | (1u << 7) | (1u << 14);
         private const uint Interaction = (1u << 0) | (1u << 1) | (1u << 3) | (1u << 8) | (1u << 13);
 
@@ -277,6 +284,10 @@ namespace YGOPortable.AI
                         int rank = (int)card.level;
                         score = Weight(rank >= 3 ? Feature.Boss : Feature.SmallLink) + rank * Weight(Feature.Rating);
                         if (IsBridge(item.code)) score += Weight(Feature.Bridge);
+                        if (item.code == DecodeIntegration && session.OwnAce(prompt.playerId) == DecodeIntegration &&
+                            !hasOpposition && highest < 3 && field.Length == 2 && highest == 2 &&
+                            !prompt.spSummonable.Any(c => Rank(c.code) >= 4))
+                            score += Weight(Feature.Interaction) + Weight(Feature.ExistingPlan);
                         if (canClimbAfterRevival && item.code == LinkTurnPlan.TranscodeTalker)
                             score += Weight(Feature.Extend) + Weight(Feature.Bridge);
                         if (rank >= 3 && IsInteractive(card)) score += Weight(Feature.Interaction);
@@ -323,6 +334,14 @@ namespace YGOPortable.AI
             return spareBodies >= (next == 1 ? 1 : 2);
         }
 
+        private static bool CanReviveDotscaper(DuelSession session, byte player) =>
+            session.LastActivationTurn(player, Dotscaper, YgoConstants.LOCATION_GRAVE) < 0 &&
+            session.LastActivationTurn(player, Dotscaper, YgoConstants.LOCATION_REMOVED) != session.TurnNumber;
+
+        private static bool HasMaterialReward(DuelSession session, byte player, uint code) =>
+            session.LastActivationTurn(player, code, YgoConstants.LOCATION_GRAVE) != session.TurnNumber &&
+            (code != CodeGenerator || CanReviveDotscaper(session, player) && session.CountOwnDeckCopies(player, Dotscaper) > 0);
+
         internal static int? ChooseMaterial(DuelSession session, DuelPrompt prompt, uint linkTarget, bool planLinks)
         {
             if ((prompt.SelectionHint != LinkMaterial && session.LastHintMsg != LinkMaterial) || linkTarget == 0 ||
@@ -332,6 +351,7 @@ namespace YGOPortable.AI
             if (!planLinks && !prompt.candidates.Any(card => card.controller == prompt.playerId &&
                 IsDowngrade(MaterialRiskRank(card.code, targetRank), targetRank)))
                 return null;
+            bool talker = planLinks && IsCodeTalker(linkTarget);
             int bodies = session.Players[prompt.playerId].mzone.Count(card => card?.IsFaceUp == true);
             int remaining = targetRank - prompt.unselectCandidates.Sum(card => Math.Max(1, Rank(card.code)));
             int? choice = null;
@@ -343,10 +363,17 @@ namespace YGOPortable.AI
                 int score = DuelTactics.SelectionPriority(session, prompt.playerId, item, LinkMaterial);
                 if (item.controller == prompt.playerId)
                 {
+                    // The engine offers hand material only with a legal field partner.
+                    // Use an unspent search or extender before trading away a second body.
+                    if (talker && item.location == YgoConstants.LOCATION_HAND &&
+                        item.code is MicroCoder or CodeGenerator &&
+                        HasMaterialReward(session, prompt.playerId, item.code))
+                        score += item.code == MicroCoder ? 2400 : 2000;
                     if (rank >= targetRank && rank >= 3) score -= 4000;
                     if (MaterialRiskRank(item.code, targetRank) > rank) score -= 20000;
                     if (rank > 1 && rank <= remaining && bodies < targetRank) score += 1300 + 250 * rank;
-                    if (item.code is 20455229 or 18789533 or 30342076 or 27520594) score += 700;
+                    if (item.code is 20455229 or 30342076 or 27520594 ||
+                        item.code == Dotscaper && CanReviveDotscaper(session, prompt.playerId)) score += 700;
                 }
                 if (score <= best) continue;
                 best = score;
@@ -374,11 +401,32 @@ namespace YGOPortable.AI
                 return null;
             }
 
+            if (prompt.SelectionHint == DuelTactics.AddToHand && link.code == MicroCoder &&
+                own.mzone.Any(c => c is { IsFaceUp: true } && IsCodeTalker(c.code)))
+            {
+                bool Available(uint code) => InHand(code) || own.szone.Any(c => c?.code == code);
+                if (!Available(CynetConflict) && First(CynetConflict) is int counter) return counter;
+                if (!Available(LinkTurnPlan.CynetCodec) && own.extra.Any(c => IsCodeTalker(c.code)) &&
+                    First(LinkTurnPlan.CynetCodec) is int followUp) return followUp;
+                if (!Available(CynetMining) && own.hand.Count > 0) return First(CynetMining);
+                return null;
+            }
+            if (link.code == LadyDebug && prompt.SelectionHint == DuelTactics.AddToHand &&
+                own.extra.Any(c => IsCodeTalker(c.code)) && OnField(LadyDebug))
+            {
+                if (!InHand(MicroCoder) && HasMaterialReward(session, prompt.playerId, MicroCoder)
+                    && First(MicroCoder) is int search) return search;
+                if (!InHand(CodeGenerator) && HasMaterialReward(session, prompt.playerId, CodeGenerator) &&
+                    First(CodeGenerator) is int extender) return extender;
+                if (!InHand(BackupSecretary)) return First(BackupSecretary);
+            }
+
             return (link.code, prompt.SelectionHint) switch
             {
                 // Codec can find a hand material instead of a body that needs another Normal Summon.
                 (LinkTurnPlan.CynetCodec, DuelTactics.AddToHand) =>
-                    First(2347477, 30114823, 75130221, 77189532),
+                    First(MicroCoder, CodeGenerator, CodeRadiator, 77189532),
+                (CodeGenerator, DuelTactics.SendToGrave) when CanReviveDotscaper(session, prompt.playerId) => First(Dotscaper),
                 // Blue Tang sends a body that Blue Slug can return, then Sea Horse can summon itself.
                 (91953000, DuelTactics.SendToGrave) => InHand(36492575) ? First(21057444, 28174796) : First(36492575, 21057444),
                 (43735670, 506) => InHand(36492575) ? First(21057444, 91953000, 36492575) : First(36492575, 21057444, 91953000),
@@ -414,7 +462,8 @@ namespace YGOPortable.AI
                 int links = next?.IsLink == true ? LinkedMainZones(i, next.link) & ~occupied : 0;
                 int score = 0;
                 for (int j = 0; j < 5; j++) if ((links & (1 << j)) != 0) score += 10;
-                if (next?.IsLink == true && i >= 5) score += 3;
+                // Integration's protection and ATK bonus only apply in an Extra Monster Zone.
+                if (next?.IsLink == true && i >= 5) score += linkTarget == DecodeIntegration ? 50 : 3;
                 if (next == null && (linked & (1 << i)) != 0) score -= 12;
                 if (score <= bestValue) continue;
                 best = i;
