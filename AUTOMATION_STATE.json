@@ -1,4 +1,52 @@
 {
+  "counterplay": {
+    "taskId": "counterplay-20261216",
+    "stage": "Offline token illustrations and Master recovery after disruption",
+    "status": "Installed Windows x64 build. Isolated QA build ran with the identical logic DLL. Previous installation is under Logs/Counterplay20261216/Windows-before.",
+    "baseline": "388d8c7",
+    "codeRevisions": [
+      "1d9a21d",
+      "9a8fd0f",
+      "9a5dd8b"
+    ],
+    "lastPassedVerification": "Unity checked 65 unique summon-token illustrations. 8 fixed scenarios, 4 field-substitution tests, native duel interaction, deck editing and 2 live Play Mode checks passed. In 160 held-out games new Master won 87, previous Master 73, no retries, native errors or caps. 30 vs 37 designated ace reaches.",
+    "nextRun": "python -B Tools/run_background_ai.py qa/replays/counterplay-20261216/abyss.jsonl Logs/CounterplayAbyssNext --baseline 388d8c7 --detached-both --jobs 1",
+    "changedFiles": [
+      "Assets/Resources/Duel/TokenMotifs0..4.png and .meta",
+      "Assets/Scripts/Core/LocalCardIllustrations.cs",
+      "Assets/Scripts/UI/DeckEditorWorkspace.cs",
+      "Assets/Scripts/UI/DuelUiKit.cs",
+      "Assets/Scripts/Editor/DeckLayoutCheck.cs",
+      "Assets/Scripts/Editor/TestDuelAiTactics.cs",
+      "Assets/Scripts/AI/DuelTactics.cs",
+      "Assets/Scripts/AI/SignatureTurnPlan.cs",
+      "Assets/Scripts/AI/TacticalAI.cs",
+      "Tools/AiRegression/manifest.json",
+      "Tools/AiRegression/README.md",
+      "Tools/check_free_duel_play.py",
+      "Docs/TokenIllustrations.md",
+      "Docs/LocalCardIllustrations.md",
+      "THIRD_PARTY.md",
+      "DESIGN_GUIDE.md",
+      "PLAN.md",
+      "ISSUES.md",
+      "AI_REPORT.md",
+      "QA_REPORT.md",
+      "AUTOMATION_STATE.json"
+    ],
+    "evidence": [
+      "qa/metrics/counterplay-20261216/result.json",
+      "qa/metrics/counterplay-20261216/resumes.json",
+      "qa/screenshots/counterplay-20261216/",
+      "qa/replays/counterplay-20261216/",
+      "Logs/Counterplay20261216/"
+    ],
+    "blockers": [
+      "iPhone and Android builds, real device timings and texture memory are unverified.",
+      "The Crystal Beast deck did not reach its designated boss in the focus matches. Trace seven distinct graveyard materials and time-budget-sensitive Abyss choices.",
+      "Seven of 14,444 holdout Master responses reached 1 second. Direct wiki access was unavailable. Original token illustrations use previously checked naming references and local effects."
+    ]
+  },
   "personalIllustrations": {
     "taskId": "card-articles-20261216",
     "stage": "Offline card illustration lookup and article index",
