@@ -21,7 +21,7 @@ namespace YGOPortable.Editor
             Directory.CreateDirectory(root);
             string assets = Application.streamingAssetsPath;
             CardDatabase.Load(assets);
-            CardArtLoader.Initialize(assets);
+            CardArtLoader.Initialize(assets, Path.Combine(root, "profiles", Guid.NewGuid().ToString("N")));
             CheckIllustrations();
             DeckRepository.Load(assets, Path.Combine(root, "profiles", Guid.NewGuid().ToString("N")), seedDefaultDecks: false);
             CollectionProgress.Load(Path.Combine(root, "profiles", Guid.NewGuid().ToString("N")));

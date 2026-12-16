@@ -47,6 +47,8 @@ namespace YGOPortable.Core
             new(MaxCacheCount);
         private static readonly LinkedList<(uint, int)> _lru = new();
         private static readonly Dictionary<(uint, int), int> _visibleArtwork = new();
+        private static readonly Dictionary<uint, string> PersonalFiles = new();
+        internal const string IllustrationsFolder = "Illustrations";
         private static readonly Dictionary<string, Sprite> DuelVisualSprites = new(StringComparer.Ordinal);
         private static Sprite _fallbackArt;
         private static Sprite _cardBackSprite;
@@ -81,6 +83,9 @@ namespace YGOPortable.Core
             _streamingDir = streamingAssetsPath;
             _localDuelVisualsRoot = localArtworkPath;
             _activeDuelVisualsPath = ResolveLocalDuelVisuals(localArtworkPath);
+            // Files added individually stay independent of an installed ZIP and survive its replacement.
+            IndexPersonalFiles(localArtworkPath);
+            if (ActiveDuelVisualsPath != localArtworkPath) IndexPersonalFiles(ActiveDuelVisualsPath);
             _index = new Dictionary<uint, ArtEntry>(16000);
             _packStreams = new Dictionary<int, FileStream>();
 
@@ -116,6 +121,35 @@ namespace YGOPortable.Core
             catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
             {
                 Debug.LogWarning($"[CardArtLoader] Cannot create the local DuelVisuals folder: {error.Message}");
+            }
+        }
+
+        internal static bool TryIllustrationName(string file, out uint code)
+        {
+            code = 0;
+            string extension = Path.GetExtension(file).ToLowerInvariant();
+            return extension is ".png" or ".jpg" or ".jpeg" &&
+                uint.TryParse(Path.GetFileNameWithoutExtension(file), System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out code) && code != 0;
+        }
+
+        private static void IndexPersonalFiles(string root)
+        {
+            if (string.IsNullOrEmpty(root)) return;
+            string directory = Path.Combine(root, IllustrationsFolder);
+            if (!Directory.Exists(directory)) return;
+            try
+            {
+                foreach (var file in Directory.EnumerateFiles(directory)
+                    .OrderBy(path => path, StringComparer.Ordinal))
+                {
+                    if (TryIllustrationName(Path.GetFileName(file), out uint code))
+                        PersonalFiles.TryAdd(code, file);
+                }
+            }
+            catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
+            {
+                Debug.LogWarning($"[CardArtLoader] Cannot index personal illustrations: {error.Message}");
             }
         }
 
@@ -449,6 +483,14 @@ namespace YGOPortable.Core
                     break;
                 }
             }
+            // Per-ID images are only a substitute for missing art. A printed card and a token
+            // made by its effect have different IDs, even when their titles are similar.
+            if (sprite == null && !fullFace && PersonalFiles.TryGetValue(code, out var path) &&
+                CardDatabase.Get(code) != null)
+            {
+                sprite = LoadDuelVisualsSprite(path);
+                if (sprite == null) PersonalFiles.Remove(code);
+            }
             // Local illustrations share textures and must never enter the per-print LRU,
             // which owns (and destroys) a separate texture for each decoded image.
             if (sprite == null)
@@ -634,6 +676,7 @@ namespace YGOPortable.Core
             _spriteCache.Clear();
             _lru.Clear();
             _visibleArtwork.Clear();
+            PersonalFiles.Clear();
             _duelArt.Clear();
             _duelVariants.Clear();
             _overframeVariants.Clear();

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
 using System.Text.RegularExpressions;
@@ -905,11 +906,35 @@ namespace YGOPortable.Editor
             DeckRepository.SaveUserDeck(saved);
 
             WriteLocalArtworkFixture(save, localOnly);
+            const uint personal = 46985799, token = 3129134;
+            string personalDir = Directory.CreateDirectory(Path.Combine(save, "Illustrations")).FullName;
+            var swatch = new Texture2D(14, 14, TextureFormat.RGB24, false);
+            swatch.SetPixels32(Enumerable.Repeat(new Color32(120, 140, 180, 255), 196).ToArray());
+            swatch.Apply();
+            File.WriteAllBytes(Path.Combine(personalDir, personal + ".png"), swatch.EncodeToPNG());
+            File.WriteAllBytes(Path.Combine(personalDir, token + ".JPEG"), swatch.EncodeToJPG());
+            File.WriteAllBytes(Path.Combine(personalDir, localOnly + ".png"), swatch.EncodeToPNG());
+            UnityEngine.Object.DestroyImmediate(swatch);
             CardArtLoader.Shutdown();
             CardArtLoader.Initialize(streamingPath, save);
             try
             {
                 var fallback = CardArtLoader.GetFallbackArt();
+                Require(CardArtLoader.GetArtSprite(personal).texture.width == 14 &&
+                    CardArtLoader.GetArtSprite(token).texture.width == 14 &&
+                    !LocalCardIllustrations.IsToken(CardArtLoader.GetArtSprite(token)) &&
+                    LocalCardIllustrations.IsToken(CardArtLoader.GetArtSprite(7610395)) &&
+                    CardArtLoader.GetArtSprite(0) == CardArtLoader.GetCardBackSprite(),
+                    "Loose illustrations displaced a hidden card, affected another token, or failed to load.");
+                Require(DuelVisualsZipImport.IsVisualFile(new[] { "Illustrations", "46985799.PNG" }) &&
+                    !DuelVisualsZipImport.IsVisualFile(new[] { "Illustrations", "0.jpg" }) &&
+                    !DuelVisualsZipImport.IsVisualFile(new[] { "Illustrations", "title.png" }) &&
+                    !DuelVisualsZipImport.IsVisualFile(new[] { "Illustrations", "3129134.wav" }),
+                    "The ZIP import filter did not enforce per-ID image names.");
+                File.Delete(Path.Combine(personalDir, personal + ".png"));
+                CardArtLoader.Reload();
+                Require(CardArtLoader.GetArtSprite(personal) == LocalCardIllustrations.Get(personal),
+                    "Removing a loose image did not restore the local illustration.");
                 foreach (uint code in recovered)
                     Require(CardArtLoader.GetArtSprite(code) != fallback, $"Shared artwork {code} did not load from the build.");
 
@@ -956,6 +981,29 @@ namespace YGOPortable.Editor
                     slot.card.ArtworkSprite == preview.ArtworkSprite && preview.ArtworkSprite != fallback &&
                     !label.gameObject.activeSelf,
                     "Reusing the trunk slot or preview did not replace its missing-art indicator.");
+
+                // Exercise the ZIP installer and reload with the loose token file no longer present.
+                CardArtLoader.Shutdown();
+                string zipPath = Path.Combine(save, "DuelVisuals.zip");
+                string tokenPath = Path.Combine(personalDir, token + ".JPEG");
+                using (var archive = new ZipArchive(File.Create(zipPath), ZipArchiveMode.Create))
+                {
+                    void Add(string name, string file)
+                    {
+                        using var stream = archive.CreateEntry("DuelVisuals/" + name).Open();
+                        using var input = File.OpenRead(file);
+                        input.CopyTo(stream);
+                    }
+                    Add("cardart.pack", Path.Combine(save, "cardart.pack"));
+                    Add("Illustrations/" + Path.GetFileName(tokenPath), tokenPath);
+                }
+                File.Delete(tokenPath);
+                DuelVisualsZipImport.Install(zipPath, save);
+                CardArtLoader.Initialize(streamingPath, save);
+                Require(CardArtLoader.GetArtSprite(token).texture.width == 14 &&
+                    CardArtLoader.GetArtSprite(localOnly).texture.width == 8,
+                    "ZIP installation lost a personal token illustration or displaced indexed artwork.");
+                Debug.Log("[VERIFY PERSONAL ART] Loose images, priority, fallback and ZIP installation passed.");
             }
             finally
             {

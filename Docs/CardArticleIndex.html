@@ -1,0 +1,498 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>카드 그림 대조표 · 101개 ID</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0c1522;color:#e5eef7;font:16px/1.55 system-ui,"Malgun Gothic",sans-serif;word-break:keep-all;overflow-wrap:anywhere}
+main{width:min(1160px,93%);margin:40px auto}
+h1{font-size:clamp(26px,4vw,36px);line-height:1.2;margin:8px 0 14px}
+p{margin:8px 0;color:#c5d5e9;max-width:70em}
+small,.kind{display:block;font-size:14px;color:#a1b4ce;margin:4px 0}
+.kind,output,header b{color:#6ee6d6}
+a{color:#93d6ff;text-underline-offset:4px;padding:5px 0}
+small a{color:#abc1dc}
+code{font:15px/1.6 ui-monospace,Consolas,monospace;color:#ffcf89;user-select:all}
+nav{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:20px;position:sticky;top:0;background:#0c1522;padding:14px 0;border-bottom:2px solid #476284}
+input,select,button{background:#14263b;color:inherit;border:1px solid #526e91;min-height:46px;font:inherit;padding:7px 12px;border-radius:4px}
+input{flex:auto;min-width:0}
+input::placeholder{color:#a9bdd4}
+button{cursor:pointer}
+:focus-visible{outline:3px solid #80ffe8;outline-offset:2px}
+output{min-width:90px;text-align:right;font-variant-numeric:tabular-nums}
+table{width:100%;border-collapse:collapse;text-align:left;table-layout:fixed}
+th,td{padding:13px 12px}
+th{color:#b7cfeb;font-size:14px;background:#182b40}
+td{border-bottom:1px solid #2d4158}
+tr:hover td{background:#112338}
+tr[data-type=effect] .kind,tr[data-type=unused] .kind{color:#ffcf89}
+[hidden]{display:none!important}
+@media(max-width:780px){
+main{margin-top:24px}nav{gap:6px;padding:10px 0}input{width:100%}select{flex:auto}output{min-width:74px;font-size:14px}
+table,tbody,tr,td{display:block}thead{display:none}tr{padding:12px 4px;border-bottom:1px solid #3e5877}
+td{padding:1px 0;border:0}td:nth-child(3)::before{content:"관련 카드 · ";color:#a1b4ce}
+td:nth-child(4){margin-top:8px}td:nth-child(4) small{display:inline-block;margin:0 10px}
+td a{display:inline-block;min-height:44px;padding:10px 0}
+}
+</style>
+<main>
+<header>
+<b>일반 카드 33개 · 토큰 분류 68개</b>
+<h1>카드 그림 대조표</h1>
+<p>2026년 12월 16일 기준으로 ID 100개를 문서 82개와 연결했습니다. 토큰 분류에는 소환 토큰 65개, 이름 변경용 ID 2개, 미사용 ID 1개가 있습니다.</p>
+<p>문서 제목은 나무위키로 연결됩니다. 원문에 직접 접속할 수 없어 공개 미러의 검색 결과를 대조했습니다. 카드명과 관련 효과를 확인한 목록으로, 그림 수록 여부와 현재 원문은 확인하지 못했습니다.</p>
+<p>사용할 수 있는 개인 그림은 <code>DuelVisuals/Illustrations</code> 폴더에 아래 파일명으로 저장하세요. JPG와 JPEG도 지원합니다. 토큰은 관련 카드와 ID가 다릅니다. 게임을 다시 시작하면 기존 그림이 없는 카드에 적용됩니다.</p>
+</header>
+<nav aria-label="대조표 검색">
+<input type="search" id="term" placeholder="카드명, 문서명, 관련 카드 또는 ID" aria-label="카드명, 문서명, 관련 카드 또는 ID" autocomplete="off">
+<select id="type" aria-label="분류">
+<option value="">전체 101개</option><option value="card">일반 카드 33개</option>
+<option value="other">토큰 분류 68개</option><option value="token">소환 토큰 65개</option>
+<option value="effect">이름 변경 2개</option><option value="unused">미사용 1개</option>
+</select>
+<button id="reset" type="button">초기화</button><output id="count" aria-live="polite">101 / 101개</output>
+</nav>
+<table aria-label="카드별 ID와 나무위키 관련 문서">
+<thead><tr><th style="width:30%">게임 이름과 문서 표기</th><th style="width:18%">개인 그림 파일명</th><th style="width:26%">관련 카드</th><th>나무위키 문서</th></tr></thead>
+<tbody>
+<tr data-type="card" data-id="212652"><td><span class="kind">일반 카드</span><strong>맹독 전갈의 함정</strong><small>문서 표기 · 독전갈의 함정</small></td>
+<td><code>212652.png</code></td>
+<td>해당 카드</td>
+<td><a href="https://namu.wiki/w/%EB%8F%85%EC%A0%84%EA%B0%88%EC%9D%98%20%ED%95%A8%EC%A0%95" rel="noopener noreferrer" target="_blank">독전갈의 함정</a><small><a href="https://d.namu.moe/w/%EB%8F%85%EC%A0%84%EA%B0%88%EC%9D%98%20%ED%95%A8%EC%A0%95" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="card" data-id="11876803"><td><span class="kind">일반 카드</span><strong>문라이트 스칼렛 타이거</strong><small>문서 표기 · 문라이트 스카레트 타이거</small></td>
+<td><code>11876803.png</code></td>
+<td>해당 카드</td>
+<td><a href="https://namu.wiki/w/%EB%AC%B8%EB%9D%BC%EC%9D%B4%ED%8A%B8(%EC%9C%A0%ED%9D%AC%EC%99%95)" rel="noopener noreferrer" target="_blank">문라이트(유희왕)</a><small><a href="https://namu.moe/w/%EB%AC%B8%EB%9D%BC%EC%9D%B4%ED%8A%B8%28%EC%9C%A0%ED%9D%AC%EC%99%95%29" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="card" data-id="15415552"><td><span class="kind">일반 카드</span><strong>모틸룩스 헤루부르</strong><small>문서 표기 · Mortilux Heruvur</small></td>
+<td><code>15415552.png</code></td>
+<td>해당 카드</td>
+<td><a href="https://namu.wiki/w/Mortilux%20Heruvur" rel="noopener noreferrer" target="_blank">Mortilux Heruvur</a><small><a href="https://d.namu.moe/w/Mortilux%20Heruvur" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="card" data-id="15725501"><td><span class="kind">일반 카드</span><strong>뇌격의 마코라이</strong><small>문서 표기 · 마강뢰</small></td>
+<td><code>15725501.png</code></td>
+<td>해당 카드</td>
+<td><a href="https://namu.wiki/w/%EB%8D%B0%EB%AA%AC(%EC%9C%A0%ED%9D%AC%EC%99%95)" rel="noopener noreferrer" target="_blank">데몬(유희왕)</a><small><a href="https://d.namu.moe/w/%EB%8D%B0%EB%AA%AC%28%EC%9C%A0%ED%9D%AC%EC%99%95%29" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="card" data-id="17350692"><td><span class="kind">일반 카드</span><strong>화염의 환영 요마그나</strong><small>문서 표기 · 화염 환성＝요마그아</small></td>
+<td><code>17350692.png</code></td>
+<td>해당 카드</td>
+<td><a href="https://namu.wiki/w/%ED%99%94%EC%97%BC%20%ED%99%98%EC%84%B1%3D%EC%9A%94%EB%A7%88%EA%B7%B8%EC%95%84" rel="noopener noreferrer" target="_blank">화염 환성=요마그아</a><small><a href="https://dark.namu.moe/w/%ED%99%94%EC%97%BC%20%ED%99%98%EC%84%B1%3D%EC%9A%94%EB%A7%88%EA%B7%B8%EC%95%84" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="card" data-id="17782288"><td><span class="kind">일반 카드</span><strong>엔젤레키 프로블럼</strong><small>문서 표기 · Angelechy Problem</small></td>
+<td><code>17782288.png</code></td>
+<td>해당 카드</td>
+<td><a href="https://namu.wiki/w/Angelechy" rel="noopener noreferrer" target="_blank">Angelechy</a><small><a href="https://d.namu.moe/w/Angelechy" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="card" data-id="18905769"><td><span class="kind">일반 카드</span><strong>기브르</strong></td>
+<td><code>18905769.png</code></td>
+<td>해당 카드</td>
+<td><a href="https://namu.wiki/w/%EA%B8%B0%EB%B8%8C%EB%A5%B4(%EC%9C%A0%ED%9D%AC%EC%99%95)" rel="noopener noreferrer" target="_blank">기브르(유희왕)</a><small><a href="https://d.namu.moe/w/%EA%B8%B0%EB%B8%8C%EB%A5%B4%28%EC%9C%A0%ED%9D%AC%EC%99%95%29" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="card" data-id="19438484"><td><span class="kind">일반 카드</span><strong>흑태양룡 일리오스</strong><small>문서 표기 · 흑양룡 일리오스</small></td>
+<td><code>19438484.png</code></td>
+<td>해당 카드</td>
+<td><a href="https://namu.wiki/w/%ED%9D%91%EC%96%91%EB%A3%A1%20%EC%9D%BC%EB%A6%AC%EC%98%A4%EC%8A%A4" rel="noopener noreferrer" target="_blank">흑양룡 일리오스</a><small><a href="https://d.namu.moe/w/%ED%9D%91%EC%96%91%EB%A3%A1%20%EC%9D%BC%EB%A6%AC%EC%98%A4%EC%8A%A4" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="card" data-id="20240828"><td><span class="kind">일반 카드</span><strong>디코이</strong><small>문서 표기 · 데코핀</small></td>
+<td><code>20240828.png</code></td>
+<td>해당 카드</td>
+<td><a href="https://namu.wiki/w/%EB%8D%B0%EC%BD%94%ED%95%80(%EC%9C%A0%ED%9D%AC%EC%99%95)" rel="noopener noreferrer" target="_blank">데코핀(유희왕)</a><small><a href="https://d.namu.moe/w/%EB%8D%B0%EC%BD%94%ED%95%80%28%EC%9C%A0%ED%9D%AC%EC%99%95%29" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="card" data-id="24056179"><td><span class="kind">일반 카드</span><strong>캡슐 몬스터 체스</strong></td>
+<td><code>24056179.png</code></td>
+<td>해당 카드</td>
+<td><a href="https://namu.wiki/w/%EC%BA%A1%EC%8A%90%20%EB%AA%AC%EC%8A%A4%ED%84%B0%20%EC%B2%B4%EC%8A%A4" rel="noopener noreferrer" target="_blank">캡슐 몬스터 체스</a><small><a href="https://d.namu.moe/w/%EC%BA%A1%EC%8A%90%20%EB%AA%AC%EC%8A%A4%ED%84%B0%20%EC%B2%B4%EC%8A%A4" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="card" data-id="28904860"><td><span class="kind">일반 카드</span><strong>엔젤레키 바스티온</strong><small>문서 표기 · Angelechy Bastion</small></td>
+<td><code>28904860.png</code></td>
+<td>해당 카드</td>
+<td><a href="https://namu.wiki/w/Angelechy" rel="noopener noreferrer" target="_blank">Angelechy</a><small><a href="https://d.namu.moe/w/Angelechy" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="card" data-id="42026772"><td><span class="kind">일반 카드</span><strong>차원의 마도왕 제타</strong><small>문서 표기 · 제타 차원의 마술왕</small></td>
+<td><code>42026772.png</code></td>
+<td>해당 카드</td>
+<td><a href="https://namu.wiki/w/%EC%A0%9C%ED%83%80%20%EC%B0%A8%EC%9B%90%EC%9D%98%20%EB%A7%88%EC%88%A0%EC%99%95" rel="noopener noreferrer" target="_blank">제타 차원의 마술왕</a><small><a href="https://d.namu.moe/w/%EC%A0%9C%ED%83%80%20%EC%B0%A8%EC%9B%90%EC%9D%98%20%EB%A7%88%EC%88%A0%EC%99%95" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="card" data-id="42232157"><td><span class="kind">일반 카드</span><strong>운명의 무대</strong><small>문서 표기 · 운명의 스테이지</small></td>
+<td><code>42232157.png</code></td>
+<td>해당 카드</td>
+<td><a href="https://namu.wiki/w/%EC%9A%B4%EB%AA%85%EC%9D%98%20%EC%8A%A4%ED%85%8C%EC%9D%B4%EC%A7%80" rel="noopener noreferrer" target="_blank">운명의 스테이지</a><small><a href="https://d.namu.moe/w/%EC%9A%B4%EB%AA%85%EC%9D%98%20%EC%8A%A4%ED%85%8C%EC%9D%B4%EC%A7%80" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="card" data-id="42410161"><td><span class="kind">일반 카드</span><strong>엔젤레키 샤트랑가</strong><small>문서 표기 · Angelechy Shatranga</small></td>
+<td><code>42410161.png</code></td>
+<td>해당 카드</td>
+<td><a href="https://namu.wiki/w/Angelechy" rel="noopener noreferrer" target="_blank">Angelechy</a><small><a href="https://d.namu.moe/w/Angelechy" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="card" data-id="43632709"><td><span class="kind">일반 카드</span><strong>숲의 성수 케리네메시아</strong><small>문서 표기 · 숲의 성수 세리네메시아</small></td>
+<td><code>43632709.png</code></td>
+<td>해당 카드</td>
+<td><a href="https://namu.wiki/w/%EC%88%B2%EC%9D%98%20%EC%84%B1%EC%88%98" rel="noopener noreferrer" target="_blank">숲의 성수</a><small><a href="https://namu.moe/w/%EC%88%B2%EC%9D%98%20%EC%84%B1%EC%88%98" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="card" data-id="44857722"><td><span class="kind">일반 카드</span><strong>보름달 거울</strong><small>문서 표기 · 월륜경</small></td>
+<td><code>44857722.png</code></td>
+<td>해당 카드</td>
+<td><a href="https://namu.wiki/w/%EC%9B%94%EB%A5%9C%EA%B2%BD" rel="noopener noreferrer" target="_blank">월륜경</a><small><a href="https://d.namu.moe/w/%EC%9B%94%EB%A5%9C%EA%B2%BD" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="card" data-id="46985799"><td><span class="kind">일반 카드</span><strong>블랙 로즈 드래곤 / 버스터</strong><small>문서 표기 · 블랙 로즈 드래곤/버스터</small></td>
+<td><code>46985799.png</code></td>
+<td>해당 카드</td>
+<td><a href="https://namu.wiki/w/%EB%B8%94%EB%9E%99%20%EB%A1%9C%EC%A6%88%20%EB%93%9C%EB%9E%98%EA%B3%A4" rel="noopener noreferrer" target="_blank">블랙 로즈 드래곤</a><small><a href="https://www.namu.moe/w/%EB%B8%94%EB%9E%99%20%EB%A1%9C%EC%A6%88%20%EB%93%9C%EB%9E%98%EA%B3%A4" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="card" data-id="48128081"><td><span class="kind">일반 카드</span><strong>운명의 듀얼</strong><small>문서 표기 · 숙명의 듀얼</small></td>
+<td><code>48128081.png</code></td>
+<td>해당 카드</td>
+<td><a href="https://namu.wiki/w/%EC%88%99%EB%AA%85%EC%9D%98%20%EB%93%80%EC%96%BC" rel="noopener noreferrer" target="_blank">숙명의 듀얼</a><small><a href="https://d.namu.moe/w/%EC%88%99%EB%AA%85%EC%9D%98%20%EB%93%80%EC%96%BC" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="card" data-id="51083544"><td><span class="kind">일반 카드</span><strong>프로스트 타이거</strong><small>문서 표기 · 콜드 타이거</small></td>
+<td><code>51083544.png</code></td>
+<td>해당 카드</td>
+<td><a href="https://namu.wiki/w/%EA%B7%B9%ED%95%9C%EC%9D%98%20%EB%B9%99%EC%A3%BC" rel="noopener noreferrer" target="_blank">극한의 빙주</a><small><a href="https://d.namu.moe/w/%EA%B7%B9%ED%95%9C%EC%9D%98%20%EB%B9%99%EC%A3%BC" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="card" data-id="54171327"><td><span class="kind">일반 카드</span><strong>엔젤레키 디스터번스</strong><small>문서 표기 · Angelechy Disturbance</small></td>
+<td><code>54171327.png</code></td>
+<td>해당 카드</td>
+<td><a href="https://namu.wiki/w/Angelechy" rel="noopener noreferrer" target="_blank">Angelechy</a><small><a href="https://d.namu.moe/w/Angelechy" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="card" data-id="54577949"><td><span class="kind">일반 카드</span><strong>태고의 목격자</strong><small>문서 표기 · Witness of the Ancient</small></td>
+<td><code>54577949.png</code></td>
+<td>같은 카드의 다른 인쇄본</td>
+<td><a href="https://namu.wiki/w/Witness%20of%20the%20Ancient" rel="noopener noreferrer" target="_blank">Witness of the Ancient</a><small><a href="https://www.namu.moe/w/Witness%20of%20the%20Ancient" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="card" data-id="54577951"><td><span class="kind">일반 카드</span><strong>태고의 목격자</strong><small>문서 표기 · Witness of the Ancient</small></td>
+<td><code>54577951.png</code></td>
+<td>같은 카드의 다른 인쇄본</td>
+<td><a href="https://namu.wiki/w/Witness%20of%20the%20Ancient" rel="noopener noreferrer" target="_blank">Witness of the Ancient</a><small><a href="https://www.namu.moe/w/Witness%20of%20the%20Ancient" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="card" data-id="55393975"><td><span class="kind">일반 카드</span><strong>엔젤레키 데스트리어</strong><small>문서 표기 · Angelechy Destrier</small></td>
+<td><code>55393975.png</code></td>
+<td>해당 카드</td>
+<td><a href="https://namu.wiki/w/Angelechy" rel="noopener noreferrer" target="_blank">Angelechy</a><small><a href="https://d.namu.moe/w/Angelechy" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="card" data-id="58083496"><td><span class="kind">일반 카드</span><strong>오드아이즈 오버라이드 드래곤</strong></td>
+<td><code>58083496.png</code></td>
+<td>해당 카드</td>
+<td><a href="https://namu.wiki/w/%EC%98%A4%EB%93%9C%EC%95%84%EC%9D%B4%EC%A6%88" rel="noopener noreferrer" target="_blank">오드아이즈</a><small><a href="https://d.namu.moe/w/%EC%98%A4%EB%93%9C%EC%95%84%EC%9D%B4%EC%A6%88" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="card" data-id="68811206"><td><span class="kind">일반 카드</span><strong>위대한 전사 타일러</strong></td>
+<td><code>68811206.png</code></td>
+<td>해당 카드</td>
+<td><a href="https://namu.wiki/w/%EC%9C%84%EB%8C%80%ED%95%9C%20%EC%A0%84%EC%82%AC%20%ED%83%80%EC%9D%BC%EB%9F%AC" rel="noopener noreferrer" target="_blank">위대한 전사 타일러</a><small><a href="https://namu.moe/w/%EC%9C%84%EB%8C%80%ED%95%9C%20%EC%A0%84%EC%82%AC%20%ED%83%80%EC%9D%BC%EB%9F%AC" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="card" data-id="73320394"><td><span class="kind">일반 카드</span><strong>사신 조크</strong><small>문서 표기 · 사악한 마왕－조크</small></td>
+<td><code>73320394.png</code></td>
+<td>해당 카드</td>
+<td><a href="https://namu.wiki/w/%EC%96%B4%EB%91%A0%EC%9D%98%20%EC%A7%80%EB%B0%B0%EC%9E%90-%EC%A1%B0%ED%81%AC" rel="noopener noreferrer" target="_blank">어둠의 지배자-조크</a><small><a href="https://namu.moe/w/%EC%96%B4%EB%91%A0%EC%9D%98%20%EC%A7%80%EB%B0%B0%EC%9E%90-%EC%A1%B0%ED%81%AC" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="card" data-id="79621896"><td><span class="kind">일반 카드</span><strong>데몬의 기원</strong><small>문서 표기 · 데몬의 근원</small></td>
+<td><code>79621896.png</code></td>
+<td>해당 카드</td>
+<td><a href="https://namu.wiki/w/%EB%8D%B0%EB%AA%AC(%EC%9C%A0%ED%9D%AC%EC%99%95)" rel="noopener noreferrer" target="_blank">데몬(유희왕)</a><small><a href="https://d.namu.moe/w/%EB%8D%B0%EB%AA%AC%28%EC%9C%A0%ED%9D%AC%EC%99%95%29" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="card" data-id="80565021"><td><span class="kind">일반 카드</span><strong>엔젤레키 오프닝 e4</strong><small>문서 표기 · Angelechy Opening to e4</small></td>
+<td><code>80565021.png</code></td>
+<td>해당 카드</td>
+<td><a href="https://namu.wiki/w/Angelechy" rel="noopener noreferrer" target="_blank">Angelechy</a><small><a href="https://d.namu.moe/w/Angelechy" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="card" data-id="81797573"><td><span class="kind">일반 카드</span><strong>엔젤레키 엔리스티드</strong><small>문서 표기 · Angelechy Enlisted</small></td>
+<td><code>81797573.png</code></td>
+<td>해당 카드</td>
+<td><a href="https://namu.wiki/w/Angelechy" rel="noopener noreferrer" target="_blank">Angelechy</a><small><a href="https://d.namu.moe/w/Angelechy" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="card" data-id="81965543"><td><span class="kind">일반 카드</span><strong>불신의 편집증</strong><small>문서 표기 · 시의신 파라노이아</small></td>
+<td><code>81965543.png</code></td>
+<td>해당 카드</td>
+<td><a href="https://namu.wiki/w/%EC%8B%9C%EC%9D%98%EC%8B%A0%20%ED%8C%8C%EB%9D%BC%EB%85%B8%EC%9D%B4%EC%95%84" rel="noopener noreferrer" target="_blank">시의신 파라노이아</a><small><a href="https://dark.namu.moe/w/%EC%8B%9C%EC%9D%98%EC%8B%A0%20%ED%8C%8C%EB%9D%BC%EB%85%B8%EC%9D%B4%EC%95%84" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="card" data-id="85482105"><td><span class="kind">일반 카드</span><strong>SR(스피드로이드) 다루마노커</strong><small>문서 표기 · Speedroid Darumaknocker</small></td>
+<td><code>85482105.png</code></td>
+<td>해당 카드</td>
+<td><a href="https://namu.wiki/w/SR(%EC%9C%A0%ED%9D%AC%EC%99%95)" rel="noopener noreferrer" target="_blank">SR(유희왕)</a><small><a href="https://d.namu.moe/w/SR%28%EC%9C%A0%ED%9D%AC%EC%99%95%29" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="card" data-id="89027418"><td><span class="kind">일반 카드</span><strong>임포스터 시프트</strong></td>
+<td><code>89027418.png</code></td>
+<td>해당 카드</td>
+<td><a href="https://namu.wiki/w/%EC%9E%84%ED%8F%AC%EC%8A%A4%ED%84%B0%20%EC%8B%9C%ED%94%84%ED%8A%B8" rel="noopener noreferrer" target="_blank">임포스터 시프트</a><small><a href="https://dark.namu.moe/w/%EC%9E%84%ED%8F%AC%EC%8A%A4%ED%84%B0%20%EC%8B%9C%ED%94%84%ED%8A%B8" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="card" data-id="92447211"><td><span class="kind">일반 카드</span><strong>긴 꼬리의 검은 말</strong><small>문서 표기 · 긴 꼬리 흑마</small></td>
+<td><code>92447211.png</code></td>
+<td>해당 카드</td>
+<td><a href="https://namu.wiki/w/%EA%B8%B4%20%EA%BC%AC%EB%A6%AC%20%ED%9D%91%EB%A7%88" rel="noopener noreferrer" target="_blank">긴 꼬리 흑마</a><small><a href="https://d.namu.moe/w/%EA%B8%B4%20%EA%BC%AC%EB%A6%AC%20%ED%9D%91%EB%A7%88" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="3129134"><td><span class="kind">소환 토큰</span><strong>델타 토큰</strong></td>
+<td><code>3129134.png</code></td>
+<td>유혹의 Δ<small>관련 ID 3129133</small></td>
+<td><a href="https://namu.wiki/w/%EC%9C%A0%ED%98%B9%EC%9D%98%20%CE%94" rel="noopener noreferrer" target="_blank">유혹의 Δ</a><small><a href="https://d.namu.moe/w/%EC%9C%A0%ED%98%B9%EC%9D%98%20%CE%94" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="7610395"><td><span class="kind">소환 토큰</span><strong>주안의 권속 토큰</strong></td>
+<td><code>7610395.png</code></td>
+<td>권현의 주안<small>관련 ID 7610394</small></td>
+<td><a href="https://namu.wiki/w/%EC%A3%BC%EC%95%88(%EC%9C%A0%ED%9D%AC%EC%99%95)" rel="noopener noreferrer" target="_blank">주안(유희왕)</a><small><a href="https://m.namu.moe/w/%EC%A3%BC%EC%95%88%28%EC%9C%A0%ED%9D%AC%EC%99%95%29" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="8025951"><td><span class="kind">소환 토큰</span><strong>가젯 박스 토큰</strong><small>문서 표기 · 가제트 박스 토큰</small></td>
+<td><code>8025951.png</code></td>
+<td>가제트 박스<small>관련 ID 8025950</small></td>
+<td><a href="https://namu.wiki/w/%EA%B0%80%EC%A0%9C%ED%8A%B8%20%EB%B0%95%EC%8A%A4" rel="noopener noreferrer" target="_blank">가제트 박스</a><small><a href="https://namu.moe/w/%EA%B0%80%EC%A0%9C%ED%8A%B8%20%EB%B0%95%EC%8A%A4" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="unused" data-id="9995767"><td><span class="kind">미사용</span><strong>TBR－임페리얼 커스텀</strong></td>
+<td><code>9995767</code></td>
+<td>이전 데이터에만 존재</td>
+<td>연결 보류</td></tr>
+<tr data-type="effect" data-id="10000110"><td><span class="kind">이름 변경</span><strong>미확인 토큰</strong><small>문서 표기 · 언논</small></td>
+<td><code>10000110.png</code></td>
+<td>메달리온 플래시<small>관련 ID 31809476</small></td>
+<td><a href="https://namu.wiki/w/%EB%AC%B8%EC%9E%A5%EC%88%98" rel="noopener noreferrer" target="_blank">문장수</a><small><a href="https://d.namu.moe/w/%EB%AC%B8%EC%9E%A5%EC%88%98" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="effect" data-id="10000120"><td><span class="kind">이름 변경</span><strong>요정 왕자 토큰</strong><small>문서 표기 · 요정의 왕자님</small></td>
+<td><code>10000120.png</code></td>
+<td>페어리테일의 무답회<small>관련 ID 56725612</small></td>
+<td><a href="https://namu.wiki/w/%ED%8E%98%EC%96%B4%EB%A6%AC%ED%85%8C%EC%9D%BC(%EC%9C%A0%ED%9D%AC%EC%99%95)" rel="noopener noreferrer" target="_blank">페어리테일(유희왕)</a><small><a href="https://m.namu.moe/w/%ED%8E%98%EC%96%B4%EB%A6%AC%ED%85%8C%EC%9D%BC%28%EC%9C%A0%ED%9D%AC%EC%99%95%29" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="11738490"><td><span class="kind">소환 토큰</span><strong>＠이그니스터 토큰</strong><small>문서 표기 · ＠(앳)이그니스터 토큰</small></td>
+<td><code>11738490.png</code></td>
+<td>디 어라이벌 사이버스＠(앳)이그니스터<small>관련 ID 11738489</small></td>
+<td><a href="https://namu.wiki/w/%EB%94%94%20%EC%96%B4%EB%9D%BC%EC%9D%B4%EB%B2%8C%20%EC%82%AC%EC%9D%B4%EB%B2%84%EC%8A%A4%EF%BC%A0%EC%9D%B4%EA%B7%B8%EB%8B%88%EC%8A%A4%ED%84%B0" rel="noopener noreferrer" target="_blank">디 어라이벌 사이버스＠이그니스터</a><small><a href="https://d.namu.moe/w/%EB%94%94%20%EC%96%B4%EB%9D%BC%EC%9D%B4%EB%B2%8C%20%EC%82%AC%EC%9D%B4%EB%B2%84%EC%8A%A4%EF%BC%A0%EC%9D%B4%EA%B7%B8%EB%8B%88%EC%8A%A4%ED%84%B0?from=%EB%94%94+%EC%96%B4%EB%9D%BC%EC%9D%B4%EB%B2%8C+%EC%82%AC%EC%9D%B4%EB%B2%84%EC%8A%A4%40%EC%9D%B4%EA%B7%B8%EB%8B%88%EC%8A%A4%ED%84%B0" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="14957441"><td><span class="kind">소환 토큰</span><strong>오토시다마시 토큰</strong><small>문서 표기 · 낙혼 토큰</small></td>
+<td><code>14957441.png</code></td>
+<td>낙혼<small>관련 ID 14957440</small></td>
+<td><a href="https://namu.wiki/w/%EB%82%99%ED%98%BC(%EC%9C%A0%ED%9D%AC%EC%99%95)" rel="noopener noreferrer" target="_blank">낙혼(유희왕)</a><small><a href="https://d.namu.moe/w/%EB%82%99%ED%98%BC%28%EC%9C%A0%ED%9D%AC%EC%99%95%29" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="15590356"><td><span class="kind">소환 토큰</span><strong>화염 토큰</strong><small>문서 표기 · 파이어 토큰</small></td>
+<td><code>15590356.png</code></td>
+<td>리브로맨서 리얼라이즈<small>관련 ID 15590355</small></td>
+<td><a href="https://namu.wiki/w/%EB%A6%AC%EB%B8%8C%EB%A1%9C%EB%A7%A8%EC%84%9C" rel="noopener noreferrer" target="_blank">리브로맨서</a><small><a href="https://namu.moe/w/%EB%A6%AC%EB%B8%8C%EB%A1%9C%EB%A7%A8%EC%84%9C" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="18494512"><td><span class="kind">소환 토큰</span><strong>빙수 토큰</strong><small>문서 표기 · 히스이 토큰</small></td>
+<td><code>18494512.png</code></td>
+<td>히스이테이 에지르 란<small>관련 ID 18494511</small></td>
+<td><a href="https://namu.wiki/w/%ED%9E%88%EC%8A%A4%EC%9D%B4(%EC%9C%A0%ED%9D%AC%EC%99%95)" rel="noopener noreferrer" target="_blank">히스이(유희왕)</a><small><a href="https://namu.moe/w/%ED%9E%88%EC%8A%A4%EC%9D%B4%28%EC%9C%A0%ED%9D%AC%EC%99%95%29" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="18905770"><td><span class="kind">소환 토큰</span><strong>와이번 토큰</strong><small>문서 표기 · 와이반 토큰</small></td>
+<td><code>18905770.png</code></td>
+<td>기브르<small>관련 ID 18905769</small></td>
+<td><a href="https://namu.wiki/w/%EA%B8%B0%EB%B8%8C%EB%A5%B4(%EC%9C%A0%ED%9D%AC%EC%99%95)" rel="noopener noreferrer" target="_blank">기브르(유희왕)</a><small><a href="https://d.namu.moe/w/%EA%B8%B0%EB%B8%8C%EB%A5%B4%28%EC%9C%A0%ED%9D%AC%EC%99%95%29" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="19280590"><td><span class="kind">소환 토큰</span><strong>텔루스 윙 토큰</strong><small>문서 표기 · 테루스의 날개 토큰</small></td>
+<td><code>19280590.png</code></td>
+<td>소천사 테루스<small>관련 ID 19280589</small></td>
+<td><a href="https://namu.wiki/w/%EC%86%8C%EC%B2%9C%EC%82%AC%20%ED%85%8C%EB%A3%A8%EC%8A%A4" rel="noopener noreferrer" target="_blank">소천사 테루스</a><small><a href="https://namu.moe/w/%EC%86%8C%EC%B2%9C%EC%82%AC%20%ED%85%8C%EB%A3%A8%EC%8A%A4" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="22411610"><td><span class="kind">소환 토큰</span><strong>폭탄 토큰</strong></td>
+<td><code>22411610.png</code></td>
+<td>볼캐닉 트루퍼<small>관련 ID 22411609</small></td>
+<td><a href="https://namu.wiki/w/%EB%B3%BC%EC%BA%90%EB%8B%89" rel="noopener noreferrer" target="_blank">볼캐닉</a><small><a href="https://m.namu.moe/w/%EB%B3%BC%EC%BA%90%EB%8B%89" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="22712878"><td><span class="kind">소환 토큰</span><strong>마비 토큰</strong><small>문서 표기 · 푸칫피칫 토큰</small></td>
+<td><code>22712878.png</code></td>
+<td>푸칫피칫버섯<small>관련 ID 22712877</small></td>
+<td><a href="https://namu.wiki/w/%ED%91%B8%EC%B9%AB%ED%94%BC%EC%B9%AB%EB%B2%84%EC%84%AF" rel="noopener noreferrer" target="_blank">푸칫피칫버섯</a><small><a href="https://d.namu.moe/w/%ED%91%B8%EC%B9%AB%ED%94%BC%EC%B9%AB%EB%B2%84%EC%84%AF" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="23837055"><td><span class="kind">소환 토큰</span><strong>명세계 토큰</strong></td>
+<td><code>23837055.png</code></td>
+<td>명세계가 부르는 이무기<small>관련 ID 23837054</small></td>
+<td><a href="https://namu.wiki/w/%EB%AA%85%EC%84%B8%EA%B3%84" rel="noopener noreferrer" target="_blank">명세계</a><small><a href="https://m.namu.moe/w/%EB%AA%85%EC%84%B8%EA%B3%84" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="25419324"><td><span class="kind">소환 토큰</span><strong>다이놀피어 토큰</strong></td>
+<td><code>25419324.png</code></td>
+<td>다이놀피어 쉘<small>관련 ID 25419323</small></td>
+<td><a href="https://namu.wiki/w/%EB%8B%A4%EC%9D%B4%EB%86%80%ED%94%BC%EC%96%B4" rel="noopener noreferrer" target="_blank">다이놀피어</a><small><a href="https://dark.namu.moe/w/%EB%8B%A4%EC%9D%B4%EB%86%80%ED%94%BC%EC%96%B4" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="26364382"><td><span class="kind">소환 토큰</span><strong>호문쿨루스 토큰</strong></td>
+<td><code>26364382.png</code></td>
+<td>데미우르고스 EMA<small>관련 ID 26364381</small></td>
+<td><a href="https://namu.wiki/w/%EB%8D%B0%EB%AF%B8%EC%9A%B0%EB%A5%B4%EA%B3%A0%EC%8A%A4%20EMA" rel="noopener noreferrer" target="_blank">데미우르고스 EMA</a><small><a href="https://namu.moe/w/%EB%8D%B0%EB%AF%B8%EC%9A%B0%EB%A5%B4%EA%B3%A0%EC%8A%A4%20EMA" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="27882994"><td><span class="kind">소환 토큰</span><strong>트래팬 새먼 토큰</strong><small>문서 표기 · 헬폰 새먼 토큰</small></td>
+<td><code>27882994.png</code></td>
+<td>인페르노퀸 새먼<small>관련 ID 27882993</small></td>
+<td><a href="https://namu.wiki/w/%EC%9D%B8%ED%8E%98%EB%A5%B4%EB%85%B8%ED%80%B8%20%EC%83%88%EB%A8%BC" rel="noopener noreferrer" target="_blank">인페르노퀸 새먼</a><small><a href="https://d.namu.moe/w/%EC%9D%B8%ED%8E%98%EB%A5%B4%EB%85%B8%ED%80%B8%20%EC%83%88%EB%A8%BC" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="30327675"><td><span class="kind">소환 토큰</span><strong>어둠의 야수 토큰</strong><small>문서 표기 · 검은 짐승 토큰</small></td>
+<td><code>30327675.png</code></td>
+<td>카오스 위치－혼돈의 마녀－<small>관련 ID 30327674</small></td>
+<td><a href="https://namu.wiki/w/%EC%B9%B4%EC%98%A4%EC%8A%A4%20%EC%8B%B1%ED%81%AC%EB%A1%9C" rel="noopener noreferrer" target="_blank">카오스 싱크로</a><small><a href="https://d.namu.moe/w/%EC%B9%B4%EC%98%A4%EC%8A%A4%20%EC%8B%B1%ED%81%AC%EB%A1%9C" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="30327676"><td><span class="kind">소환 토큰</span><strong>빛의 야수 토큰</strong><small>문서 표기 · 하얀 짐승 토큰</small></td>
+<td><code>30327676.png</code></td>
+<td>카오스 위치－혼돈의 마녀－<small>관련 ID 30327674</small></td>
+<td><a href="https://namu.wiki/w/%ED%86%A0%ED%81%B0(%EC%9C%A0%ED%9D%AC%EC%99%95)" rel="noopener noreferrer" target="_blank">토큰(유희왕)</a><small><a href="https://d.namu.moe/w/%ED%86%A0%ED%81%B0%28%EC%9C%A0%ED%9D%AC%EC%99%95%29" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="30765616"><td><span class="kind">소환 토큰</span><strong>백사과 토큰</strong><small>문서 표기 · 백금 토큰</small></td>
+<td><code>30765616.png</code></td>
+<td>백금룡－링고블룸<small>관련 ID 30765615</small></td>
+<td><a href="https://namu.wiki/w/%ED%86%A0%ED%81%B0(%EC%9C%A0%ED%9D%AC%EC%99%95)" rel="noopener noreferrer" target="_blank">토큰(유희왕)</a><small><a href="https://d.namu.moe/w/%ED%86%A0%ED%81%B0%28%EC%9C%A0%ED%9D%AC%EC%99%95%29" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="31600514"><td><span class="kind">소환 토큰</span><strong>새끼 사마귀 토큰</strong><small>문서 표기 · 베이비사마귀 토큰</small></td>
+<td><code>31600514.png</code></td>
+<td>프레잉 맨티스<small>관련 ID 31600513</small></td>
+<td><a href="https://namu.wiki/w/%ED%94%84%EB%A0%88%EC%9E%89%20%EB%A7%A8%ED%8B%B0%EC%8A%A4" rel="noopener noreferrer" target="_blank">프레잉 맨티스</a><small><a href="https://d.namu.moe/w/%ED%94%84%EB%A0%88%EC%9E%89%20%EB%A7%A8%ED%8B%B0%EC%8A%A4" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="32335698"><td><span class="kind">소환 토큰</span><strong>망령 토큰</strong><small>문서 표기 · 혼테드 토큰</small></td>
+<td><code>32335698.png</code></td>
+<td>혼테드 언데드<small>관련 ID 32335697</small></td>
+<td><a href="https://namu.wiki/w/%ED%98%BC%ED%85%8C%EB%93%9C%20%EC%96%B8%EB%8D%B0%EB%93%9C" rel="noopener noreferrer" target="_blank">혼테드 언데드</a><small><a href="https://d.namu.moe/w/%ED%98%BC%ED%85%8C%EB%93%9C%20%EC%96%B8%EB%8D%B0%EB%93%9C" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="33676147"><td><span class="kind">소환 토큰</span><strong>이스케이프고트 토큰</strong><small>문서 표기 · 도양 토큰</small></td>
+<td><code>33676147.png</code></td>
+<td>이스케이프 고트<small>관련 ID 33676146</small></td>
+<td><a href="https://namu.wiki/w/%EC%9D%B4%EC%8A%A4%EC%BC%80%EC%9D%B4%ED%94%84%20%EA%B3%A0%ED%8A%B8" rel="noopener noreferrer" target="_blank">이스케이프 고트</a><small><a href="https://d.namu.moe/w/%EC%9D%B4%EC%8A%A4%EC%BC%80%EC%9D%B4%ED%94%84%20%EA%B3%A0%ED%8A%B8" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="34479659"><td><span class="kind">소환 토큰</span><strong>앨리게이터 토큰</strong></td>
+<td><code>34479659.png</code></td>
+<td>다크 앨리게이터<small>관련 ID 34479658</small></td>
+<td><a href="https://namu.wiki/w/%EB%8B%A4%ED%81%AC%20%EC%95%A8%EB%A6%AC%EA%B2%8C%EC%9D%B4%ED%84%B0" rel="noopener noreferrer" target="_blank">다크 앨리게이터</a><small><a href="https://d.namu.moe/w/%EB%8B%A4%ED%81%AC%20%EC%95%A8%EB%A6%AC%EA%B2%8C%EC%9D%B4%ED%84%B0" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="35167376"><td><span class="kind">소환 토큰</span><strong>서프라이즈 토큰</strong></td>
+<td><code>35167376.png</code></td>
+<td>서프라이즈 퓨전<small>관련 ID 35167375</small></td>
+<td><a href="https://namu.wiki/w/%EC%84%9C%ED%94%84%EB%9D%BC%EC%9D%B4%EC%A6%88%20%ED%93%A8%EC%A0%84" rel="noopener noreferrer" target="_blank">서프라이즈 퓨전</a><small><a href="https://m.namu.moe/w/%EC%84%9C%ED%94%84%EB%9D%BC%EC%9D%B4%EC%A6%88%20%ED%93%A8%EC%A0%84" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="35263181"><td><span class="kind">소환 토큰</span><strong>간식 토큰</strong><small>문서 표기 · 오야츠 토큰</small></td>
+<td><code>35263181.png</code></td>
+<td>오오야츠 츠마무히메<small>관련 ID 35263180</small></td>
+<td><a href="https://namu.wiki/w/%EC%98%A4%EC%98%A4%EC%95%BC%EC%B8%A0%20%EC%B8%A0%EB%A7%88%EB%AC%B4%ED%9E%88%EB%A9%94" rel="noopener noreferrer" target="_blank">오오야츠 츠마무히메</a><small><a href="https://m.namu.moe/w/%EC%98%A4%EC%98%A4%EC%95%BC%EC%B8%A0%20%EC%B8%A0%EB%A7%88%EB%AC%B4%ED%9E%88%EB%A9%94" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="35552986"><td><span class="kind">소환 토큰</span><strong>데먼스미스 토큰</strong></td>
+<td><code>35552986.png</code></td>
+<td>데먼스미스 상투스<small>관련 ID 35552985</small></td>
+<td><a href="https://namu.wiki/w/%EB%8D%B0%EB%A8%BC%EC%8A%A4%EB%AF%B8%EC%8A%A4" rel="noopener noreferrer" target="_blank">데먼스미스</a><small><a href="https://www.namu.moe/w/%EB%8D%B0%EB%A8%BC%EC%8A%A4%EB%AF%B8%EC%8A%A4" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="35834120"><td><span class="kind">소환 토큰</span><strong>램프 토큰</strong></td>
+<td><code>35834120.png</code></td>
+<td>피시램프<small>관련 ID 35834119</small></td>
+<td><a href="https://namu.wiki/w/%ED%94%BC%EC%8B%9C%EB%9E%A8%ED%94%84" rel="noopener noreferrer" target="_blank">피시램프</a><small><a href="https://namu.moe/w/%ED%94%BC%EC%8B%9C%EB%9E%A8%ED%94%84" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="36629636"><td><span class="kind">소환 토큰</span><strong>하얀 솜털 토큰</strong><small>문서 표기 · 하얀 플러피 토큰</small></td>
+<td><code>36629636.png</code></td>
+<td>댄디 화이트라이언<small>관련 ID 36629635</small></td>
+<td><a href="https://namu.wiki/w/%ED%86%A0%ED%81%B0(%EC%9C%A0%ED%9D%AC%EC%99%95)" rel="noopener noreferrer" target="_blank">토큰(유희왕)</a><small><a href="https://d.namu.moe/w/%ED%86%A0%ED%81%B0%28%EC%9C%A0%ED%9D%AC%EC%99%95%29" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="37654624"><td><span class="kind">소환 토큰</span><strong>기계수 토큰</strong><small>문서 표기 · 기수 토큰</small></td>
+<td><code>37654624.png</code></td>
+<td>천공성새 쿨롱<small>관련 ID 37654623</small></td>
+<td><a href="https://namu.wiki/w/%EB%B8%94%EB%A6%AC%EC%B8%A0%ED%81%AC%EB%A6%AC%ED%81%AC(%EC%9C%A0%ED%9D%AC%EC%99%95)" rel="noopener noreferrer" target="_blank">블리츠크리크(유희왕)</a><small><a href="https://d.namu.moe/w/%EB%B8%94%EB%A6%AC%EC%B8%A0%ED%81%AC%EB%A6%AC%ED%81%AC%28%EC%9C%A0%ED%9D%AC%EC%99%95%29" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="40551411"><td><span class="kind">소환 토큰</span><strong>누밸즈 토큰</strong></td>
+<td><code>40551411.png</code></td>
+<td>Recette de Personnel(흐쎄트 드 뻬흐쏘넬)~스태프 식사 요리법~<small>관련 ID 40551410</small></td>
+<td><a href="https://namu.wiki/w/%EB%88%84%EB%B0%B8%EC%A6%88" rel="noopener noreferrer" target="_blank">누밸즈</a><small><a href="https://d.namu.moe/w/%EB%88%84%EB%B0%B8%EC%A6%88" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="42427231"><td><span class="kind">소환 토큰</span><strong>기계 토큰</strong></td>
+<td><code>42427231.png</code></td>
+<td>디브전<small>관련 ID 42427230</small></td>
+<td><a href="https://namu.wiki/w/%EB%94%94%EB%B8%8C%EC%A0%84" rel="noopener noreferrer" target="_blank">디브전</a><small><a href="https://www.namu.moe/w/%EB%94%94%EB%B8%8C%EC%A0%84" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="44092305"><td><span class="kind">소환 토큰</span><strong>파라솜니아 토큰</strong></td>
+<td><code>44092305.png</code></td>
+<td>몽미침 파라솜니아<small>관련 ID 44092304</small></td>
+<td><a href="https://namu.wiki/w/%EB%AA%BD%EB%AF%B8%EC%B9%A8%20%ED%8C%8C%EB%9D%BC%EC%86%9C%EB%8B%88%EC%95%84" rel="noopener noreferrer" target="_blank">몽미침 파라솜니아</a><small><a href="https://d.namu.moe/w/%EB%AA%BD%EB%AF%B8%EC%B9%A8%20%ED%8C%8C%EB%9D%BC%EC%86%9C%EB%8B%88%EC%95%84" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="44308318"><td><span class="kind">소환 토큰</span><strong>빙결계 토큰</strong></td>
+<td><code>44308318.png</code></td>
+<td>빙결계의 의무<small>관련 ID 44308317</small></td>
+<td><a href="https://namu.wiki/w/%EB%B9%99%EA%B2%B0%EA%B3%84" rel="noopener noreferrer" target="_blank">빙결계</a><small><a href="https://dark.namu.moe/w/%EB%B9%99%EA%B2%B0%EA%B3%84" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="48228391"><td><span class="kind">소환 토큰</span><strong>황철석 토큰</strong><small>문서 표기 · 황철 토큰</small></td>
+<td><code>48228391.png</code></td>
+<td>파이라이트 나이트<small>관련 ID 48228390</small></td>
+<td><a href="https://namu.wiki/w/%ED%8C%8C%EC%9D%B4%EB%9D%BC%EC%9D%B4%ED%8A%B8%20%EB%82%98%EC%9D%B4%ED%8A%B8" rel="noopener noreferrer" target="_blank">파이라이트 나이트</a><small><a href="https://m.namu.moe/w/%ED%8C%8C%EC%9D%B4%EB%9D%BC%EC%9D%B4%ED%8A%B8%20%EB%82%98%EC%9D%B4%ED%8A%B8" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="51611042"><td><span class="kind">소환 토큰</span><strong>에피고노스 토큰</strong></td>
+<td><code>51611042.png</code></td>
+<td>모구촬성인 에피고넨<small>관련 ID 51611041</small></td>
+<td><a href="https://namu.wiki/w/%EB%AA%A8%EA%B5%AC%EC%B4%AC%EC%84%B1%EC%9D%B8%20%EC%97%90%ED%94%BC%EA%B3%A0%EB%84%A8" rel="noopener noreferrer" target="_blank">모구촬성인 에피고넨</a><small><a href="https://www.namu.moe/w/%EB%AA%A8%EA%B5%AC%EC%B4%AC%EC%84%B1%EC%9D%B8%20%EC%97%90%ED%94%BC%EA%B3%A0%EB%84%A8" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="52768391"><td><span class="kind">소환 토큰</span><strong>다크 크리에이터 토큰</strong><small>문서 표기 · 다크갓 토큰</small></td>
+<td><code>52768391.png</code></td>
+<td>어둠의 신－다크갓<small>관련 ID 52768390</small></td>
+<td><a href="https://namu.wiki/w/%EC%96%B4%EB%91%A0%EC%9D%98%20%EC%8B%A0-%EB%8B%A4%ED%81%AC%EA%B0%93" rel="noopener noreferrer" target="_blank">어둠의 신-다크갓</a><small><a href="https://d.namu.moe/w/%EC%96%B4%EB%91%A0%EC%9D%98%20%EC%8B%A0-%EB%8B%A4%ED%81%AC%EA%B0%93" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="52782440"><td><span class="kind">소환 토큰</span><strong>다이어그램 토큰</strong></td>
+<td><code>52782440.png</code></td>
+<td>특별 다이어<small>관련 ID 52782439</small></td>
+<td><a href="https://namu.wiki/w/%EC%97%B4%EC%B0%A8(%EC%9C%A0%ED%9D%AC%EC%99%95)" rel="noopener noreferrer" target="_blank">열차(유희왕)</a><small><a href="https://d.namu.moe/w/%EC%97%B4%EC%B0%A8%28%EC%9C%A0%ED%9D%AC%EC%99%95%29" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="53545927"><td><span class="kind">소환 토큰</span><strong>서포트 토큰</strong><small>문서 표기 · 공투 토큰</small></td>
+<td><code>53545927.png</code></td>
+<td>공투투군<small>관련 ID 53545926</small></td>
+<td><a href="https://namu.wiki/w/%ED%86%A0%ED%81%B0(%EC%9C%A0%ED%9D%AC%EC%99%95)" rel="noopener noreferrer" target="_blank">토큰(유희왕)</a><small><a href="https://namu.moe/w/%ED%86%A0%ED%81%B0%28%EC%9C%A0%ED%9D%AC%EC%99%95%29" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="53770667"><td><span class="kind">소환 토큰</span><strong>무장전생 토큰</strong></td>
+<td><code>53770667.png</code></td>
+<td>무장전생<small>관련 ID 53770666</small></td>
+<td><a href="https://namu.wiki/w/%EB%AC%B4%EC%9E%A5%EC%A0%84%EC%83%9D" rel="noopener noreferrer" target="_blank">무장전생</a><small><a href="https://d.namu.moe/w/%EB%AC%B4%EC%9E%A5%EC%A0%84%EC%83%9D" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="54577950"><td><span class="kind">소환 토큰</span><strong>아크 토큰</strong><small>문서 표기 · Arc Token</small></td>
+<td><code>54577950.png</code></td>
+<td>태고의 목격자<small>관련 ID 54577949</small></td>
+<td><a href="https://namu.wiki/w/Witness%20of%20the%20Ancient" rel="noopener noreferrer" target="_blank">Witness of the Ancient</a><small><a href="https://www.namu.moe/w/Witness%20of%20the%20Ancient" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="58371672"><td><span class="kind">소환 토큰</span><strong>보옥수 토큰</strong></td>
+<td><code>58371672.png</code></td>
+<td>보옥의 가호<small>관련 ID 58371671</small></td>
+<td><a href="https://namu.wiki/w/%EB%B3%B4%EC%98%A5" rel="noopener noreferrer" target="_blank">보옥</a><small><a href="https://www.namu.moe/w/%EB%B3%B4%EC%98%A5" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="58809686"><td><span class="kind">소환 토큰</span><strong>엘프노트 세라핌 토큰</strong><small>문서 표기 · 엘펜노츠 세라핌 토큰</small></td>
+<td><code>58809686.png</code></td>
+<td>엘펜노츠~계창의 쿼트레인~<small>관련 ID 58809685</small></td>
+<td><a href="https://namu.wiki/w/%EC%97%98%ED%8E%9C%EB%85%B8%EC%B8%A0" rel="noopener noreferrer" target="_blank">엘펜노츠</a><small><a href="https://d.namu.moe/w/%EC%97%98%ED%8E%9C%EB%85%B8%EC%B8%A0" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="59900656"><td><span class="kind">소환 토큰</span><strong>니트로 토큰</strong><small>문서 표기 · N(나이트로) 토큰</small></td>
+<td><code>59900656.png</code></td>
+<td>GP(골드 프라이드)－N(나이트로)헤드<small>관련 ID 59900655</small></td>
+<td><a href="https://namu.wiki/w/GP(%EC%9C%A0%ED%9D%AC%EC%99%95)" rel="noopener noreferrer" target="_blank">GP(유희왕)</a><small><a href="https://d.namu.moe/w/GP%28%EC%9C%A0%ED%9D%AC%EC%99%95%29" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="60025884"><td><span class="kind">소환 토큰</span><strong>듀얼 드래곤 토큰</strong><small>문서 표기 · 결투룡 토큰</small></td>
+<td><code>60025884.png</code></td>
+<td>결투룡 듀얼 링크 드래곤<small>관련 ID 60025883</small></td>
+<td><a href="https://namu.wiki/w/%EA%B2%B0%ED%88%AC%EB%A3%A1%20%EB%93%80%EC%96%BC%20%EB%A7%81%ED%81%AC%20%EB%93%9C%EB%9E%98%EA%B3%A4" rel="noopener noreferrer" target="_blank">결투룡 듀얼 링크 드래곤</a><small><a href="https://d.namu.moe/w/%EA%B2%B0%ED%88%AC%EB%A3%A1%20%EB%93%80%EC%96%BC%20%EB%A7%81%ED%81%AC%20%EB%93%9C%EB%9E%98%EA%B3%A4" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="60203671"><td><span class="kind">소환 토큰</span><strong>골드 프라이드 토큰</strong></td>
+<td><code>60203671.png</code></td>
+<td>GP(골드 프라이드)－어쌔시네이터<small>관련 ID 60203670</small></td>
+<td><a href="https://namu.wiki/w/GP(%EC%9C%A0%ED%9D%AC%EC%99%95)" rel="noopener noreferrer" target="_blank">GP(유희왕)</a><small><a href="https://dark.namu.moe/w/GP%28%EC%9C%A0%ED%9D%AC%EC%99%95%29" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="60514626"><td><span class="kind">소환 토큰</span><strong>가면 토큰</strong><small>문서 표기 · 마스크 토큰</small></td>
+<td><code>60514626.png</code></td>
+<td>에꼴 드 존<small>관련 ID 60514625</small></td>
+<td><a href="https://namu.wiki/w/%EC%97%90%EA%BC%B4%20%EB%93%9C%20%EC%A1%B4" rel="noopener noreferrer" target="_blank">에꼴 드 존</a><small><a href="https://d.namu.moe/w/%EC%97%90%EA%BC%B4%20%EB%93%9C%20%EC%A1%B4" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="63184228"><td><span class="kind">소환 토큰</span><strong>스타더스트 토큰</strong></td>
+<td><code>63184228.png</code></td>
+<td>스타더스트 트레일<small>관련 ID 63184227</small></td>
+<td><a href="https://namu.wiki/w/%EC%8A%A4%ED%83%80%EB%8D%94%EC%8A%A4%ED%8A%B8(%EC%9C%A0%ED%9D%AC%EC%99%95)" rel="noopener noreferrer" target="_blank">스타더스트(유희왕)</a><small><a href="https://d.namu.moe/w/%EC%8A%A4%ED%83%80%EB%8D%94%EC%8A%A4%ED%8A%B8%28%EC%9C%A0%ED%9D%AC%EC%99%95%29" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="64213018"><td><span class="kind">소환 토큰</span><strong>비틀트루퍼 토큰</strong></td>
+<td><code>64213018.png</code></td>
+<td>비틀트루퍼 포메이션<small>관련 ID 64213017</small></td>
+<td><a href="https://namu.wiki/w/%EB%B9%84%ED%8B%80%ED%8A%B8%EB%A3%A8%ED%8D%BC" rel="noopener noreferrer" target="_blank">비틀트루퍼</a><small><a href="https://d.namu.moe/w/%EB%B9%84%ED%8B%80%ED%8A%B8%EB%A3%A8%ED%8D%BC" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="64583601"><td><span class="kind">소환 토큰</span><strong>드래곤 토큰</strong></td>
+<td><code>64583601.png</code></td>
+<td>위시 드래곤<small>관련 ID 64583600</small></td>
+<td><a href="https://namu.wiki/w/%EC%9C%84%EC%8B%9C%20%EB%93%9C%EB%9E%98%EA%B3%A4" rel="noopener noreferrer" target="_blank">위시 드래곤</a><small><a href="https://www.namu.moe/w/%EC%9C%84%EC%8B%9C%20%EB%93%9C%EB%9E%98%EA%B3%A4" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="69550260"><td><span class="kind">소환 토큰</span><strong>스피드로이드 토큰</strong></td>
+<td><code>69550260.png</code></td>
+<td>SR(스피드로이드) 블록큰롤<small>관련 ID 69550259</small></td>
+<td><a href="https://namu.wiki/w/SR(%EC%9C%A0%ED%9D%AC%EC%99%95)" rel="noopener noreferrer" target="_blank">SR(유희왕)</a><small><a href="https://m.namu.moe/w/SR%28%EC%9C%A0%ED%9D%AC%EC%99%95%29" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="70465811"><td><span class="kind">소환 토큰</span><strong>팬텀 글리머 토큰</strong><small>문서 표기 · 환상요 토큰</small></td>
+<td><code>70465811.png</code></td>
+<td>BF(블랙 페더)－환상요의 스즈리<small>관련 ID 70465810</small></td>
+<td><a href="https://namu.wiki/w/BF(%EC%9C%A0%ED%9D%AC%EC%99%95)" rel="noopener noreferrer" target="_blank">BF(유희왕)</a><small><a href="https://m.namu.moe/w/BF%28%EC%9C%A0%ED%9D%AC%EC%99%95%29?from=%EB%B8%94%EB%9E%99+%ED%8E%98%EB%8D%94" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="71771005"><td><span class="kind">소환 토큰</span><strong>제물 토큰</strong></td>
+<td><code>71771005.png</code></td>
+<td>공물의 손질<small>관련 ID 71771004</small></td>
+<td><a href="https://namu.wiki/w/%EA%B3%B5%EB%AC%BC%EC%9D%98%20%EC%86%90%EC%A7%88" rel="noopener noreferrer" target="_blank">공물의 손질</a><small><a href="https://m.namu.moe/w/%EA%B3%B5%EB%AC%BC%EC%9D%98%20%EC%86%90%EC%A7%88" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="71939276"><td><span class="kind">소환 토큰</span><strong>도플갱어 토큰</strong><small>문서 표기 · 도플러 토큰</small></td>
+<td><code>71939276.png</code></td>
+<td>사령의 잔상<small>관련 ID 71939275</small></td>
+<td><a href="https://namu.wiki/w/%EC%82%AC%EB%A0%B9%EC%9D%98%20%EC%9E%94%EC%83%81" rel="noopener noreferrer" target="_blank">사령의 잔상</a><small><a href="https://d.namu.moe/w/%EC%82%AC%EB%A0%B9%EC%9D%98%20%EC%9E%94%EC%83%81" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="74659583"><td><span class="kind">소환 토큰</span><strong>루닉 토큰</strong></td>
+<td><code>74659583.png</code></td>
+<td>루닉의 갈기 슬레이프닐<small>관련 ID 74659582</small></td>
+<td><a href="https://namu.wiki/w/%EB%A3%A8%EB%8B%89" rel="noopener noreferrer" target="_blank">루닉</a><small><a href="https://namu.moe/w/%EB%A3%A8%EB%8B%89" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="77435269"><td><span class="kind">소환 토큰</span><strong>철 부스러기 토큰</strong><small>문서 표기 · 고철 토큰</small></td>
+<td><code>77435269.png</code></td>
+<td>체츠커<small>관련 ID 77435268</small></td>
+<td><a href="https://namu.wiki/w/%EC%B2%B4%EC%B8%A0%EC%BB%A4" rel="noopener noreferrer" target="_blank">체츠커</a><small><a href="https://m.namu.moe/w/%EC%B2%B4%EC%B8%A0%EC%BB%A4" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="81767889"><td><span class="kind">소환 토큰</span><strong>빙검 토큰</strong></td>
+<td><code>81767889.png</code></td>
+<td>낙인의 검<small>관련 ID 81767888</small></td>
+<td><a href="https://namu.wiki/w/%EB%82%99%EC%9D%B8(%EC%9C%A0%ED%9D%AC%EC%99%95)" rel="noopener noreferrer" target="_blank">낙인(유희왕)</a><small><a href="https://m.namu.moe/w/%EB%82%99%EC%9D%B8%28%EC%9C%A0%ED%9D%AC%EC%99%95%29" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="82255873"><td><span class="kind">소환 토큰</span><strong>전황 토큰</strong><small>문서 표기 · 전황의 용병 토큰</small></td>
+<td><code>82255873.png</code></td>
+<td>전황사략－대장부지의<small>관련 ID 82255872</small></td>
+<td><a href="https://namu.wiki/w/%EC%A0%84%ED%99%A9(%EC%9C%A0%ED%9D%AC%EC%99%95)" rel="noopener noreferrer" target="_blank">전황(유희왕)</a><small><a href="https://namu.moe/w/%EC%A0%84%ED%99%A9%28%EC%9C%A0%ED%9D%AC%EC%99%95%29" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="84031360"><td><span class="kind">소환 토큰</span><strong>타락천사 토큰</strong></td>
+<td><code>84031360.png</code></td>
+<td>타락천사 굴갈타<small>관련 ID 84031359</small></td>
+<td><a href="https://namu.wiki/w/%ED%83%80%EB%9D%BD%EC%B2%9C%EC%82%AC(%EC%9C%A0%ED%9D%AC%EC%99%95)" rel="noopener noreferrer" target="_blank">타락천사(유희왕)</a><small><a href="https://d.namu.moe/w/%ED%83%80%EB%9D%BD%EC%B2%9C%EC%82%AC%28%EC%9C%A0%ED%9D%AC%EC%99%95%29" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="85969518"><td><span class="kind">소환 토큰</span><strong>플런드롤 토큰</strong></td>
+<td><code>85969518.png</code></td>
+<td>플런드롤－장중의 요르즈호<small>관련 ID 85969517</small></td>
+<td><a href="https://namu.wiki/w/%ED%94%8C%EB%9F%B0%EB%93%9C%EB%A1%A4" rel="noopener noreferrer" target="_blank">플런드롤</a><small><a href="https://m.namu.moe/w/%ED%94%8C%EB%9F%B0%EB%93%9C%EB%A1%A4" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="87669905"><td><span class="kind">소환 토큰</span><strong>쌍천혼 토큰</strong></td>
+<td><code>87669905.png</code></td>
+<td>쌍천초래<small>관련 ID 87669904</small></td>
+<td><a href="https://namu.wiki/w/%EC%8C%8D%EC%B2%9C" rel="noopener noreferrer" target="_blank">쌍천</a><small><a href="https://d.namu.moe/w/%EC%8C%8D%EC%B2%9C" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="88477150"><td><span class="kind">소환 토큰</span><strong>얼음기둥 토큰</strong><small>문서 표기 · 빙주 토큰</small></td>
+<td><code>88477150.png</code></td>
+<td>극한의 빙주<small>관련 ID 88477149</small></td>
+<td><a href="https://namu.wiki/w/%EA%B7%B9%ED%95%9C%EC%9D%98%20%EB%B9%99%EC%A3%BC" rel="noopener noreferrer" target="_blank">극한의 빙주</a><small><a href="https://d.namu.moe/w/%EA%B7%B9%ED%95%9C%EC%9D%98%20%EB%B9%99%EC%A3%BC" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="89027419"><td><span class="kind">소환 토큰</span><strong>임포스터 토큰</strong></td>
+<td><code>89027419.png</code></td>
+<td>임포스터 시프트<small>관련 ID 89027418</small></td>
+<td><a href="https://namu.wiki/w/%EC%9E%84%ED%8F%AC%EC%8A%A4%ED%84%B0%20%EC%8B%9C%ED%94%84%ED%8A%B8" rel="noopener noreferrer" target="_blank">임포스터 시프트</a><small><a href="https://dark.namu.moe/w/%EC%9E%84%ED%8F%AC%EC%8A%A4%ED%84%B0%20%EC%8B%9C%ED%94%84%ED%8A%B8" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="92907249"><td><span class="kind">소환 토큰</span><strong>센츄리온 토큰</strong></td>
+<td><code>92907249.png</code></td>
+<td>웨이크업 센츄리온!<small>관련 ID 92907248</small></td>
+<td><a href="https://namu.wiki/w/%EC%84%BC%EC%B8%84%EB%A6%AC%EC%98%A8(%EC%9C%A0%ED%9D%AC%EC%99%95)" rel="noopener noreferrer" target="_blank">센츄리온(유희왕)</a><small><a href="https://namu.moe/w/%EC%84%BC%EC%B8%84%EB%A6%AC%EC%98%A8%28%EC%9C%A0%ED%9D%AC%EC%99%95%29" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="94384775"><td><span class="kind">소환 토큰</span><strong>신선 토큰</strong></td>
+<td><code>94384775.png</code></td>
+<td>에비스 신선 축제<small>관련 ID 94384774</small></td>
+<td><a href="https://namu.wiki/w/%EC%97%90%EB%B9%84%EC%8A%A4%20%EC%8B%A0%EC%84%A0%20%EC%B6%95%EC%A0%9C" rel="noopener noreferrer" target="_blank">에비스 신선 축제</a><small><a href="https://m.namu.moe/w/%EC%97%90%EB%B9%84%EC%8A%A4%20%EC%8B%A0%EC%84%A0%20%EC%B6%95%EC%A0%9C" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="94384776"><td><span class="kind">소환 토큰</span><strong>에비스 토큰</strong></td>
+<td><code>94384776.png</code></td>
+<td>에비스 신선 축제<small>관련 ID 94384774</small></td>
+<td><a href="https://namu.wiki/w/%EC%97%90%EB%B9%84%EC%8A%A4%20%EC%8B%A0%EC%84%A0%20%EC%B6%95%EC%A0%9C" rel="noopener noreferrer" target="_blank">에비스 신선 축제</a><small><a href="https://m.namu.moe/w/%EC%97%90%EB%B9%84%EC%8A%A4%20%EC%8B%A0%EC%84%A0%20%EC%B6%95%EC%A0%9C" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+<tr data-type="token" data-id="98875864"><td><span class="kind">소환 토큰</span><strong>G골렘 토큰</strong></td>
+<td><code>98875864.png</code></td>
+<td>G골렘 록해머<small>관련 ID 98875863</small></td>
+<td><a href="https://namu.wiki/w/G%EA%B3%A8%EB%A0%98" rel="noopener noreferrer" target="_blank">G골렘</a><small><a href="https://namu.moe/w/G%EA%B3%A8%EB%A0%98" rel="noopener noreferrer" target="_blank">대조한 미러 문서</a></small></td></tr>
+</tbody>
+</table>
+<p id="empty" hidden>일치하는 항목이 없습니다. 카드 번호나 이름의 일부로 다시 검색해 보세요.</p>
+</main>
+<script>
+const tableRows = [...document.querySelectorAll("tbody tr")];
+const term = document.getElementById("term");
+const type = document.getElementById("type");
+const count = document.getElementById("count");
+const normalize = s => s.normalize("NFKC").toLowerCase().replace(/[^가-힣a-z0-9δ]/g, "");
+const names = tableRows.map(row => normalize(row.textContent));
+function filter() {
+  const words = term.value.trim().split(/\s+/).map(normalize);
+  let total = 0;
+  tableRows.forEach((row, index) => {
+    const match = !type.value || type.value === row.dataset.type
+      || (type.value === "other" && row.dataset.type !== "card");
+    row.hidden = !match || !words.every(word => names[index].includes(word));
+    if (!row.hidden) total++;
+  });
+  count.textContent = total + " / " + tableRows.length + "개";
+  document.getElementById("empty").hidden = total > 0;
+}
+term.addEventListener("input", filter);
+type.addEventListener("change", filter);
+document.getElementById("reset").addEventListener("click", () => {
+  term.value = "";
+  type.value = "";
+  filter();
+  term.focus();
+});
+filter();
+</script>
+</html>
