@@ -1,5 +1,15 @@
 # GX UI 검수
 
+## 2026-12-16 덱 목록·편집 화면
+
+- 기준 커밋 `417606a`, 수정 커밋 `fcdcb53`. Unity 6000.3.27f1에서 QA 전용 저장 경로를 사용했다. 실제 사용자 덱과 진행 파일은 수정하지 않았다.
+- `YGOPortable.Editor.DeckLayoutCheck.Run`을 Unity 배치 모드와 D3D11로 실행했다. PC 1600×900·1280×720, 터치 레이아웃 1950×900·1200×900을 같은 프리셋으로 비교했다. 24장만 보이던 메인은 40장으로 늘었고 확대 시 기존 8열 검사를 유지했다. 작은 화면에서 카드 종류, 총 장수 앞자리, 튜너 필터가 잘리던 문제를 수정했다. 덱 0개와 빈 덱 생성도 렌더링했다.
+- `YGOPortable.Editor.YgoProjectBuilder.VerifyDeckEditingHeadless`에서 모든 덱 검사가 통과했다. 이동·제거·동명 카드 상한·판본·데스티니 표시·변경 분기·저장 기준점과 패드 포커스를 검사했다. 기록은 덱별 현재 편집 세션에서 최대 50회이며 덱을 바꾸거나 목록으로 나가면 초기화한다. 덱 이름, 공통 일러스트 설정, 제작·분해 등 소유 자산 변화는 기록 대상에서 제외했다.
+- 첫 검사에서 사이드 카드가 높이 기준 72를 밑돌아 여백을 조정했다. 최종 검사 한 번은 성공 기록 이후 `EditorApplication.Exit`에서 `beforeDecrement > 0` 단언이 남았다. 같은 검사 단독 재실행과 Windows 플레이어에서 재현되지 않았다. 로그는 `Logs/DeckStudio20261216/tests-final.log`와 `tests-repeat.log`에 있다. `TestSecretShop.Run`과 `YgoProjectBuilder.VerifyOpponentSelectionHeadless`도 통과했다.
+- `python Tools/check_free_duel_play.py --decks 50359 --check-deck-editor --summon-mode brief --output Logs/DeckRetest`로 새 폴더에 재현할 수 있다. 첫 두 실행에서 검사 코드의 클릭 이벤트 누락과 화면 전환 직후의 입력 시점을 수정했다. 세 번째 플레이 모드 실행에서 메뉴 진입, 확대, 카드 고정, 40장→39장, 취소·다시 실행·복원, 이름 저장·목록 복귀·재열기, 테스트 드로우, 메뉴 복귀를 확인했다. 이 덱으로 이어진 프리 듀얼은 5턴에 종료했고 엔진 재시도는 0회였다. 실제 입력 장치를 대신해 Unity 이벤트와 버튼 위치 검사를 사용했다.
+- Windows 일반판과 격리 프로필용 빌드가 각각 경고 0건으로 완료됐다. 두 빌드의 `Assembly-CSharp.dll` SHA-256은 `692454b6ad8892afd0ff8e9308d81a65a1fa5fbfcef9ad1d7fac2f51c4f2095d`다. 격리된 Windows 플레이어에서 덱 목록·편집 포함 서로 다른 7개 화면을 캡처했다. 이전 설치본은 `Logs/DeckStudio20261216/Windows-before`에 보존했다.
+- PC 프리 듀얼 전용·전체 모드의 런타임과 에디터, iOS 런타임의 C# 컴파일이 통과했다. iOS 네이티브 빌드, Android 빌드와 두 플랫폼의 실기기 성능은 미검증이다. 로컬 증거 25장은 `qa/screenshots/deck-editor-20261216/`에, 로그 요약과 해시는 `qa/metrics/deck-editor-20261216/`에 보관했다.
+
 ## 2026-12-16 에이스 소환과 장기전
 
 Windows x64, Unity 6000.3.27f1, 프로젝트 OCGCore. 배포본은 `b2f49ca`이며 비교 대상은 `04ff991`이다. 이번 검증의 원본 로그는 `Logs/AceRouting20261216/`에 있다. 개인 세이브와 분리한 QA 프로필을 사용했다.

@@ -1,4 +1,61 @@
 {
+  "deckStudio": {
+    "taskId": "deck-editor-20261216",
+    "stage": "Deck selection and editing",
+    "status": "Installed and verified Windows release. Previous installation retained under Logs/DeckStudio20261216/Windows-before.",
+    "codeRevisions": [
+      "fcdcb53"
+    ],
+    "baseline": "417606a",
+    "lastPassedVerification": [
+      "Deck editing, controller focus, pin, quantities, undo and redo, zoom and save tests passed.",
+      "Rendered 1600x900 and 1280x720 desktop, 1950x900 and 1200x900 mobile layouts. Also tested no saved decks and first deck creation.",
+      "Isolated Unity Play Mode passed editing, save, reopen and test draw, then completed NPC 50359 in five turns with no native retries.",
+      "Shop modal input and opponent selection passed. Windows builds had matching logic DLLs and 7 distinct player captures. PC and iOS C# compilation passed."
+    ],
+    "nextRun": "python Tools/check_free_duel_play.py --decks 50359 --check-deck-editor --summon-mode brief --output Logs/DeckRetest",
+    "changedFiles": [
+      "Assets/Scripts/Editor/TestDeckEditing.cs",
+      "Assets/Scripts/Editor/TestDeckEditorConvenience.cs",
+      "Assets/Scripts/UI/DeckEditorAppearances.cs",
+      "Assets/Scripts/UI/DeckEditorMobile.cs",
+      "Assets/Scripts/UI/DeckEditorMotion.cs",
+      "Assets/Scripts/UI/DeckEditorPad.cs",
+      "Assets/Scripts/UI/DeckEditorPicker.cs",
+      "Assets/Scripts/UI/DeckEditorQuickSearch.cs",
+      "Assets/Scripts/UI/DeckEditorSearch.cs",
+      "Assets/Scripts/UI/DeckEditorSortMenu.cs",
+      "Assets/Scripts/UI/DeckEditorStyle.cs",
+      "Assets/Scripts/UI/DeckEditorUI.cs",
+      "Assets/Scripts/UI/DeckEditorUtilities.cs",
+      "Assets/Scripts/UI/DeckPadUi.cs",
+      "Assets/Scripts/UI/DuelUiKit.cs",
+      "Assets/Scripts/UI/GameAppController.cs",
+      "Assets/Scripts/Editor/DeckLayoutCheck.cs",
+      "Assets/Scripts/UI/DeckCircuit.cs",
+      "Assets/Scripts/UI/DeckEditorHistory.cs",
+      "Assets/Scripts/UI/DeckEditorWorkspace.cs",
+      "Tools/AiEvaluation/FreeDuelPlayCheck.cs",
+      "Tools/check_free_duel_play.py",
+      "PLAN.md",
+      "DESIGN_GUIDE.md",
+      "QA_REPORT.md",
+      "ISSUES.md",
+      "AUTOMATION_STATE.json"
+    ],
+    "evidence": [
+      "qa/screenshots/deck-editor-20261216/",
+      "qa/metrics/deck-editor-20261216/summary.json",
+      "Logs/DeckStudio20261216/tests-repeat.log",
+      "Logs/DeckStudio20261216/play3/50359/",
+      "Logs/DeckStudio20261216/windows-render/"
+    ],
+    "blockers": [
+      "Physical Android and iOS testing pending. iOS C# compilation only.",
+      "Artwork still missing for some cards. Small deck views now use the card name in those slots.",
+      "Unity exit assertion on tests-final after success did not recur on tests-repeat."
+    ]
+  },
   "aceRouting": {
     "taskId": "ace-routes-20261216",
     "stage": "Free Duel Master AI and Windows release",
