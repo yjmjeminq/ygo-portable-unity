@@ -113,6 +113,9 @@ namespace YGOPortable.AI
 
         internal static bool CanProjectCostedBreakerLethal(DuelSession duel, DuelPrompt prompt, SelectableCardItem spell)
         {
+            if (spell.code == SignatureTurnPlan.RainbowDark && spell.controller == prompt.playerId)
+                return !SignatureTurnPlan.CanBoostRainbowDark(duel, prompt, spell) &&
+                    SignatureTurnPlan.CanBoostRainbowDark(duel, prompt, spell, checkLethal: true);
             if (spell.code is not (ForbiddenDroplet or DuelAiPolicy.SuperPoly) || spell.controller != prompt.playerId || !prompt.canBp ||
                 duel.TurnPlayer != prompt.playerId || duel.CurrentPhase != YgoConstants.PHASE_MAIN1) return false;
             var rival = duel.Players[1 - prompt.playerId];
@@ -353,6 +356,17 @@ namespace YGOPortable.AI
                     effect.sequence >= field.mzone.Length ||
                     field.mzone[effect.sequence] is not { IsFaceUp: true, effectsDisabled: false } card ||
                     card.code != effect.code || used?.Contains((effect.code, effect.sequence, effect.description)) == true) continue;
+                if (effect.code == CyberInfinity)
+                {
+                    if (effect.description == 0 && card.overlayCodes.Count > 0 && !trial.HasSpentInfinityNegate(card))
+                        return i;
+                    continue;
+                }
+                // The presence of Phantom's optional prompt can otherwise leak a Yubel
+                // in the rival's unrevealed Deck or hand. Confirm an independent public source.
+                if (effect.code == 80453041 && !field.mzone.Any(other =>
+                    other is { IsFaceUp: true } && other != card && DuelCombat.IsYubel(other.code)) &&
+                    !trial.HasKnownOpposingHandCard(planner, DuelCombat.IsYubel)) continue;
                 ulong index = effect.description & 0xfffff;
                 if (effect.description >> 20 != effect.code) continue;
                 // The engine offers these in the replay, but the payment would use the rival's hidden hand.
@@ -360,7 +374,7 @@ namespace YGOPortable.AI
                 if (effect.code == Baronne && index == 1 || effect.code == Blazar && index <= 2 ||
                     effect.code == Apollousa && index == 0 ||
                     effect.code == Savage && index == 1 || effect.code == Quasar && index == 0 ||
-                    effect.code is CyberInfinity or Dragonlord or CrystalWing or Rulkallos or BlueEyesUltimateSpirit or
+                    effect.code is Dragonlord or CrystalWing or Rulkallos or BlueEyesUltimateSpirit or
                         80453041 or 82135803 or 79559912 ||
                     CanIdentifyPublicNegation(effect, (int)index))
                     return i;

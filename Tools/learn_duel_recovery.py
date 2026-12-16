@@ -82,6 +82,111 @@ def records(directory):
         raise ValueError("Missing game records")
 
 
+def loss_summary(row, fixture, seat):
+    """Use the recorded decision, never the final outcome, to label available actions."""
+    side = row["sides"][seat]
+    deck = fixture["First" if seat == 0 else "Second"]
+    if deck["id"] != side["deck"]:
+        raise ValueError("Recorded pilot and deck disagree")
+    events, flags = [], set()
+    if side["provenMissedBattleWins"]:
+        flags.add("battle")
+    if side["uncompensatedAceTrades"] or side["linkMaterialDowngrades"]:
+        flags.add("material")
+    if side["emptyMonsterEndTurns"]:
+        flags.add("empty")
+    if side["selfDestructionWithoutEquipRuleLoss"]:
+        flags.add("self")
+    if side["wastedHandtraps"]:
+        flags.add("response")
+    for tr in side["unusedDevelopmentTraces"]:
+        step = tr["step"]
+        if not 0 <= step < len(row["replay"]):
+            raise ValueError("Missing recorded End prompt")
+        decision = row["replay"][step]
+        if (decision["player"], decision["message"], decision["turn"], decision["answer"]) != (
+                seat, 11, tr["turn"], "07-00-00-00"):
+            raise ValueError("Trace is not the recorded End prompt")
+        options = sorted({m["card"] for m in tr["options"]})
+        available = any(m["card"] == deck["sigCard"] and m["command"] in (0, 1) for m in tr["options"])
+        if available:
+            flags.add("ace")
+        if not tr["monsters"]:
+            flags.add("recovery")
+            if tr["interruptions"]:
+                flags.add("stopped")
+        events.append(dict(step=step, turn=tr["turn"], options=options, aceAvailable=available,
+                           bodies=tr["monsters"], interruptions=tr["interruptions"],
+                           life=tr["life"], opposingAttack=tr["attackTotal"]))
+    return dict(match=key(row), seat=seat, deck=deck["id"], title=deck["title"], ace=deck["sigCard"],
+                turns=row["turns"], flags=sorted(flags), events=events)
+
+
+def review(args):
+    # Report only public board measurements and the losing pilot's own offered actions.
+    # A remaining option is a lead, not proof that playing it wins.
+    labels = dict(battle="검출된 전투 승리 누락", material="에이스 또는 링크 소재 손실",
+                  ace="에이스 소환 후보를 두고 종료", stopped="견제 후 빈 몬스터 존과 남은 선택지",
+                  recovery="빈 몬스터 존과 남은 선택지", empty="몬스터가 없는 턴 종료", self="자기 파괴 기록",
+                  response="패 트랩 낭비 기록")
+    losses, by_deck, seen = [], {}, set()
+    games = 0
+    for directory in args.source:
+        fixtures = {fixture_key(f): f for p in directory.glob("fixtures-*.jsonl") for f in lines(p)}
+        for row in records(directory):
+            k = key(row)
+            if k not in fixtures or k in seen:
+                raise ValueError(f"Missing or repeated fixture {k}")
+            seen.add(k)
+            f = fixtures[k]
+            if f.get("ResumeAtInspection") or f.get("AlternateResponse"):
+                raise ValueError("Review complete, unforced games only")
+            for seat in (0, 1) if args.both else (row["candidate"],):
+                games += 1
+                deck = row["sides"][seat]["deck"]
+                rec = by_deck.setdefault(deck, Counter())
+                rec["games"] += 1
+                if row["winner"] == seat:
+                    rec["wins"] += 1
+                    continue
+                loss = loss_summary(row, f, seat)
+                losses.append(loss)
+                rec["losses"] += 1
+                rec.update(loss["flags"])
+    counts = Counter(flag for loss in losses for flag in loss["flags"])
+    losses.sort(key=lambda r: (tuple(flag not in r["flags"] for flag in labels), r["match"], r["seat"]))
+    out = args.output
+    out.mkdir(parents=True, exist_ok=False)
+    dump(out / "losses.json", dict(seats=games, losses=len(losses), flags=counts, byDeck=by_deck, rows=losses))
+    rows = ["# 패배 리플레이 검토", "",
+            f"{len(seen)}경기에서 {games}개 좌석을 확인했다. 패배한 좌석은 {len(losses)}개다.",
+            "한 패배에 여러 항목이 겹칠 수 있다. 남은 행동의 효과는 같은 시점에서 다시 대전해야 판단할 수 있다.",
+            "", "| 관측 항목 | 해당 패배 수 |", "| --- | ---: |"]
+    rows.extend(f"| {label} | {counts[tag]} |" for tag, label in labels.items())
+    rows.extend(["", "## 반복 확인할 덱", "", "| 덱 | 패배 / 대전 | 에이스 후보 | 빈 필드 전개 후보 |",
+                 "| --- | ---: | ---: | ---: |"])
+    for deck, rec in sorted(by_deck.items(), key=lambda kv: (-kv[1]["recovery"] - kv[1]["ace"], kv[0]))[:20]:
+        if not (rec["recovery"] or rec["ace"]):
+            continue
+        title = next(loss["title"] for loss in losses if loss["deck"] == deck).replace("|", " ")
+        rows.append(f'| {deck} {title} | {rec["losses"]}/{rec["games"]} | {rec["ace"]} | {rec["recovery"]} |')
+    rows.extend(["", "## 재생 위치", "", "모든 패배의 선택지는 같은 폴더의 `losses.json`에 있다. 입력 번호는 0부터 센다.", "",
+                 "| 매치 · 시드 · 정책 좌석 | 패배 좌석 | 덱 | 턴 · 입력 번호 | 확인할 선택 |",
+                 "| --- | ---: | --- | --- | --- |"])
+    names = {c["code"]: c["name"] for c in read("cards_kr.json")["cards"]}
+    for loss in losses:
+        eligible = [e for e in loss["events"] if e["aceAvailable"] or not e["bodies"]]
+        if not eligible:
+            continue
+        event = min(eligible, key=lambda e: (not e["aceAvailable"], e["step"]))
+        focus = [loss["ace"]] if event["aceAvailable"] else event["options"][:4]
+        display = ", ".join(names.get(i, str(i)) for i in focus).replace("|", " ")
+        identity = " · ".join(map(str, loss["match"]))
+        rows.append(f'| {identity} | {loss["seat"]} | {loss["deck"]} | {event["turn"]}턴 · {event["step"]} | {display} |')
+    (out / "review.md").write_text("\n".join(rows) + "\n", encoding="utf-8")
+    print(f"Reviewed {len(seen)} games, {len(losses)} losses. {dict(counts)}")
+
+
 def opportunities(r, player, cards, required):
     # Sample both eventual winners and losers. Neither the outcome nor hidden cards decide which action to try.
     seen = set()
@@ -360,6 +465,11 @@ def cycle(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(required=True)
+    report = commands.add_parser("review", help="Summarize full-game losses by deck and verified replay step.")
+    report.add_argument("source", type=Path, nargs="+")
+    report.add_argument("--output", type=Path, required=True)
+    report.add_argument("--both", action="store_true", help="Count both seats of a self-play collection.")
+    report.set_defaults(run=review)
     games = commands.add_parser("fixtures", help="Create reproducible Free Duel inputs for run_background_ai.py.")
     games.add_argument("--pool", choices=("train", "holdout", "all"), required=True)
     games.add_argument("--seeds", type=int, nargs="+", required=True)

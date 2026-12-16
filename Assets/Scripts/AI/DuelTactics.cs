@@ -1273,7 +1273,7 @@ namespace YGOPortable.AI
                     Baronne => !duel.HasSpentBaronneNegate(card),
                     Blazar => true,
                     Dragoon => field.hand.Count > 0 && Unused(Dragoon, 1),
-                    CyberInfinity => card.overlayCodes.Count > 0,
+                    CyberInfinity => card.overlayCodes.Count > 0 && !duel.HasSpentInfinityNegate(card),
                     Dragonlord => card.attack >= 1000 && card.defense >= 1000,
                     Quasar => Unused(Quasar),
                     ShootingMajestic => Unused(ShootingMajestic, 1),
@@ -1666,6 +1666,10 @@ namespace YGOPortable.AI
                 if (DuelAiPolicy.HasGraveyardValue(card)) matScore += 1200;
                 return matScore;
             }
+            if (!own && option.location == YgoConstants.LOCATION_SZONE && live is { IsFaceUp: true } &&
+                hint is Destroy or Banish or ReturnToDeck or ReturnToHand or SendToGrave &&
+                (duel.TurnPlayer == player || StrongestAttacker(side) < duel.Players[player].lp))
+                value += new DuelDeckStrategy.OpponentPlan(duel, player).RemovalBonus(side, live);
             if (IsRemoval(hint) || hint is Release or 511 or 512 or 513 or 533)
                 return own ? -5000 - value : 10000 + value;
             return own ? 10000 + value : -5000 + value;

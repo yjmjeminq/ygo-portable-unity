@@ -61,6 +61,8 @@ namespace YGOPortable.Editor
             VerifyPublicMatchupDecisions();
             VerifyAceRouteGuards();
             VerifyNativeAceRoutes();
+            VerifyNativeRainbowDark();
+            VerifyFollowupChoices();
             VerifyMaterialRewardHistory();
             VerifyNativeMulcharmyReadiness();
             VerifyUnconfirmedLethalScore();
@@ -72,6 +74,8 @@ namespace YGOPortable.Editor
             VerifyNativeFlambergeBattleWin();
             VerifyNativeAccesscodeBattleWin();
             VerifyMasterInterruptionTiming();
+            VerifyMatchupSignals();
+            VerifyInfinityChainBudget();
             VerifyPublicPlanningNegation();
             VerifyCuratedDevelopmentAudit();
             VerifyNativeArmedDragonRecruit();
@@ -956,7 +960,9 @@ namespace YGOPortable.Editor
 
             foreach (var (id, code) in new (int, uint)[]
                 { (119, 213326), (137, 60600126), (107, 96729612), (136, 62318994), (35, 96363153),
-                  (16, 23008320), (1, 48686504), (10, 91351370), (19, 99177923), (3200, 56209279) })
+                  (16, 23008320), (1, 48686504), (10, 91351370), (19, 99177923), (3200, 56209279),
+                  (120, 9334391), (109, 52947044), (111, 92353449), (3, 77392987), (32, 19642774),
+                  (143, 16188701), (181, 91953000) })
             {
                 Assign(id);
                 Require(DuelistPlan.Prefers(duel, 0, code) && !DuelistPlan.Prefers(duel, 1, code) &&
@@ -1017,6 +1023,40 @@ namespace YGOPortable.Editor
             Require(!Established(), "An unsupported Earthbound Immortal earned a preference.");
             own.szone[YgoConstants.FIELD_ZONE_SEQUENCE] = new LiveCardState { code = 44710391, position = YgoConstants.POS_FACEUP_ATTACK };
             Require(Established(), "A field-supported Earthbound Immortal was not recognized.");
+            Assign(120);
+            own.mzone[0] = FieldMonster(71620241);
+            own.mzone[1] = FieldMonster(72843899, 1);
+            own.szone[0] = FieldMonster(83575471);
+            Require(!Established() && !DuelistPlan.Prefers(duel, 0, 71620241), "Unsupported Crystal Beasts earned a preference.");
+            own.szone[YgoConstants.FIELD_ZONE_SEQUENCE] = FieldMonster(12644061);
+            Require(Established() && DuelistPlan.Prefers(duel, 0, 71620241), "Johann did not recognize a supported swarm.");
+            own.szone[0] = FieldMonster(71620241);
+            Require(!Established(), "Repeated Beast names were counted twice.");
+            Assign(143);
+            own.mzone[0] = FieldMonster(1861629);
+            Require(!Established(), "A lone Code Talker with no follow-up earned a preference.");
+            own.szone[0] = new LiveCardState { code = 7403341, position = YgoConstants.POS_FACEDOWN_DEFENSE };
+            Require(Established(), "An active Code Talker and set Cynet Conflict were ignored.");
+            Assign(181);
+            Require(!Established(), "Playmaker's plan leaked to another Cyberse pilot.");
+            own.mzone[0] = FieldMonster(5524387);
+            own.hand.Add(FieldMonster(36492575));
+            Require(Established(), "A Marincess Link with follow-up was ignored.");
+            Assign(3);
+            own.mzone[0] = FieldMonster(68989420);
+            own.mzone[1] = FieldMonster(11234702, 1);
+            Require(Established(), "TG Synchro extension was ignored.");
+            Assign(109);
+            own.mzone[0] = FieldMonster(60461804);
+            own.grave.Add(FieldMonster(9411399));
+            Require(Established(), "A Destiny HERO fusion with a graveyard extender was ignored.");
+            Assign(111);
+            own.mzone[0] = FieldMonster(30086349);
+            own.grave.Add(FieldMonster(74677422));
+            Require(Established(), "Red-Eyes follow-up was ignored.");
+            Assign(32);
+            own.mzone[0] = FieldMonster(45037489);
+            Require(Established(), "Fleur with a follow-up was ignored.");
         }
 
         private static void VerifyIncludedImsetyRecovery()
@@ -1868,6 +1908,116 @@ namespace YGOPortable.Editor
                 Require(DuelAiPolicy.ReadyHandInterruptions(own) == 0,
                     $"Mulcharmy {mulcharmy} still counted after occupying the field, setSpell={setSpell}.");
             }
+        }
+
+        private static void VerifyFollowupChoices()
+        {
+            const uint rainbow = SignatureTurnPlan.RainbowDark;
+            using var duel = new DuelSession();
+            duel.SetAiAces(rainbow, 0);
+            var own = duel.Players[0];
+            own.lp = duel.Players[1].lp = 8000;
+            own.szone[YgoConstants.FIELD_ZONE_SEQUENCE] = FieldMonster(12644061);
+            var cost = new DuelPrompt { messageType = YgoConstants.MSG_SELECT_CARD, min = 1, max = 1,
+                SelectionHint = DuelTactics.SendToGrave };
+            foreach (uint id in new uint[] { 45236142, 83575471, 46358784 })
+                cost.candidates.Add(new SelectableCardItem { code = id, location = YgoConstants.LOCATION_DECK });
+            own.hand.Add(FieldMonster(46358784));
+            Require(SignatureTurnPlan.ChooseCrystalMill(duel, cost, 12644061) == 2,
+                "The spare copy in hand should break a tie over a scarce material.");
+            own.hand.Clear();
+            own.grave.Add(FieldMonster(45236142));
+            Require(SignatureTurnPlan.ChooseCrystalMill(duel, cost, 12644061) == 2 &&
+                SignatureTurnPlan.ChooseCrystalMill(duel, cost, 0) == null,
+                "Advanced Dark sent a duplicate or consumed the only Ruby when an unused name was available.");
+            own.grave.Add(FieldMonster(46358784));
+            Require(SignatureTurnPlan.ChooseCrystalMill(duel, cost, 12644061) == 1,
+                "The seventh name must outrank a duplicate.");
+            var idle = new DuelPrompt { messageType = YgoConstants.MSG_SELECT_IDLECMD, canBp = true, canEp = true };
+            own.mzone[0] = FieldMonster(rainbow);
+            own.mzone[1] = FieldMonster(71620241, 1);
+            var boost = Effect(rainbow, 0, YgoConstants.LOCATION_MZONE);
+            Require(!SignatureTurnPlan.CanBoostRainbowDark(duel, idle, boost),
+                "A nonlethal boost banished a stronger ally.");
+            duel.Players[1].mzone[0] = FieldMonster(89631139);
+            duel.Players[1].lp = 2000;
+            own.mzone[1].position = YgoConstants.POS_FACEUP_DEFENSE;
+            Require(!SignatureTurnPlan.CanBoostRainbowDark(duel, idle, boost) &&
+                DuelTactics.CanProjectCostedBreakerLethal(duel, idle, boost),
+                "The planner did not test 5500 ATK over a 3000 ATK target for 2000 LP.");
+            duel.Players[1].lp = 2501;
+            Require(!DuelTactics.CanProjectCostedBreakerLethal(duel, idle, boost), "A nonlethal ATK bonus was treated as lethal.");
+            duel.Players[1].lp = 8000;
+            own.mzone[1] = null;
+            Require(SignatureTurnPlan.CanBoostRainbowDark(duel, idle, boost), "A grave-only boost was blocked.");
+            duel.SetAiAces(SignatureTurnPlan.RedDragonAbyss, 0);
+            idle.canBp = false;
+            var rival = duel.Players[1].mzone[0] = FieldMonster(GeminiElf);
+            rival.attack = 3600;
+            own.mzone[0] = FieldMonster(39765958);
+            own.mzone[1] = FieldMonster(77360173, 1);
+            idle.spSummonable.Add(Effect(36857073, 0, YgoConstants.LOCATION_EXTRA));
+            idle.spSummonable.Add(Effect(SignatureTurnPlan.RedDragonAbyss, 0, YgoConstants.LOCATION_EXTRA));
+            int? Choose() => SignatureTurnPlan.ChooseAbyssBeforeEnd(duel, idle, _ => true);
+            Require(Choose() == 1 && SignatureTurnPlan.ChooseAbyssBeforeEnd(duel, idle, _ => false) == null,
+                "Abyss missed a safe end-of-turn upgrade or bypassed a guard.");
+            own.mzone[2] = FieldMonster(77360173, 2);
+            Require(Choose() == null, "Ambiguous Synchro materials bypassed the planner.");
+            own.mzone[2] = null;
+            rival.position = YgoConstants.POS_FACEDOWN_DEFENSE;
+            Require(Choose() == null, "A hidden attacker caused an unnecessary Synchro upgrade.");
+            own.mzone[0] = FieldMonster(66141736);
+            own.mzone[1] = FieldMonster(62991792, 1);
+            own.mzone[0].position = own.mzone[1].position = YgoConstants.POS_FACEUP_DEFENSE;
+            rival.position = YgoConstants.POS_FACEUP_ATTACK;
+            rival.attack = 4500;
+            duel.Players[1].mzone[1] = FieldMonster(89631139, 1);
+            own.lp = 4500;
+            Require(Choose() == null, "Abyss exposed a lethal second attack by consuming both defenders.");
+            own.lp = 4501;
+            Require(Choose() == 1, "A survivable follow-up stopped the upgrade.");
+            Debug.Log("[MATCHUP] Crystal variety, attack cost, and constrained Abyss upgrade passed.");
+        }
+
+        private static void VerifyNativeRainbowDark()
+        {
+            // A synthetic material test. Grass prepares seven different Crystal Beast names.
+            // No production deck or shuffle is changed to force this setup.
+            const uint dark = 12644061, dragon = 79407975, grass = 11110587;
+            uint[] beasts = { 45236142, 71620241, 83575471, 18847598, 72843899, 19963185, 46358784 };
+            var setup = beasts.SelectMany(code => Enumerable.Repeat(code, 6))
+                .Concat(Enumerable.Repeat(grass, 6)).Concat(Enumerable.Repeat(dragon, 6)).Concat(Enumerable.Repeat(dark, 6)).ToArray();
+            using var duel = new DuelSession(recordPlanningReplay: true);
+            const ulong seed = 7;
+            Require(duel.StartNewDuel(setup, Empty, Enumerable.Repeat(GeminiElf, 12).ToArray(), Empty,
+                p0GoesFirst: true, seed: new[] { seed, 97UL, 227UL, 53UL },
+                playerOpening: new DuelOpening(8000, 7, 0, destinyUses: 0)), "Crystal grave setup failed.");
+            Drive(duel, IsIdle);
+            duel.SetAiAces(dragon, 0, 120);
+            SubmitIdle(duel, 5, dark);
+            Drive(duel, IsIdle);
+            SubmitIdle(duel, 5, grass);
+            var idle = Drive(duel, IsIdle);
+            var own = duel.Players[0];
+            int offered = idle.spSummonable.FindIndex(c => c.code == dragon);
+            Require(offered >= 0, $"Native Dark Dragon was not offered (seed {seed}, grave {own.grave.Count}, field {own.szone[5]?.code}).");
+            var master = TacticalAI.CreateMasterOpponent(DuelAiPolicy.LoadIncluded(), LinkComboPolicy.LoadIncluded());
+            int answer = Read(master.ComputeWithoutSpeculation(duel, idle));
+            Debug.Log($"[MATCHUP] Rainbow seed={seed}, action={answer}, expected={offered << 16 | 1}.");
+            Require(answer == (offered << 16 | 1), "Did not select the available 4000 ATK Dark Dragon.");
+            duel.SubmitResponseInt(answer);
+            int steps = 0;
+            while (!own.mzone.Any(c => c?.code == dragon) && steps++ < 18 && !duel.IsFinished)
+            {
+                if (duel.ActivePrompt == null) duel.StepUntilPrompt();
+                var prompt = duel.ActivePrompt;
+                if (prompt == null || IsIdle(prompt)) break;
+                duel.SubmitResponse(master.ComputeWithoutSpeculation(duel, prompt));
+            }
+            Require(duel.RetryCount == 0 && own.mzone.Any(c => c?.code == dragon) && own.banished.Count == 7 &&
+                own.banished.Select(c => c.code).Distinct().Count() == 7,
+                $"Dark Dragon failed to banish seven different monsters (steps {steps}, banished {own.banished.Count}).");
+            Debug.Log("[MATCHUP] Dark Dragon cost paid with seven distinct graveyard names.");
         }
 
         private static void VerifyNativeAceRoutes()
@@ -2783,6 +2933,92 @@ namespace YGOPortable.Editor
                     duel.Players[0].mzone.Any(card => card is { code: thunder10, IsFaceUp: true }),
                     "The reviewed opening did not turn the available evolution into Thunder LV10.");
             }
+        }
+
+        private static void VerifyMatchupSignals()
+        {
+            using var duel = new DuelSession();
+            var rival = duel.Players[1];
+            DuelDeckStrategy.OpponentPlan Plan() => new(duel, 0);
+            foreach (uint tuning in new uint[] { 96363153, 96363154 })
+            {
+                rival.grave.Clear();
+                rival.grave.Add(new LiveCardState { code = tuning });
+                rival.mzone[0] = FieldMonster(63977008);
+                Require(Plan().Synchro && Plan().KeyPlay(63977008),
+                    "A revealed copy of Tuning and Junk Synchron did not identify Synchro play.");
+            }
+            rival.grave.Clear();
+            rival.mzone[0] = null;
+            rival.grave.Add(new LiveCardState { code = 24094654 });
+            rival.banished.Add(new LiveCardState { code = 21143941, position = YgoConstants.POS_FACEDOWN_DEFENSE });
+            Require(!Plan().Fusion, "A facedown banished card identified a Fusion deck.");
+            rival.banished[0].position = YgoConstants.POS_FACEUP_ATTACK;
+            Require(Plan().Fusion && Plan().KeyPlay(93347961), "Alternate prints did not identify a public Fusion line.");
+            rival.banished.Clear();
+            rival.grave.Add(new LiveCardState { code = 74335036 });
+            Require(!Plan().Fusion, "A different named Fusion Substitute was merged by rules alias.");
+            rival.grave.Clear();
+            rival.szone[YgoConstants.FIELD_ZONE_SEQUENCE] = new LiveCardState
+                { code = 12644061, position = YgoConstants.POS_FACEUP_ATTACK };
+            var field = new SelectableCardItem { code = 12644061, location = YgoConstants.LOCATION_SZONE,
+                sequence = YgoConstants.FIELD_ZONE_SEQUENCE, controller = 1 };
+            var pegasus = rival.mzone[0] = FieldMonster(71620241);
+            var body = new SelectableCardItem { code = 71620241, controller = 1, location = YgoConstants.LOCATION_MZONE };
+            duel.Players[0].lp = 8000;
+            int Score(SelectableCardItem target) => DuelTactics.SelectionPriority(duel, 0, target, DuelTactics.Destroy);
+            Require(Plan().Crystal && Plan().KeyPlay(83575471) && Score(field) > Score(body),
+                "Removal missed the public field keeping an Advanced Crystal Beast alive.");
+            pegasus.position = YgoConstants.POS_FACEDOWN_DEFENSE;
+            Require(!Plan().Crystal && Score(field) <= Score(body), "A hidden beast influenced field removal.");
+
+            rival.mzone[0] = FieldMonster(80453041);
+            var response = new DuelPrompt { playerId = 1, messageType = YgoConstants.MSG_SELECT_CHAIN };
+            var phantom = Effect(80453041, 0, YgoConstants.LOCATION_MZONE);
+            phantom.controller = 1;
+            response.candidates.Add(phantom);
+            duel.CurrentChain.Add(new ChainLinkInfo { code = Stratos, triggerPlayer = 0, triggerLoc = YgoConstants.LOCATION_MZONE });
+            rival.hand.Add(FieldMonster(78371393));
+            Require(DuelTactics.FindPublicPlanningNegate(duel, response, 0) < 0,
+                "Phantom inferred a hidden Yubel through the engine prompt.");
+            rival.hand.Clear();
+            rival.mzone[1] = FieldMonster(78371393, 1);
+            Require(DuelTactics.FindPublicPlanningNegate(duel, response, 0) == 0,
+                "A public Yubel supporting Phantom was ignored.");
+            Debug.Log("[MATCHUP] Public prints, concealed evidence, engine protection and Phantom passed.");
+        }
+
+        private static void VerifyInfinityChainBudget()
+        {
+            const uint infinity = 10443957, nova = 58069384;
+            using var duel = new DuelSession(recordPlanningReplay: true);
+            Require(duel.StartNewDuel(Deck(Upstart), Empty, Deck(GeminiElf), new[] { infinity, nova },
+                p0GoesFirst: false, seed: new[] { 317UL, 43UL, 13UL, 61UL },
+                opponentOpening: new DuelOpening(8000, 0, infinity, destinyUses: 0, deckMonster: nova)),
+                "Could not start the native Infinity budget fixture.");
+            LiveCardState Boss() => duel.Players[0].mzone.First(card => card?.code == infinity);
+            Drive(duel, IsIdle);
+            SubmitIdle(duel, 5, infinity);
+            Drive(duel, IsIdle, nova);
+            Require(Boss().overlayCodes.Contains(nova) && !duel.HasSpentInfinityNegate(Boss()),
+                "The absorption activation spent Infinity's separate negate.");
+            duel.SubmitResponseInt(7);
+            Drive(duel, IsIdle);
+            SubmitIdle(duel, 5, Upstart);
+            var reaction = Drive(duel, p => IncludesChainEffect(p, infinity));
+            int index = DuelTactics.FindPublicPlanningNegate(duel, reaction, 1);
+            Require(index >= 0 && reaction.candidates[index].description == 0,
+                "Failed to recognize Infinity's native chain response.");
+            duel.SubmitResponseInt(index);
+            Drive(duel, IsIdle);
+            var copy = FieldMonster(infinity, (Boss().sequence + 1) % 5);
+            Require(duel.HasSpentInfinityNegate(Boss()) && !duel.HasSpentInfinityNegate(copy),
+                "Infinity's once-per-turn limit crossed copies.");
+            duel.SubmitResponseInt(7);
+            Drive(duel, IsIdle);
+            Require(!duel.HasSpentInfinityNegate(Boss()) && duel.RetryCount == 0,
+                "The next turn did not restore Infinity.");
+            Debug.Log("[MATCHUP] Native Infinity absorption, response, other copy and turn reset passed.");
         }
 
         private static void VerifyPublicPlanningNegation()

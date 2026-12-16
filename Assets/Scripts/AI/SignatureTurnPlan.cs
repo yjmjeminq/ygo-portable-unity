@@ -661,6 +661,50 @@ namespace YGOPortable.AI
             return (index << 16) | SpecialSummon;
         }
 
+        // Called only when the live planner is about to end the Main Phase. The native
+        // summon must already be legal. Limit the upgrade to one unambiguous pair.
+        internal static int? ChooseAbyssBeforeEnd(DuelSession duel, DuelPrompt prompt,
+            Func<SelectableCardItem, bool> canSummon)
+        {
+            byte player = prompt.playerId;
+            if (duel.OwnAce(player) != RedDragonAbyss || !prompt.canEp || duel.TurnPlayer != player ||
+                prompt.messageType != YgoConstants.MSG_SELECT_IDLECMD || duel.CurrentChain.Count != 0) return null;
+            int index = prompt.spSummonable.FindIndex(c => c.controller == player && c.code == RedDragonAbyss &&
+                c.location == YgoConstants.LOCATION_EXTRA);
+            if (index < 0 || !canSummon(prompt.spSummonable[index])) return null;
+
+            var own = duel.Players[player];
+            var rival = duel.Players[1 - player];
+            if (own.mzone.Any(c => c is { IsFaceUp: true, code: RedDragonAbyss or RedSupernova }) ||
+                DuelCombat.ForcesReflectorTargets(rival) ||
+                prompt.canBp && DuelCombat.CanCloseBattleFromMain(duel, player)) return null;
+            LiveCardState dragon = null;
+            foreach (var card in own.mzone)
+            {
+                if (card is not { IsFaceUp: true } || (card.type & YgoConstants.TYPE_SYNCHRO) == 0) continue;
+                if (dragon != null || card.code is not (RedRisingDragon or ScarredDragonArchfiend or
+                    ScarlightOrHotRed or 80666118 or 70902743) || card.attack > 3200 ||
+                    card.attribute != YgoConstants.ATTRIBUTE_DARK || card.race != YgoConstants.RACE_DRAGON) return null;
+                dragon = card;
+            }
+            if (dragon == null || dragon.level is < 6 or > 8) return null;
+            var tuners = own.mzone.Where(c => c is { IsFaceUp: true } && (c.type & YgoConstants.TYPE_TUNER) != 0 &&
+                c.level + dragon.level == 9).ToArray();
+            if (tuners.Length != 1 || tuners[0].code is not (SoulResonator or VisionResonator or 77360173 or
+                83445539 or 40975574 or 34761841)) return null;
+
+            // A 3200 ATK Abyss will be placed in defense (2500) when outmatched.
+            // If a visible attacker can clear it, keep both blockers against lethal follow-up.
+            var attacks = rival.mzone.Where(c => c is { IsFaceUp: true, IsAttack: true, attack: > 0 })
+                .Select(c => c.attack).ToArray();
+            if (attacks.Length > 1 && attacks.Max() > 3200 &&
+                attacks.Sum() - attacks.Where(a => a > 2500).Min() >= own.lp) return null;
+            bool pressure = rival.mzone.Any(c => c is { IsFaceUp: true, effectsDisabled: false } &&
+                (c.attack >= dragon.attack || (c.type & YgoConstants.TYPE_EFFECT) != 0));
+            if (!pressure && dragon.code != RedRisingDragon && dragon.code != ScarredDragonArchfiend) return null;
+            return index;
+        }
+
         internal static bool HoldResonator(DuelSession duel, DuelPrompt prompt, int command, SelectableCardItem item)
         {
             if (item.code is not (VisionResonator or 83445539) || item.location != YgoConstants.LOCATION_HAND ||
@@ -904,7 +948,7 @@ namespace YGOPortable.AI
         // A duplicate beast is also useful back in the grave for Pegasus to place.
         internal static int[] ChooseCrystalDiscards(DuelSession session, DuelPrompt prompt)
         {
-            const uint rainbowDark = 79407975, salvation = 5611760;
+            const uint salvation = 5611760;
             if (prompt.SelectionHint != DuelTactics.Discard || prompt.min != 2 || prompt.max != 2 ||
                 session.SelectionChainLink is not { negated: false, code: GracefulCharity } source ||
                 source.triggerPlayer != prompt.playerId ||
@@ -916,8 +960,8 @@ namespace YGOPortable.AI
                 return null;
             var choices = prompt.candidates;
             int spare = choices.FindIndex(c => c.code == salvation);
-            if (spare < 0 && choices.Count(c => c.code is RainbowDragon or rainbowDark) > 1)
-                spare = choices.FindIndex(c => c.code == rainbowDark);
+            if (spare < 0 && choices.Count(c => c.code is RainbowDragon or RainbowDark) > 1)
+                spare = choices.FindIndex(c => c.code == RainbowDark);
             if (spare < 0) return null;
             int duplicate = choices.FindIndex(c => IsAdvancedBeast(c.code) &&
                 choices.Count(other => other.code == c.code) > 1);
@@ -945,9 +989,103 @@ namespace YGOPortable.AI
             return null;
         }
 
+        internal const uint RainbowDark = 79407975;
+        private static bool CrystalMonster(uint code) => CardDatabase.Get(code) is { IsMonster: true } card &&
+            DuelDeckStrategy.IsArchetype(card, 0x1034);
+
+        private static bool ProvidesDarkMaterial(LiveCardState card, bool darkField) =>
+            card.attribute == YgoConstants.ATTRIBUTE_DARK ||
+            (CardDatabase.Get(card.code) is { IsMonster: true } info &&
+                (info.attr == YgoConstants.ATTRIBUTE_DARK || darkField && CrystalMonster(card.code)));
+
+        // Advanced Dark sends a monster as a cost. A repeat name contributes nothing to
+        // Rainbow Dark's seven-name requirement. Keep a searchable Ruby/Pegasus if possible.
+        internal static int? ChooseCrystalMill(DuelSession duel, DuelPrompt prompt, uint effect)
+        {
+            if (effect != AdvancedDark || prompt.SelectionHint != DuelTactics.SendToGrave ||
+                prompt.min != 1 || prompt.max != 1 || duel.OwnAce(prompt.playerId) != RainbowDark ||
+                !HasAdvancedDark(duel)) return null;
+            var own = duel.Players[prompt.playerId];
+            int best = -1, score = int.MinValue;
+            for (int i = 0; i < prompt.candidates.Count; i++)
+            {
+                var target = prompt.candidates[i];
+                if (target.controller != prompt.playerId || target.location != YgoConstants.LOCATION_DECK ||
+                    !CrystalMonster(target.code)) continue;
+                if (own.grave.Any(c => c.code == target.code)) continue;
+                int value = target.code switch
+                {
+                    Ruby => 1,
+                    AdvancedPegasus or CrystalRainbow => 2,
+                    Topaz => 3,
+                    _ => 4
+                };
+                if (!own.mzone.Any(c => c?.code == target.code) && !own.szone.Any(c => c?.code == target.code)) value += 6;
+                // A spare name in our own hand makes the corresponding deck copy less
+                // valuable. Keep the last searchable enabler without sacrificing a new name.
+                if (target.code != Ruby && own.hand.Any(c => c.code == target.code)) value += 2;
+                if (value > score) { best = i; score = value; }
+            }
+            return best < 0 ? null : best;
+        }
+
+        // Its ATK effect removes every other DARK on the field and in the grave as cost.
+        // Protect a developed board unless this converts a clear attack into lethal.
+        internal static bool CanBoostRainbowDark(DuelSession duel, DuelPrompt prompt, SelectableCardItem item,
+            bool checkLethal = false)
+        {
+            if (item.code != RainbowDark || item.location != YgoConstants.LOCATION_MZONE) return true;
+            var own = duel.Players[prompt.playerId];
+            if (item.sequence >= own.mzone.Length ||
+                own.mzone[item.sequence] is not { IsFaceUp: true, IsAttack: true, code: RainbowDark } dragon ||
+                !prompt.canBp || dragon.effectsDisabled) return false;
+            bool dark = HasAdvancedDark(duel);
+            var allies = own.mzone.Where(c => c is { IsFaceUp: true } && c != dragon && ProvidesDarkMaterial(c, dark)).ToArray();
+            if (allies.Length == 0) return true;
+            var rival = duel.Players[1 - prompt.playerId];
+            if (!checkLethal || rival.lp <= 0 || DuelCombat.CanCloseBattleFromMain(duel, prompt.playerId)) return false;
+            int boosted = dragon.attack + 500 * (own.grave.Count(c => ProvidesDarkMaterial(c, dark)) + allies.Length);
+            if (rival.mzone.All(c => c == null)) return boosted >= rival.lp;
+            bool pain = DuelCombat.HasNightmarePain(rival);
+            return rival.mzone.Any(c => c is { IsFaceUp: true, IsAttack: true } && !DuelCombat.ReflectsAttack(c, pain) &&
+                boosted - Math.Max(0, c.attack) >= rival.lp);
+        }
+
+        private static int MissingCrystalName(PlayerFieldSnapshot own, DuelPrompt prompt)
+        {
+            var seen = new HashSet<uint>();
+            foreach (var c in own.grave) if (CrystalMonster(c.code)) seen.Add(c.code);
+            foreach (var c in own.mzone) if (c?.IsFaceUp == true && CrystalMonster(c.code)) seen.Add(c.code);
+            foreach (var c in own.szone) if (c?.IsFaceUp == true && CrystalMonster(c.code)) seen.Add(c.code);
+            if (seen.Count is < 3 or >= 7) return -1;
+            // In the middle of the line, prefer a name we cannot already place from hand.
+            // An actual seventh name always takes precedence over saving a duplicate.
+            int spare = -1;
+            for (int i = 0; i < prompt.candidates.Count; i++)
+            {
+                var c = prompt.candidates[i];
+                if (c.controller != prompt.playerId ||
+                    c.location is not (YgoConstants.LOCATION_DECK or YgoConstants.LOCATION_REMOVED) ||
+                    !IsAdvancedBeast(c.code) || seen.Contains(c.code)) continue;
+                if (seen.Count == 6 || !own.hand.Any(h => h.code == c.code)) return i;
+                if (spare == -1) spare = i;
+            }
+            return spare;
+        }
+
         internal static int? ChooseCrystalAction(DuelSession session, DuelPrompt prompt,
             Func<int, SelectableCardItem, bool> canUse)
         {
+            if (session.OwnAce(prompt.playerId) is RainbowDark or RainbowDragon &&
+                !DuelCombat.ForcesReflectorTargets(session.Players[1 - prompt.playerId]))
+            {
+                // A legal Rainbow Dragon needs no material payment. Summon it before banishing names.
+                int Available(uint code) => prompt.spSummonable.FindIndex(c => c.controller == prompt.playerId &&
+                    c.location == YgoConstants.LOCATION_HAND && c.code == code && canUse(SpecialSummon, c));
+                int boss = Available(RainbowDragon);
+                if (boss < 0) boss = Available(RainbowDark);
+                if (boss >= 0) return boss << 16 | SpecialSummon;
+            }
             // Pegasus can load a second beast for Ruby. Don't cash Ruby in before that summon.
             if (!prompt.activatable.Any(c => c.code is Ruby or CrystalBond or CrystalRainbow or AdvancedDark))
                 return null;
@@ -1051,7 +1189,15 @@ namespace YGOPortable.AI
             bool haveDark = active || Holds(AdvancedDark);
             if (link.code == CrystalRainbow)
             {
-                if (prompt.SelectionHint == DuelTactics.AddToHand && !Holds(RainbowDragon)) return Find(RainbowDragon);
+                if (prompt.SelectionHint == DuelTactics.AddToHand)
+                {
+                    if (session.OwnAce(player) == RainbowDark && !Holds(RainbowDark) &&
+                        (Holds(RainbowDragon) || own.grave.Where(c => ProvidesDarkMaterial(c, active))
+                            .Select(c => c.code).Distinct().Count() >= 5) && Find(RainbowDark) is int dark) return dark;
+                    return !Holds(RainbowDragon) ? Find(RainbowDragon) : null;
+                }
+                if (prompt.SelectionHint == 509 && session.OwnAce(player) == RainbowDark &&
+                    MissingCrystalName(own, prompt) is int pick && pick >= 0) return pick;
                 return null; // The beast summoned by this effect has its abilities negated.
             }
             if ((link.code is Awakening or beacon) && prompt.SelectionHint == 509)
@@ -1081,6 +1227,8 @@ namespace YGOPortable.AI
                     c is { IsFaceUp: true, attack: >= 2600 })) && Find(Topaz) is int boost) return boost;
             }
             if (!Holds(CobaltEagle) && !haveDark && !Holds(AdvancedPegasus)) return null;
+            if (session.OwnAce(player) is RainbowDragon or RainbowDark &&
+                MissingCrystalName(own, prompt) is int distinct && distinct >= 0) return distinct;
             return Find(CrystalRainbow) ?? (haveDark ? Find(Ruby) : null);
         }
 

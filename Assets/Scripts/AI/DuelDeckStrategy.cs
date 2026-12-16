@@ -56,7 +56,9 @@ namespace YGOPortable.AI
         // Only public cards, including cards known to still be in hand. Never classify the opponent's list.
         internal readonly struct OpponentPlan
         {
-            private readonly int _graveEngines, _synchro, _fusion, _links, _spells, _traps;
+            private readonly int _graveEngines, _synchro, _fusion, _links, _spells, _traps, _crystal, _ritual;
+            internal bool Crystal => _crystal >= 2;
+            internal bool Ritual => _ritual >= 2;
             internal bool GraveEngine => _graveEngines >= 2;
             internal bool Synchro => _synchro >= 2;
             internal bool Fusion => _fusion >= 2;
@@ -67,28 +69,47 @@ namespace YGOPortable.AI
             internal OpponentPlan(DuelSession duel, byte observer) : this(duel.Players[1 - observer])
             {
                 // This ledger forgets a revealed card when it leaves the hand or is no longer identifiable.
-                if (duel.HasKnownOpposingHandCard(observer, IsFusionPlay)) _fusion = Math.Max(_fusion, 2);
-                if (duel.HasKnownOpposingHandCard(observer, IsSynchroPlay)) _synchro = Math.Max(_synchro, 2);
-                if (duel.HasKnownOpposingHandCard(observer, IsLinkPlay)) _links = Math.Max(_links, 2);
-                if (duel.HasKnownOpposingHandCard(observer, IsRevival)) _graveEngines = Math.Max(_graveEngines, 2);
-                if (duel.HasKnownOpposingHandCard(observer, IsImportantSpell)) _spells = Math.Max(_spells, 3);
+                if (duel.KnownOpposingHandCodes(observer) is not { Count: > 0 } revealed) return;
+                foreach (uint id in revealed)
+                {
+                    uint code = Printing(id);
+                    if (IsCrystalPlay(code)) _crystal = Math.Max(_crystal, 2);
+                    if (IsRitualPlay(code)) _ritual = Math.Max(_ritual, 2);
+                    if (IsFusionPlay(code)) _fusion = Math.Max(_fusion, 2);
+                    if (IsSynchroPlay(code)) _synchro = Math.Max(_synchro, 2);
+                    if (IsLinkPlay(code)) _links = Math.Max(_links, 2);
+                    if (IsRevival(code)) _graveEngines = Math.Max(_graveEngines, 2);
+                    if (IsImportantSpell(code)) _spells = Math.Max(_spells, 3);
+                }
             }
 
+            // Preserve cards with a rules alias and a different printed name (e.g. Fusion Substitute).
+            private static uint Printing(uint code) => CardDatabase.Get(code) is { alias: > 0 } card
+                ? CardDatabase.GetArchetypeCollectionKey(card) : code;
+            private static bool IsCrystalPlay(uint code) => code is
+                9334391 or 12877076 or 12644061 or 63945693 or 10938846 or 5611760 or 95326659;
+            private static bool IsRitualPlay(uint code) =>
+                CardDatabase.Get(code) is { } info && (info.type & YgoConstants.TYPE_RITUAL) != 0;
             private static bool IsFusionPlay(uint code) => code is DuelAiPolicy.MiracleFusion or DuelAiPolicy.PowerBond or
                 DuelAiPolicy.BrandedFusion or DuelAiPolicy.FusionDestiny or 24094653 or 74063034 or 21143940;
-            private static bool IsSynchroPlay(uint code) => code is 63977008 or 96363153 or 91351370 or 62991792;
+            private static bool IsSynchroPlay(uint code) => code is 63977008 or 96363153 or 91351370 or
+                62991792 or 77075360 or 66141736 or 98173209 or 34761841 or 93708824 or 26118970 or 25845518;
             private static bool IsLinkPlay(uint code) => code is LinkComboPolicy.MicroCoder or LinkComboPolicy.CodeGenerator or
-                LinkComboPolicy.LadyDebug or LinkTurnPlan.CynetCodec or 57160136 or 91953000 or 15808381 or 11962031;
+                LinkComboPolicy.LadyDebug or LinkTurnPlan.CynetCodec or 57160136 or 91953000 or 15808381 or 11962031 or
+                16020923 or 59054773 or 57329501 or 91027843 or 30342076;
             private static bool IsRevival(uint code) => code is 83764718 or 83764719 or 66957584 or 2204140 or 42502956;
             private static bool IsImportantSpell(uint code) => IsFusionPlay(code) || IsRevival(code) ||
-                code is 18144506 or 12580477 or 79571449 or 55144522 or 96363153;
+                code is 18144506 or 12580477 or 79571449 or 55144522 or 96363153 or 9334391;
 
             internal OpponentPlan(PlayerFieldSnapshot rival)
             {
-                int grave = 0, synchro = 0, fusion = 0, links = 0, spells = 0, traps = 0;
+                int grave = 0, synchro = 0, fusion = 0, links = 0, spells = 0, traps = 0, crystal = 0, ritual = 0;
                 foreach (var card in rival.mzone) if (card?.IsFaceUp == true) Observe(card.code);
                 foreach (var card in rival.szone) if (card?.IsFaceUp == true) Observe(card.code);
                 foreach (var card in rival.grave) Observe(card.code);
+                foreach (var card in rival.banished) if (card.IsFaceUp) Observe(card.code);
+                _crystal = crystal;
+                _ritual = ritual;
                 _graveEngines = grave;
                 _synchro = synchro;
                 _fusion = fusion;
@@ -99,6 +120,9 @@ namespace YGOPortable.AI
                 void Observe(uint code)
                 {
                     if (CardDatabase.Get(code) is not { } info) return;
+                    if (info.alias != 0) code = CardDatabase.GetArchetypeCollectionKey(info);
+                    if (IsArchetype(info, 0x34) || IsCrystalPlay(code)) crystal++;
+                    if ((info.type & YgoConstants.TYPE_RITUAL) != 0) ritual++;
                     if (info.IsSpell) spells++;
                     if (info.IsTrap) traps++;
                     if (info.IsLink || IsLinkPlay(code)) links++;
@@ -106,7 +130,7 @@ namespace YGOPortable.AI
                     bool revival = IsArchetype(info, 0x0b) || code is 63977008 or 66141736;
                     if (revival || DuelAiPolicy.HasGraveyardValue(info)) grave++;
                     if ((info.type & YgoConstants.TYPE_SYNCHRO) != 0 || IsArchetype(info, 0x1017) ||
-                        IsArchetype(info, 0x57) || IsArchetype(info, 0x33) || code == 91351370) synchro++;
+                        IsArchetype(info, 0x57) || IsArchetype(info, 0x33) || IsSynchroPlay(code)) synchro++;
                     if ((info.type & YgoConstants.TYPE_FUSION) != 0 || IsArchetype(info, 0x8) ||
                         IsArchetype(info, 0x1093) || IsFusionPlay(code) || code is 86120751 or 86120752 or 47679935) fusion++;
                 }
@@ -114,7 +138,7 @@ namespace YGOPortable.AI
 
             internal double CounterValue(DuelSession duel, byte player, uint code)
             {
-                bool spells = Fusion || SpellHeavy;
+                bool spells = Fusion || SpellHeavy || Crystal || Ritual;
                 if (code == DuelAiPolicy.Mechaba)
                 {
                     uint costs = DuelAiPolicy.MechabaCosts(duel, player);
@@ -133,14 +157,42 @@ namespace YGOPortable.AI
                 return 0;
             }
 
-            internal bool KeyPlay(uint code) => code switch
+            // Only an exposed, functioning support card can earn a removal bonus. Avoid
+            // replacing a defense against lethal damage with speculative setup denial.
+            internal int RemovalBonus(PlayerFieldSnapshot rival, LiveCardState target)
+            {
+                if (target is not { IsFaceUp: true, effectsDisabled: false }) return 0;
+                switch (Printing(target.code))
+                {
+                    case 12644061 when Crystal: // Advanced monsters cannot stay without their field.
+                        return rival.mzone.Any(c => c is { IsFaceUp: true, effectsDisabled: false } &&
+                            CardDatabase.Get(c.code) is { } beast && IsArchetype(beast, 0x5034)) ? 5600 : 0;
+                    case 65261141: // Nightmare Pain forces attacks into a reflector.
+                        return rival.mzone.Any(c => c?.IsFaceUp == true && DuelCombat.IsYubel(c.code)) ? 5000 : 0;
+                    case 91027843 when LinkEngine: // Battle Ocean grants its protection and ATK.
+                        return rival.mzone.Any(c => c?.IsFaceUp == true && CardDatabase.Get(c.code) is { IsLink: true } link &&
+                            IsArchetype(link, 0x12b)) ? 4200 : 0;
+                    case LinkTurnPlan.CynetCodec or 59054773 when LinkEngine:
+                    case 98173209 when Synchro:
+                    case 10938846 when Crystal:
+                        return 1900;
+                    default:
+                        return 0;
+                }
+            }
+
+            internal bool KeyPlay(uint code) => Printing(code) switch
             {
                 77075360 or 34761841 or DuelAiPolicy.BrandedFusion or DuelAiPolicy.FusionDestiny => true,
-                63977008 or 62991792 or 66141736 or 91351370 => Synchro || GraveEngine,
+                63977008 or 62991792 or 66141736 or 91351370 or 93708824 or 48686504 or 25784595 or 98173209 or
+                    50750868 or 25845518 => Synchro || GraveEngine,
+                71620241 or 83575471 or 36795102 or 7093411 or 9334391 or 95326659 or 5611760 or 45236142 => Crystal,
+                95492061 or 92919429 or 96729612 or 77235086 => Ritual,
                 99177923 or 56209279 or 66957584 => GraveEngine,
-                LinkTurnPlan.TranscodeTalker or 30691817 or 16020923 => LinkEngine,
-                _ when IsLinkPlay(code) => LinkEngine,
-                40044918 or 40044919 or 23893227 or 22908820 or 18094166 or 86120751 or 86120752 or
+                LinkTurnPlan.TranscodeTalker or 30691817 or 16020923 or 79130389 or 42429678 => LinkEngine,
+                var key when IsLinkPlay(key) => LinkEngine,
+                40044918 or 40044919 or 23893227 or 22908820 or 18094166 or 86120751 or 86120752 or 93347961 or
+                    59392529 or 63060238 or 45195443 or
                     DuelAiPolicy.PowerBond or 74063034 => Fusion,
                 _ => false,
             };

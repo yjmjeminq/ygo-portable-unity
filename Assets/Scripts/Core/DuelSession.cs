@@ -425,11 +425,14 @@ namespace YGOPortable.Core
         }
         internal const uint InfiniteImpermanenceCode = 10045474;
         private const uint DrollAndLockBird = 94145021;
-        private const uint BaronneCode = 84815190;
+        private const uint BaronneCode = 84815190, InfinityCode = 10443957;
         private const ulong BaronneNegation = ((ulong)BaronneCode << 20) | 1;
         private const uint IronWolf = 49121795;
         private (byte Player, uint Sequence)? _directAttackGrant;
         private readonly HashSet<(byte Controller, uint Sequence)> _spentBaronneNegates = new();
+        private readonly HashSet<(byte Controller, uint Sequence)> _spentInfinityNegates = new();
+        internal bool HasSpentInfinityNegate(LiveCardState card) =>
+            card.code == InfinityCode && _spentInfinityNegates.Contains((card.controller, card.sequence));
         private readonly int[] _summonedMonsters = new int[2];
         private readonly HashSet<(byte Controller, uint Sequence)> _pendingSpecialSummons = new();
         internal int SummonedMonstersThisTurn(byte player) => _summonedMonsters[player];
@@ -561,6 +564,7 @@ namespace YGOPortable.Core
             _usedSharedTurnEffects?.Clear();
             _usedSharedTurnActivations?.Clear();
             _spentBaronneNegates.Clear();
+            _spentInfinityNegates.Clear();
             _playerAce = _opponentAce = 0;
             _playerCharacter = _opponentCharacter = 0;
             _fromExtra.Clear();
@@ -1351,9 +1355,16 @@ namespace YGOPortable.Core
         internal bool IsKnownInOpposingHand(byte observer, uint code) =>
             observer < _knownOpponentHands.Length && _knownOpponentHands[observer]?.ContainsKey(code) == true;
 
-        internal bool HasKnownOpposingHandCard(byte observer, Predicate<uint> matches) =>
-            observer < _knownOpponentHands.Length && _knownOpponentHands[observer] is { } known &&
-            known.Keys.Any(code => matches(code));
+        // Only the public reveal ledger, with no hand positions or hidden identities.
+        internal Dictionary<uint, int>.KeyCollection KnownOpposingHandCodes(byte observer) =>
+            observer < _knownOpponentHands.Length ? _knownOpponentHands[observer]?.Keys : null;
+
+        internal bool HasKnownOpposingHandCard(byte observer, Predicate<uint> matches)
+        {
+            if (KnownOpposingHandCodes(observer) is not { } codes) return false;
+            foreach (uint code in codes) if (matches(code)) return true;
+            return false;
+        }
 
         internal uint GetObservedOwnDeckTop(byte observer) => observer < _observedDeckTop.Length &&
             _observedDeckTop[observer].DeckCount == Players[observer].deckCount ? _observedDeckTop[observer].Code : 0;
@@ -1511,14 +1522,18 @@ namespace YGOPortable.Core
                 (card.toPos & YgoConstants.POS_FACEUP) != 0 &&
                 (card.fromLoc == YgoConstants.LOCATION_EXTRA || card.fromLoc == YgoConstants.LOCATION_MZONE &&
                     _fromExtra.Contains((card.fromCon, card.fromSeq)));
-            bool SpentAtSource(CardMoveEvent card) => card is { code: BaronneCode, fromLoc: YgoConstants.LOCATION_MZONE } &&
-                (card.fromPos & YgoConstants.POS_FACEUP) != 0 && _spentBaronneNegates.Contains((card.fromCon, card.fromSeq));
+            HashSet<(byte, uint)> UsedNegates(uint code) =>
+                code == InfinityCode ? _spentInfinityNegates : _spentBaronneNegates;
+            bool SpentAtSource(CardMoveEvent card) =>
+                card is { code: BaronneCode or InfinityCode, fromLoc: YgoConstants.LOCATION_MZONE } &&
+                (card.fromPos & YgoConstants.POS_FACEUP) != 0 && UsedNegates(card.code).Contains((card.fromCon, card.fromSeq));
             void ClearSlots(CardMoveEvent card)
             {
                 if (card.fromLoc == YgoConstants.LOCATION_MZONE)
                 {
                     _fromExtra.Remove((card.fromCon, card.fromSeq));
                     _spentBaronneNegates.Remove((card.fromCon, card.fromSeq));
+                    _spentInfinityNegates.Remove((card.fromCon, card.fromSeq));
                     if (card.toLoc != card.fromLoc || card.toCon != card.fromCon || card.toSeq != card.fromSeq)
                         _pendingSpecialSummons.Remove((card.fromCon, card.fromSeq));
                 }
@@ -1526,12 +1541,13 @@ namespace YGOPortable.Core
                 {
                     _fromExtra.Remove((card.toCon, card.toSeq));
                     _spentBaronneNegates.Remove((card.toCon, card.toSeq));
+                    _spentInfinityNegates.Remove((card.toCon, card.toSeq));
                 }
             }
             void TransferSpentNegate(CardMoveEvent card)
             {
                 if (card.toLoc == YgoConstants.LOCATION_MZONE && (card.toPos & YgoConstants.POS_FACEUP) != 0)
-                    _spentBaronneNegates.Add((card.toCon, card.toSeq));
+                    UsedNegates(card.code).Add((card.toCon, card.toSeq));
             }
         }
 
@@ -1718,6 +1734,7 @@ namespace YGOPortable.Core
                 {
                     _confirmedCards.Clear();
                     _activatedMonsterEffects?.Clear();
+                    _spentInfinityNegates.Clear();
                     _usedSharedTurnEffects?.Clear();
                     _usedSharedTurnActivations?.Clear();
                     ResetSummonTracking();
@@ -2127,6 +2144,10 @@ namespace YGOPortable.Core
                     CurrentChain.Add(link);
                     if (code == BaronneCode && desc == BaronneNegation && source.location == YgoConstants.LOCATION_MZONE)
                         _spentBaronneNegates.Add((source.controller, source.sequence));
+                    // Infinity's ignition and quick effects both have description zero. Only
+                    // the negate can chain to another effect. Its limit is per face-up copy.
+                    if (code == InfinityCode && chainNo > 1 && source.location == YgoConstants.LOCATION_MZONE)
+                        _spentInfinityNegates.Add((source.controller, source.sequence));
                     if (tLoc == YgoConstants.LOCATION_MZONE && code != 0 && (desc >> 20) == code)
                         (_activatedMonsterEffects ??= new()).Add((tCon, desc));
                     if (code != 0 && (tLoc == YgoConstants.LOCATION_MZONE ||

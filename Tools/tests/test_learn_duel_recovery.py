@@ -58,6 +58,27 @@ class RecoveryTrainingTests(unittest.TestCase):
             learn.evaluate(args)
         self.assertFalse(args.output.exists())
 
+    def test_loss_review_deduplicates_flags_and_verifies_the_native_end(self):
+        trace = dict(step=0, turn=3, monsters=0, interruptions=1, life=3000, attackTotal=0,
+                     options=[dict(card=14, command=1), dict(card=14, command=1)])
+        side = dict(deck=90, unusedDevelopmentTraces=[trace],
+                    provenMissedBattleWins=0, uncompensatedAceTrades=0, linkMaterialDowngrades=0,
+                    emptyMonsterEndTurns=1, selfDestructionWithoutEquipRuleLoss=0, wastedHandtraps=0)
+        row = dict(sides=[side], matchup=6, seed=12, candidate=0, turns=4,
+                   replay=[dict(player=0, turn=3, message=11, answer="07-00-00-00")])
+        fixture = dict(First=dict(id=90, sigCard=14, title="test"))
+        report = learn.loss_summary(row, fixture, 0)
+        self.assertEqual(report["flags"], ["ace", "empty", "recovery", "stopped"])
+        self.assertEqual(report["events"][0]["options"], [14])
+        trace["options"] = [dict(card=14, command=5)]
+        self.assertNotIn("ace", learn.loss_summary(row, fixture, 0)["flags"])
+        row["replay"][0]["player"] = 1
+        with self.assertRaisesRegex(ValueError, "End prompt"):
+            learn.loss_summary(row, fixture, 0)
+        trace["step"] = -1
+        with self.assertRaisesRegex(ValueError, "Missing"):
+            learn.loss_summary(row, fixture, 0)
+
     def test_controller_already_recovered(self):
         self.branches(before="01-00-00-00")
         self.assertEqual(list(learn.paired(self.args)), [])

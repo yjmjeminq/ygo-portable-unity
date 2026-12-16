@@ -1144,6 +1144,13 @@ namespace YGOPortable.AI
                 return EncodeIdleAction(session, prompt, 2, index);
 
             if (allowStabilization && UsesTacticalRules && Difficulty == AIDifficulty.Master && !_comboProjection &&
+                _actionsThisTurn < 48 && SignatureTurnPlan.ChooseAbyssBeforeEnd(session, prompt,
+                    item => CanUseMainAction(session, prompt, PlanLinks(session, prompt), 1, item, projected: true)) is int abyss)
+            {
+                _comboSearch?.ClearPreparedLine();
+                return EncodeIdleAction(session, prompt, 1, abyss);
+            }
+            if (allowStabilization && UsesTacticalRules && Difficulty == AIDifficulty.Master && !_comboProjection &&
                 DddTurnPlan.ChooseMachinexBeforeEnd(session, prompt,
                     item => CanUseMainAction(session, prompt, PlanLinks(session, prompt), 1, item, projected: true)) is int machinex)
             {
@@ -1220,6 +1227,12 @@ namespace YGOPortable.AI
                 _ => null,
             };
             if (options == null || index < 0 || index >= options.Count || !canUse(command, options[index])) return null;
+            if (command == 5 && UsesTacticalRules && Difficulty == AIDifficulty.Master && !_comboProjection &&
+                _comboSearch?.HasVerifiedWin != true && !SignatureTurnPlan.CanBoostRainbowDark(session, prompt, options[index]))
+            {
+                _comboSearch?.ClearPreparedLine();
+                return null;
+            }
             if (command == 0 && Difficulty == AIDifficulty.Master && UsesTacticalRules &&
                 _comboSearch is { ClearsBattleLethal: false } && DuelTactics.NeedsTributeBattleCheck(session, prompt, options[index]))
             {
@@ -1286,7 +1299,8 @@ namespace YGOPortable.AI
         private bool CanActivate(DuelSession session, DuelPrompt prompt, SelectableCardItem item, bool projected = false) =>
             DuelAiPolicy.CanActivateRitual(session.Players[prompt.playerId], item) &&
             (!UsesTacticalRules ||
-                (Difficulty != AIDifficulty.Master || SignatureTurnPlan.CanSearchAdvancedDark(session, prompt, item) &&
+                (Difficulty != AIDifficulty.Master || SignatureTurnPlan.CanBoostRainbowDark(session, prompt, item, projected || _comboProjection) &&
+                    SignatureTurnPlan.CanSearchAdvancedDark(session, prompt, item) &&
                     SignatureTurnPlan.CanUseBridgeSearch(session.Players[prompt.playerId], prompt, item)) &&
                 (!DuelAiPolicy.IsDrytronReleaseEffect(item.code) ||
                     DuelAiPolicy.CanSpendForDrytron(session.Players[prompt.playerId], item)) &&
@@ -1710,7 +1724,7 @@ namespace YGOPortable.AI
                 return PackIndexList(new[] { combatTarget });
             uint effect = SelectionEffect(s, p);
             if (UsesTacticalRules && Difficulty == AIDifficulty.Master &&
-                (SignatureTurnPlan.ChooseCrystalSetup(s, p) ??
+                (SignatureTurnPlan.ChooseCrystalMill(s, p, effect) ?? SignatureTurnPlan.ChooseCrystalSetup(s, p) ??
                  (_usedLearnedRecovery ? LinkComboPolicy.MiningChoice(s, p, effect) : null)) is int setup)
                 return PackIndexList(new[] { setup });
             if (UsesTacticalRules && ChooseCyberDragonDuplicationCopies(s, p) is int[] duplicated)

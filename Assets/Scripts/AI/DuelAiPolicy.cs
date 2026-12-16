@@ -441,6 +441,7 @@ namespace YGOPortable.AI
             if (!monster.IsFaceUp || monster.effectsDisabled || duel.HasSpentBaronneNegate(monster)) return false;
             // Estimate disruption on the opposing turn. The engine still controls actual chain eligibility.
             if (monster.code == Chevalier) return false; // Its negation works only on its controller's turn.
+            if (monster.code == 10443957) return monster.overlayCodes.Count > 0 && !duel.HasSpentInfinityNegate(monster);
             if (monster.code == DawnDragster) return monster.level >= 3;
             if (monster.code == Barkion) return duel.Players[player].grave.Count >= 2;
             if (monster.code == Mechaba)
