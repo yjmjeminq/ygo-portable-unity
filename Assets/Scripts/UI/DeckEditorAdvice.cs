@@ -7,7 +7,7 @@ namespace YGOPortable.UI
     public partial class DeckEditorUI
     {
         private RectTransform _adviceOverlay;
-        private Button _adviceButton, _adviceClose, _adviceDraw, _advicePrevious, _adviceNext, _adviceCycle;
+        private Button _adviceButton, _adviceClose, _adviceDraw, _advicePrevious, _adviceNext, _adviceCycle, _adviceInspect;
         private Text _adviceCheck, _adviceFirst, _adviceSecond, _adviceOdds, _adviceTip, _adviceScope;
         private Text _adviceTitle, _adviceNeed, _advicePage, _adviceHelp;
         private readonly (Button Hit, CompositeCardView Art, Text Name, Text Action)[] _adviceRows =
@@ -39,6 +39,11 @@ namespace YGOPortable.UI
             Rule(left, .457f);
             _adviceTip = Label(left, "Tip", .045f, .149f, .957f, .444f, 20, DuelUiKit.TextPrimary);
             _adviceCycle = DeckButton(left, "More", "다음 진단", .044f, .017f, .956f, .142f, () => ShowAdviceNote(_adviceNote + 1));
+            _adviceInspect = DeckButton(left, "Inspect", "카드 보기", .529f, .017f, .956f, .142f, () =>
+            {
+                uint code = _advice.Notes[_adviceNote].Card;
+                if (code != 0) OpenExpandedDeckCard(code);
+            }, fontSize: 18);
             _adviceDraw = DeckButton(panel, "Practice", "", .046f, .046f, .341f, .159f, StartAdviceDraw, true, 20);
 
             _adviceTitle = Label(panel, "Combo", .365f, .725f, .956f, .821f, 27, DeckEditorStyle.Amber, true);
@@ -83,9 +88,17 @@ namespace YGOPortable.UI
         private void ShowAdviceNote(int index)
         {
             _adviceNote = index % _advice.Notes.Count;
-            _adviceTip.text = _advice.Notes[_adviceNote];
-            _adviceCycle.gameObject.SetActive(_advice.Notes.Count > 1);
-            _adviceCycle.GetComponentInChildren<Text>(true).text = $"다음 진단     {_adviceNote + 1} / {_advice.Notes.Count}";
+            var note = _advice.Notes[_adviceNote];
+            bool inspect = note.Card != 0, cycle = _advice.Notes.Count > 1;
+            _adviceTip.text = note.Text;
+            _adviceTip.color = inspect ? DeckEditorStyle.Amber : DuelUiKit.TextPrimary;
+            _adviceInspect.gameObject.SetActive(inspect);
+            _adviceCycle.gameObject.SetActive(cycle);
+            ((RectTransform)_adviceCycle.transform.parent).anchorMax = new Vector2(inspect ? .505f : .956f, .142f);
+            ((RectTransform)_adviceInspect.transform.parent).anchorMin = new Vector2(cycle ? .529f : .044f, .017f);
+            string prefix = inspect ? "다음" : "다음 진단";
+            _adviceCycle.GetComponentInChildren<Text>(true).text = $"{prefix}   {_adviceNote + 1} / {_advice.Notes.Count}";
+            DeckPadUi.LimitKeyboardNavigation(_adviceOverlay);
         }
 
         private void ShowAdviceRoute(int page)
@@ -121,6 +134,7 @@ namespace YGOPortable.UI
                 row.Name.text = (route.IsPairing ? "" : $"0{i + 1}    ") + CardDatabase.GetName(step.Code);
                 row.Action.text = step.Action;
             }
+            DeckPadUi.LimitKeyboardNavigation(_adviceOverlay);
         }
 
         private void StartAdviceDraw()

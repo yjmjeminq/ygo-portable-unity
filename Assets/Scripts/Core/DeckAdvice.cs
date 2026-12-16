@@ -18,7 +18,7 @@ namespace YGOPortable.Core
 
         internal readonly List<Route> Routes = new();
         internal readonly HashSet<uint> Starters = new();
-        internal readonly List<string> Notes = new();
+        internal readonly List<(string Text, uint Card)> Notes = new();
         internal int StarterCopies { get; private set; }
         internal readonly int MainSize;
         internal readonly string Check;
@@ -51,26 +51,32 @@ namespace YGOPortable.Core
                 if (card.IsSynchro) synchros++;
             }
 
-            if (MainSize == 0) Notes.Add("메인 덱에 카드를 넣으면 초동과 연계를 확인할 수 있습니다.");
+            void Hint(uint code, string text, int required = 1) =>
+                Notes.Insert(0, (text + "\n" + Shortage(code, required - Count(code), deck.side), code));
+            if (MainSize == 0) Notes.Add(("메인 덱에 카드를 넣으면 초동과 연계를 확인할 수 있습니다.", 0));
             if (synchros > 0 && tuners == 0)
-                Notes.Add($"싱크로 {synchros}장 · 메인 덱에 튜너가 없습니다. 튜너를 만드는 효과도 확인하세요.");
+                Notes.Add(($"싱크로 {synchros}장 · 메인 덱에 튜너가 없습니다. 튜너를 만드는 효과도 확인하세요.", 0));
             if (monsters > 0 && large * 2 > monsters)
-                Notes.Add($"몬스터 {monsters}장 중 레벨 5 이상이 {large}장입니다. 특수 소환 조건을 확인하세요.");
+                Notes.Add(($"몬스터 {monsters}장 중 레벨 5 이상이 {large}장입니다. 특수 소환 조건을 확인하세요.", 0));
             if (MainSize > 40)
-                Notes.Add($"메인 덱을 {MainSize - 40}장 줄이면 같은 수의 초동을 더 자주 잡을 수 있습니다.");
+                Notes.Add(($"메인 덱을 {MainSize - 40}장 줄이면 같은 수의 초동을 더 자주 잡을 수 있습니다.", 0));
+            if (Count(80280737) == 0 && Count(88332693) == 0 &&
+                _cards.Values.Any(code => CardDatabase.Get(code) is { IsMonster: true } card &&
+                    CardDatabase.ExtractSetcodes(card.setcode).Contains(0x104f)))
+                Hint(80280737, "버스터 모드로 / 버스터에 대응하는 싱크로 몬스터를 릴리스하세요.");
             if (Count(12644061) == 0 && _cards.Keys.Any(code =>
                 code is 71620241 or 83575471 or 72843899 or 19963185 or 18847598 or 46358784 or 45236142))
-                Notes.Insert(0, "A 보옥수를 필드에 유지하려면 어드밴스드 다크가 필요합니다.");
+                Hint(12644061, "A 보옥수 유지에 어드밴스드 다크가 필요합니다.");
             if (Count(63995093) > 0 && Count(23893227) > 0 && Count(70095154) < 2)
-                Notes.Insert(0, "코어에 기계 복제술을 써서 2장을 꺼내려면 덱에 사이버 드래곤이 2장 필요합니다.");
+                Hint(70095154, "코어와 기계 복제술에 사이버 드래곤 2장이 필요합니다.", 2);
             if (Count(9753964) > 0 && Count(62991792) > 0 && Count(25784595) > 0 && Count(66141736) == 0)
-                Notes.Insert(0, "소울과 본 데몬에서 어비스로 이어지려면 엑스트라 덱에 레드 라이징 드래곤을 넣어 보세요.");
+                Hint(66141736, "소울과 본 데몬을 어비스로 잇는 레드 라이징 드래곤");
 
-            FindRoutes(tuners);
+            FindRoutes(tuners, deck.side);
             StarterCopies = deck.main.Count(code => Starters.Contains(CardDatabase.GetDeckPrintingKey(code)));
             if (Routes.Count == 0 && MainSize > 0) FindPairings();
             if (Notes.Count == 0)
-                Notes.Add($"메인 덱에 몬스터 {monsters}장 · 튜너 {tuners}장 · 마법과 함정 {MainSize - monsters}장이 있습니다.");
+                Notes.Add(($"메인 덱에 몬스터 {monsters}장 · 튜너 {tuners}장 · 마법과 함정 {MainSize - monsters}장이 있습니다.", 0));
         }
 
         private void AddCard(uint code)
@@ -92,13 +98,13 @@ namespace YGOPortable.Core
             return value;
         }
 
-        private double Chance(int seen, (int Copies, int Draw, int Keep)[] groups)
+        private double Chance(int seen, (uint Code, int Copies, int Draw, int Keep)[] groups)
         {
             if (MainSize < seen) return 0;
             double Ways(int group, int total, int remaining)
             {
                 if (group == groups.Length) return Choose(total, remaining);
-                var (copies, draw, keep) = groups[group];
+                var (_, copies, draw, keep) = groups[group];
                 double ways = 0;
                 for (int n = draw; n <= Math.Min(copies - keep, remaining); n++)
                     ways += Choose(copies, n) * Ways(group + 1, total - copies, remaining - n);
@@ -107,16 +113,41 @@ namespace YGOPortable.Core
             return Ways(0, MainSize, seen) / Choose(MainSize, seen);
         }
 
-        private void FindRoutes(int tuners)
+        private static string Shortage(uint code, int missing, IReadOnlyList<uint> side)
         {
-            (int, int, int) Hand(uint code) => (Count(code), 1, 0);
-            (int, int, int) Keep(uint code, int copies = 1) => (Count(code), 0, copies);
+            uint key = CardDatabase.GetDeckPrintingKey(code);
+            int available = side?.Count(id => CardDatabase.GetDeckPrintingKey(id) == key) ?? 0;
+            string section = CardDatabase.Get(code)?.IsExtra == true ? "엑스트라" : "메인";
+            return $"{section} 덱에 {missing}장 부족" + (available > 0 ? $" · 사이드에 {available}장" : "");
+        }
+
+        private void FindRoutes(int tuners, IReadOnlyList<uint> side)
+        {
+            (uint, int, int, int) Hand(uint code) => (code, Count(code), 1, 0);
+            (uint, int, int, int) Keep(uint code, int copies = 1) => (code, Count(code), 0, copies);
             void Suggest(string title, string need, (uint Id, string Action) open,
                 (uint Id, string Action) build, (uint Id, string Action) finish,
-                (int Copies, int Draw, int Keep)[] more, params uint[] also)
+                (uint Code, int Copies, int Draw, int Keep)[] more, params uint[] also)
             {
-                if (Count(open.Id) == 0 || Count(build.Id) == 0 || Count(finish.Id) == 0 ||
-                    also.Any(id => Count(id) == 0) || more.Any(g => g.Copies < g.Draw + g.Keep)) return;
+                // Offer a single missing card for inspection, but never mark the incomplete
+                // line as playable, count it in the odds or silently add cards to a deck.
+                var shortage = new[] { open.Id, build.Id, finish.Id }.Concat(also)
+                    .Where(id => Count(id) == 0)
+                    .Concat(more.Where(g => g.Copies < g.Draw + g.Keep).Select(g => g.Code))
+                    .Distinct().Take(2).ToArray();
+                if (shortage.Length != 0)
+                {
+                    uint missing = shortage[0];
+                    if (shortage.Length == 1 && CardDatabase.Get(missing) is { } card &&
+                        !Notes.Any(note => note.Card == missing))
+                    {
+                        int copies = Math.Max(1, more.Where(g => g.Code == missing)
+                            .Select(g => g.Draw + g.Keep - g.Copies).DefaultIfEmpty().Max());
+                        string hint = Shortage(missing, copies, side);
+                        Notes.Add(($"{title} · {card.name}\n{hint}", missing));
+                    }
+                    return;
+                }
                 var groups = new[] { Hand(open.Id) }.Concat(more).ToArray();
                 double Odds(int seen)
                 {
@@ -125,7 +156,7 @@ namespace YGOPortable.Core
                         // At least one tuner to discard, leaving a Junk Synchron to search.
                         int others = tuners - Count(63977008);
                         return Chance(seen, groups) - Chance(seen,
-                            new[] { Hand(open.Id), Keep(63977008, Count(63977008)), (others, 0, others) });
+                            new[] { Hand(open.Id), Keep(63977008, Count(63977008)), (0u, others, 0, others) });
                     }
                     if (open.Id == 76103404)
                     {
@@ -134,7 +165,7 @@ namespace YGOPortable.Core
                         var i = Hand(3629090);
                         return Chance(seen, groups) +
                             Chance(seen, new[] { Hand(open.Id), Hand(39996157), i, Keep(77235086) }) -
-                            Chance(seen, new[] { Hand(open.Id), Hand(39996157), (b.Item1, 1, 1), (i.Item1, 1, 1) });
+                            Chance(seen, new[] { Hand(open.Id), Hand(39996157), (b.Item1, b.Item2, 1, 1), (i.Item1, i.Item2, 1, 1) });
                     }
                     return Chance(seen, groups);
                 }
@@ -172,6 +203,14 @@ namespace YGOPortable.Core
                 Junk(77075360, "레벨 5에서 연속 싱크로", "두 장으로 소환합니다. 이 턴에는 싱크로만 사용하고, 덱에 남은 싱크론 튜너가 있으면 꺼냅니다.");
                 Junk(60800381, "정크 워리어와 후속 튜너", "3＋2로 소환합니다. 소재로 쓴 컨버터로 묘지의 튜너를 되살립니다.");
             }
+            void Assault(uint synchro, uint ace, string title) =>
+                Suggest(title, "리플렉터 1장 · 덱에 버스터 모드와 해당 / 버스터가 남아 있어야 합니다.",
+                    (74644400, "일반 소환해 버스터 비스트를 찾습니다. 이미 패에 있으면 바로 버려 버스터 모드를 찾습니다."),
+                    (synchro, "함정을 보여 주고 비스트를 레벨 7로 되살립니다. 1＋7로 싱크로 소환한 뒤 함정을 세트합니다."),
+                    (ace, "다음 턴에 버스터 모드로 싱크로 몬스터를 릴리스하고 덱에서 공격 표시로 소환합니다."),
+                    new[] { Keep(80280737), Keep(ace) }, 3431737);
+            Assault(44508094, 61257789, "스타더스트에서 / 버스터로");
+            Assault(70902743, 77336644, "레드 데몬즈에서 / 버스터로");
             Suggest("필드를 비울 타이밍", "레드 로즈와 화이트 로즈 · 내 필드도 파괴되므로 세트하기 전에 전개하세요.",
                 (26118970, "드래곤족 튜너를 일반 소환합니다."),
                 (12213463, "튜너가 있으므로 패에서 특수 소환합니다."),
@@ -204,7 +243,7 @@ namespace YGOPortable.Core
                 (52947044, "패 또는 덱에서 융합 소재를 고릅니다."),
                 (9411399, "레벨 6인 디아볼릭과 디나이얼을 소재로 씁니다."),
                 (60461804, "자신과 상대 카드를 함께 파괴해 다음 스탠바이 페이즈의 부활을 준비합니다."),
-                Array.Empty<(int, int, int)>(), 16605586);
+                Array.Empty<(uint, int, int, int)>(), 16605586);
             Suggest("붉은 눈 융합으로 돌파", "인사이트 1장 · 이 턴에는 붉은 눈 융합 이외의 일반 소환과 특수 소환을 할 수 없습니다.",
                 (92353449, "패나 덱에서 붉은 눈 소울을 묘지로 보내 붉은 눈 융합을 찾습니다."),
                 (6172122, "흑룡과 레벨 6 드래곤족인 메테오 드래곤을 소재로 융합합니다."),

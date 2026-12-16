@@ -216,6 +216,25 @@ namespace YGOPortable.Editor
                         throw new InvalidOperationException("Missing second Resonator route.");
                     next.onClick.Invoke();
                     Draw("advice-next");
+                    window.Find("Close/Button").GetComponent<Button>().onClick.Invoke();
+                    var edited = (UserDeck)typeof(DeckEditorUI).GetField("_workingDeck",
+                        BindingFlags.Instance | BindingFlags.NonPublic).GetValue(editor);
+                    var full = edited.extra;
+                    edited.extra = full.Where(code => code != 66141736).ToList();
+                    var side = edited.side;
+                    edited.side = new System.Collections.Generic.List<uint> { 66141736 };
+                    advice.onClick.Invoke();
+                    Draw("advice-missing");
+                    var inspect = window.Find("Opening/Inspect/Button").GetComponent<Button>();
+                    if (!inspect.gameObject.activeInHierarchy) throw new InvalidOperationException("Missing advice card.");
+                    inspect.onClick.Invoke();
+                    typeof(DeckEditorUI).GetMethod("UpdateExpandedDeckCard", BindingFlags.Instance | BindingFlags.NonPublic)
+                        .Invoke(editor, new object[] { .4f });
+                    Draw("advice-inspect");
+                    ((Button)typeof(DeckEditorUI).GetField("_expandedDeckClose", BindingFlags.Instance | BindingFlags.NonPublic)
+                        .GetValue(editor)).onClick.Invoke();
+                    edited.extra = full;
+                    edited.side = side;
                 }
                 window.Find("Close/Button").GetComponent<Button>().onClick.Invoke();
                 editor.Close();

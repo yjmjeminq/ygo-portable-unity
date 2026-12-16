@@ -417,16 +417,34 @@ namespace YGOPortable.Editor
             shortDeck.extra.RemoveAll(id => id == 66141736);
             shortDeck.side.Add(66141736);
             var noRising = new DeckAdvice(shortDeck);
-            Require(!noRising.Starters.Contains(62991792) && noRising.Notes.Any(x => x.Contains("레드 라이징")),
+            Require(!noRising.Starters.Contains(62991792) && noRising.Notes.Any(x => x.Card == 66141736 && x.Text.Contains("레드 라이징") &&
+                    x.Text.Contains("사이드에 1장") && x.Text.Contains("1장 부족")),
                 "A side-deck copy was treated as an available Synchro bridge.");
             var broken = Recipe(120, 51200);
             broken.main.RemoveAll(id => id == 32710364);
             broken.main.Add(32731036);
-            Require(!new DeckAdvice(broken).Starters.Contains(9334391),
+            var missingRuby = new DeckAdvice(broken);
+            Require(missingRuby.Notes.Any(n => n.Card == 32710364) && !missingRuby.Starters.Contains(9334391),
                 "An unrelated monster was counted as a Crystal Beast.");
             var loneRuby = new DeckAdvice(new UserDeck { main = { 83575471 } });
-            Require(loneRuby.Notes.Any(note => note.Contains("어드밴스드 다크")) && loneRuby.StarterCopies == 0 &&
+            Require(loneRuby.Notes.Any(note => note.Card == 12644061 && note.Text.Contains("어드밴스드 다크")) && loneRuby.StarterCopies == 0 &&
                 new DeckAdvice(new UserDeck()).StarterChance(5) == 0, "Bad advice for an incomplete deck.");
+
+            var buster = new UserDeck { main = { 74644400, 3431737, 61257789 }, extra = { 44508094 } };
+            buster.side.Add(80280737);
+            var missingMode = new DeckAdvice(buster);
+            Require(!missingMode.Starters.Contains(74644400) && missingMode.Notes.Count(n => n.Card == 80280737) == 1 &&
+                missingMode.Notes.Any(n => n.Card == 80280737 && n.Text.Contains("사이드에 1장")),
+                "An incomplete Assault Mode line was offered or its missing trap was not identified.");
+            buster.side.Clear();
+            buster.main.Add(80280737);
+            Require(new DeckAdvice(buster).Routes.Any(r => !r.IsPairing && r.Steps.Last().Code == 61257789),
+                "A complete Psychic Reflector line was not recognized.");
+            buster.extra.Clear();
+            buster.side.Add(44508094);
+            var sideOnly = new DeckAdvice(buster);
+            Require(sideOnly.Notes.Any(n => n.Card == 44508094 && n.Text.Contains("사이드")) &&
+                !sideOnly.Starters.Contains(74644400), "A Synchro in the side deck entered the opening odds.");
 
             // Brute-force tiny decks independently of the runtime's grouped probability model.
             void Exhaustive(UserDeck deck, uint finish, Func<List<uint>, bool> canOpen)
@@ -463,6 +481,13 @@ namespace YGOPortable.Editor
                 (h.Contains(77235086) && h.Count(id => id == 3629090) < 2 ||
                  h.Contains(3629090) && h.Count(id => id == 77235086) < 2));
 
+            var reflector = new UserDeck { main = { 74644400, 3431737, 3431737, 80280737, 61257790,
+                Pot, MirrorForce, Ash, BlueEyes, 18144506 }, extra = { 44508094 } };
+            Exhaustive(reflector, 61257790, h => h.Contains(74644400) &&
+                !h.Contains(80280737) && !h.Contains(61257790));
+            reflector.main.RemoveAll(c => c == 3431737);
+            Require(!new DeckAdvice(reflector).Starters.Contains(74644400), "Missing Beast counted as a direct discard.");
+
             var current = Field<UserDeck>(editor, "_workingDeck");
             var old = (current.main, current.extra, current.side);
             var original = Recipe(16, 50160);
@@ -476,6 +501,27 @@ namespace YGOPortable.Editor
             Field<Button>(editor, "_drawClose").onClick.Invoke();
             var button = Field<Button>(editor, "_adviceButton");
             Require(button.gameObject.activeInHierarchy, "Missing deck advice shortcut.");
+            current.extra.RemoveAll(id => id == 66141736);
+            current.side.Add(66141736);
+            button.onClick.Invoke();
+            var inspect = Field<Button>(editor, "_adviceInspect");
+            var nextNote = Field<Button>(editor, "_adviceCycle");
+            Require(inspect.gameObject.activeInHierarchy && nextNote.navigation.selectOnRight == inspect,
+                "Keyboard focus cannot reach the missing card.");
+            nextNote.onClick.Invoke();
+            Require(!inspect.gameObject.activeInHierarchy && nextNote.navigation.selectOnRight != inspect,
+                "The next note retained an inaccessible button.");
+            nextNote.onClick.Invoke();
+            Require(inspect.gameObject.activeInHierarchy && nextNote.navigation.selectOnRight == inspect,
+                "The note did not restore its active controls.");
+            inspect.onClick.Invoke();
+            Require(Field<uint>(editor, "_expandedDeckCode") == 66141736 &&
+                !current.extra.Contains(66141736u) && current.side.SequenceEqual(new[] { 66141736u }),
+                "Opening a missing card changed the deck or opened another printing.");
+            Field<Button>(editor, "_expandedDeckClose").onClick.Invoke();
+            Field<Button>(editor, "_adviceClose").onClick.Invoke();
+            current.side.Clear();
+            current.extra = original.extra.ToList();
             button.onClick.Invoke();
             var sheet = Field<RectTransform>(editor, "_adviceOverlay");
             var title = Field<Text>(editor, "_adviceTitle");
