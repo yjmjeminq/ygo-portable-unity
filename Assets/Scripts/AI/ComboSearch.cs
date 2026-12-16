@@ -456,6 +456,12 @@ namespace YGOPortable.AI
             else _searches++;
 
             int branchLimit = Scale(master ? 72 : 36);
+            // Restoring a late duel for each minor fork can cost more than evaluating it.
+            // Preserve the full allowance for interrupted turns and compulsory battle scenarios.
+            bool longReplay = master && live.TurnNumber >= 9 && live.PlanningReplayLength >= 80 &&
+                !recovering && !mustSurviveBattle && !lateLinkTrade;
+            int stableAfter = longReplay ? Math.Clamp(900 / live.PlanningReplayLength, 3, 10) : 0;
+            int lastImprovement = 0;
             // Leave time to compare the action forks after the material selections in a Link opening.
             bool linkOpening = live.TurnNumber <= 2 && LinkComboPolicy.FitsDeck(own);
             int timeBudget = master ? masterBudget : Scale(linkOpening ? LinkOpeningPlanningMilliseconds : 195);
@@ -546,6 +552,8 @@ namespace YGOPortable.AI
                 }
                 int scaledBranchBudget = Scale(currentBranchBudget);
                 watch.Start();
+                long beforeRestore = watch.ElapsedMilliseconds;
+                long restoreCost;
                 // Restoring the live position uses the total budget. Start the branch timer
                 // once that position is ready so a slow replay cannot discard the whole search early.
                 DuelSession restored = null;
@@ -560,6 +568,7 @@ namespace YGOPortable.AI
                 {
                     if (trial == null || Fingerprint(trial, trial.ActivePrompt) != state) break;
                     long branchStart = watch.ElapsedMilliseconds;
+                    restoreCost = branchStart - beforeRestore;
                     bool BranchExpired() => Expired() || watch.ElapsedMilliseconds - branchStart >= scaledBranchBudget;
                     SimulatedBranches++;
                     trial.BeginSpeculation(prompt.playerId, stopAfterTurn: true);
@@ -648,7 +657,11 @@ namespace YGOPortable.AI
                 if (line.assumesPhantomPass && (!endangered || !(line.won || line.survivedRequiredBattle || line.targetedReflectionSource) ||
                     best is { survivedRequiredBattle: true, assumesPhantomPass: false }))
                     better = false;
-                if (better) best = line;
+                if (better)
+                {
+                    best = line;
+                    lastImprovement = attempt;
+                }
                 if (master && best is { won: true, assumesPhantomPass: false }) break;
                 // Compare the legal Set while the original line is still the leading choice.
                 if (better && !comparedDefensiveSet && line.defensiveSetFork is { } sibling &&
@@ -695,6 +708,24 @@ namespace YGOPortable.AI
                     }
                 }
                 if (!master) watch.Stop();
+                // Finish the current comparison. Don't start another replay if restoring it
+                // alone would eat the rest of the ordinary search allowance. This never
+                // preempts a pending defensive choice, alternative opener or lethal check.
+                if (longReplay && attempt > 0 && !compareCostedBreakerLethal &&
+                    alternateOpenings.Count == 0 && !defensiveSet.HasValue && !starterBeforeLink.HasValue)
+                {
+                    long nextRestore = watch.ElapsedMilliseconds + restoreCost;
+                    // Leave the remainder for answering the live prompt if every line stalled.
+                    if (nextRestore >= 600) break;
+                    if (best is { lost: false, assumesPhantomPass: false })
+                    {
+                        bool exposed = best.ending.exposedToBattleLethal;
+                        bool stable = attempt + 1 >= stableAfter + (exposed ? 2 : 0) &&
+                            attempt - lastImprovement >= (exposed ? 4 : 2);
+                        if ((!exposed || best.complete) && (stable || nextRestore >= (exposed ? 520 : 400)))
+                            break;
+                    }
+                }
                 // Group short replays so a faster engine can examine several branches in one frame.
                 if (HasPendingBranches() && !Expired() && watch.ElapsedMilliseconds - sliceStart >= PlanningSliceMilliseconds)
                 {
@@ -1226,7 +1257,8 @@ namespace YGOPortable.AI
             state = 0;
             alternatives = Array.Empty<int>();
             if (duel.SelectionChainLink is { } source && source.triggerPlayer == prompt.playerId &&
-                (DuelTactics.IsGxFieldCost(source.code, prompt.SelectionHint) ||
+                (SignatureTurnPlan.ChooseCrystalSetup(duel, prompt).HasValue ||
+                 DuelTactics.IsGxFieldCost(source.code, prompt.SelectionHint) ||
                  prompt.SelectionHint is DuelTactics.Release or 509 && DuelAiPolicy.IsRitualSpell(source.code) &&
                     duel.Players[prompt.playerId].mzone.Any(DuelAiPolicy.IsEstablishedRitualAce))) return false;
             if (prompt.SelectionHint == DuelTactics.Banish && prompt.candidates.Any(card =>

@@ -36,6 +36,7 @@ namespace YGOPortable.Editor
             public int InspectStep { get; set; } = -1;
             public string AlternateResponse { get; set; }
             public bool ResumeAtInspection { get; set; }
+            public bool MeasureLateDecisions { get; set; }
         }
 
         internal static DuelAiPolicy Policy { get; private set; }
@@ -143,7 +144,13 @@ namespace YGOPortable.Editor
                 return Resume.Invoke(null, new object[] { original, fixture.InspectStep, fixture.AlternateResponse,
                     decks, nativeErrors, fixture.Seat, candidate, rival });
             }
-            return Replay.Invoke(null, new object[] { original, fixture.InspectStep, fixture.AlternateResponse, false, decks, nativeErrors });
+            if (fixture.MeasureLateDecisions)
+                AiMatchBenchmark.ReplayProbe = () => CurrentPilot(AIDifficulty.Master, true, _candidatePolicy);
+            try
+            {
+                return Replay.Invoke(null, new object[] { original, fixture.InspectStep, fixture.AlternateResponse, false, decks, nativeErrors });
+            }
+            finally { AiMatchBenchmark.ReplayProbe = null; }
         }
 
         internal static string ToJson(object value) => JsonSerializer.Serialize(value, JsonOptions);

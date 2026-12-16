@@ -1836,6 +1836,42 @@ namespace YGOPortable.AI
             return best < 0 ? null : best;
         }
 
+        // A projected pass may have reserved the hand even though the field was cleared.
+        // Block a substantial visible hit without sacrificing a hand response or an open-zone strategy.
+        internal static int? ChooseCoverSet(DuelSession duel, DuelPrompt prompt, Func<int, SelectableCardItem, bool> canUse)
+        {
+            byte player = prompt.playerId;
+            var own = duel.Players[player];
+            if (!prompt.canEp || duel.TurnPlayer != player || prompt.mSetable.Count == 0 ||
+                own.lp <= 0 || own.mzone.Any(card => card != null) ||
+                DuelDeckStrategy.ShouldKeepMainMonsterZoneOpen(duel, player)) return null;
+            var rival = duel.Players[1 - player];
+            int damage = DuelCombat.VisibleAttackTotal(rival);
+            if (damage <= 0 || damage >= own.lp) return null;
+            // A face-up defender can turn to attack next turn. Count it only for pressure,
+            // never as confirmed damage or a reason to spend the last hand trap.
+            int pressure = damage + rival.mzone.Where(c => c?.IsFaceUp == true && !c.IsAttack)
+                .Sum(c => Math.Max(0, c.attack));
+            if (pressure < Math.Min(2000, (own.lp + 2) / 3)) return null;
+            int best = -1, value = int.MinValue;
+            for (int i = 0; i < prompt.mSetable.Count; i++)
+            {
+                var item = prompt.mSetable[i];
+                if (item.controller != player || item.location != YgoConstants.LOCATION_HAND ||
+                    ShouldKeepDefenderInHand(item.code) || CardDatabase.Get(item.code) is not { IsMonster: true, level: <= 4 } info ||
+                    !canUse(3, item)) continue;
+                int score = info.def + ((info.type & YgoConstants.TYPE_FLIP) != 0 ? 500 : 0);
+                if (score <= value) continue;
+                best = i;
+                value = score;
+            }
+            return best < 0 ? null : best;
+        }
+
+        internal static bool ShouldKeepDefenderInHand(uint code) =>
+            code is 19665973 or 18964575 || ProtectInHand.Contains(code) || ComboSearch.IsHandDisruption(code) ||
+            DuelDeckStrategy.IsExodiaPiece(code);
+
         internal static int? ChooseDefensiveSet(DuelSession duel, DuelPrompt prompt, SelectableCardItem summon,
             bool followupUnproven = false, bool compareWithBattle = false, bool lethalOnly = false)
         {

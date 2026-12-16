@@ -154,6 +154,7 @@ namespace YGOPortable.Editor
             VerifyRecoveryFinishWithSettableCards();
             VerifyInterruptedRestart();
             VerifyEndAgainstMultipleAttackers();
+            VerifyAdvancedCrystalBeasts();
             VerifyRecoveryPolicyBoundary();
             VerifyIncludedImsetyRecovery();
             VerifyDuelistPlans();
@@ -1098,6 +1099,53 @@ namespace YGOPortable.Editor
             duel.Players[0].mzone[1] = new LiveCardState { code = GeminiElf, position = YgoConstants.POS_FACEDOWN_DEFENSE };
             Require(DuelTactics.ChooseEmergencySet(duel, prompt, (_, _) => true) == null,
                 "A held defender triggered an empty-field emergency Set.");
+
+            duel.Players[0].mzone[1] = null;
+            duel.Players[0].lp = 8000;
+            rival.mzone[0].attack = 1300;
+            rival.mzone[1].position = YgoConstants.POS_FACEUP_DEFENSE;
+            prompt.mSetable[2] = new SelectableCardItem { code = 18847598, location = YgoConstants.LOCATION_HAND };
+            Require(DuelTactics.ChooseCoverSet(duel, prompt, (command, _) => command == 3) == 2 &&
+                Read(master.ComputeComboResponse(duel, prompt, 7)) == ((2 << 16) | 3),
+                "The AI passed with a free defender facing a second visible threat.");
+            Require(DuelTactics.ChooseCoverSet(duel, prompt, (_, c) => c.code != 18847598) == null,
+                "Nonlethal defense bypassed a rejected Set or spent a hand response.");
+            rival.mzone[1].position = YgoConstants.POS_FACEDOWN_DEFENSE;
+            Require(DuelTactics.ChooseCoverSet(duel, prompt, (_, _) => true) == null,
+                "A hidden card inflated the threat estimate.");
+            rival.mzone[0].attack = 2500;
+            prompt.mSetable.Add(new SelectableCardItem { code = 83445539, location = YgoConstants.LOCATION_HAND });
+            Require(DuelTactics.ChooseCoverSet(duel, prompt, (_, c) => c.code != 18847598) == 3,
+                "The AI declined to shield against a significant direct hit.");
+            duel.Players[0].mzone[1] = new LiveCardState { position = YgoConstants.POS_FACEDOWN_DEFENSE };
+            Require(DuelTactics.ChooseCoverSet(duel, prompt, (_, _) => true) == null,
+                "Cover defense spent a second monster while already protected.");
+        }
+
+        private static void VerifyAdvancedCrystalBeasts()
+        {
+            using var duel = new DuelSession();
+            var own = duel.Players[0];
+            var prompt = new DuelPrompt { messageType = YgoConstants.MSG_SELECT_IDLECMD, playerId = 0, canEp = true };
+            var bridge = new SelectableCardItem { code = 10938846, description = (10938846ul << 20) | 1 };
+            prompt.activatable.Add(new SelectableCardItem { code = 36795102, location = YgoConstants.LOCATION_SZONE });
+            Require(!SignatureTurnPlan.CanUseBridgeSearch(own, prompt, bridge),
+                "Bridge would destroy the only Crystal Beast before it could summon a defender.");
+            Require(!SignatureTurnPlan.CanNormalSummonCrystal(duel, 71620241) &&
+                SignatureTurnPlan.CanNormalSummonCrystal(duel, GeminiElf),
+                "The missing Field Spell check did not distinguish Advanced Crystal Beasts.");
+            var dark = new LiveCardState { code = 12644061, position = YgoConstants.POS_FACEDOWN_DEFENSE };
+            duel.Players[1].szone[YgoConstants.FIELD_ZONE_SEQUENCE] = dark;
+            Require(!SignatureTurnPlan.CanNormalSummonCrystal(duel, 71620241), "A hidden Field Spell enabled Pegasus.");
+            dark.position = YgoConstants.POS_FACEUP_ATTACK;
+            Require(SignatureTurnPlan.CanNormalSummonCrystal(duel, 71620241), "An active opposing Advanced Dark was ignored.");
+            own.mzone[0] = new LiveCardState { code = 18847598, position = YgoConstants.POS_FACEUP_ATTACK };
+            own.hand.Add(new LiveCardState { code = 79856792 });
+            Require(!SignatureTurnPlan.CanUseBridgeSearch(own, prompt, bridge),
+                "An Ultimate Crystal card in hand was counted as a replacement cost.");
+            own.hand.Add(new LiveCardState { code = 71620241 });
+            Require(SignatureTurnPlan.CanUseBridgeSearch(own, prompt, bridge),
+                "The Bridge search was blocked despite a spare Advanced Crystal Beast.");
         }
 
         private static void VerifyInterruptedRestart()

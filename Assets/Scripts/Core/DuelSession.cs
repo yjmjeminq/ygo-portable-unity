@@ -711,6 +711,9 @@ namespace YGOPortable.Core
             return copy;
         }
 
+        // Each new native search branch replays this many previous inputs.
+        internal int PlanningReplayLength => _planningResponses.Count;
+
         internal DuelSession ReplayForPlanning(Func<bool> expired)
         {
             foreach (var copy in ReplayForPlanning(expired, () => false))

@@ -420,6 +420,8 @@ namespace YGOPortable.AI
                 !DuelTactics.NeedsTributeProjection(session, prompt, item)) &&
             (command != 0 || projected || !UsesTacticalRules || (!ComboSearch.NeedsProvenNormalSummon(item.code) &&
                 (_comboSearch == null || !DuelTactics.RisksEndPhaseDestruction(session, prompt)))) &&
+            (command != 0 || !UsesTacticalRules || Difficulty != AIDifficulty.Master ||
+                SignatureTurnPlan.CanNormalSummonCrystal(session, item.code)) &&
             (command != 0 || !UsesTacticalRules || item.code != Kaibaman || CanRevealThreeBlueEyes(session, prompt.playerId)) &&
             (command is not (0 or 3) || !UsesTacticalRules || !DuelDeckStrategy.IsExodiaPiece(item.code) ||
                 DuelDeckStrategy.For(session, prompt.playerId) != DuelDeckStyle.Lock) &&
@@ -1089,6 +1091,8 @@ namespace YGOPortable.AI
                 for (int i = 0; i < p.mSetable.Count; i++)
                 {
                     if (UsesTacticalRules && !DuelDeckStrategy.CanFillMainMonsterZone(s, p, p.mSetable[i], setting: true)) continue;
+                    if (UsesTacticalRules && Difficulty == AIDifficulty.Master && !_comboProjection &&
+                        DuelTactics.ShouldKeepDefenderInHand(p.mSetable[i].code)) continue;
                     if (UsesTacticalRules && DuelDeckStrategy.IsExodiaPiece(p.mSetable[i].code) &&
                         MaxOpponentAtk(s, p.playerId) < s.Players[p.playerId].lp) continue;
                     var ci = CardDatabase.Get(p.mSetable[i].code);
@@ -1149,6 +1153,13 @@ namespace YGOPortable.AI
                 _usedLearnedRecovery = true;
                 _comboSearch?.ClearPreparedLine();
                 return EncodeIdleAction(session, prompt, restart & 0xffff, restart >> 16);
+            }
+            if (allowStabilization && !_comboProjection && UsesTacticalRules && Difficulty == AIDifficulty.Master &&
+                _actionsThisTurn < 48 && DuelTactics.ChooseCoverSet(session, prompt,
+                    (command, item) => CanUseMainAction(session, prompt, PlanLinks(session, prompt), command, item)) is int cover)
+            {
+                _comboSearch?.ClearPreparedLine();
+                return EncodeIdleAction(session, prompt, 3, cover);
             }
             return BitConverter.GetBytes(7);
         }
@@ -1248,6 +1259,7 @@ namespace YGOPortable.AI
         private bool CanActivate(DuelSession session, DuelPrompt prompt, SelectableCardItem item, bool projected = false) =>
             DuelAiPolicy.CanActivateRitual(session.Players[prompt.playerId], item) &&
             (!UsesTacticalRules ||
+                (Difficulty != AIDifficulty.Master || SignatureTurnPlan.CanUseBridgeSearch(session.Players[prompt.playerId], prompt, item)) &&
                 (!DuelAiPolicy.IsDrytronReleaseEffect(item.code) ||
                     DuelAiPolicy.CanSpendForDrytron(session.Players[prompt.playerId], item)) &&
                 (item.code != DuelTactics.Accesscode || item.description != (((ulong)DuelTactics.Accesscode << 20) | 1) ||
@@ -1669,6 +1681,9 @@ namespace YGOPortable.AI
                 DuelTactics.ChooseBattleTrickTarget(s, p) is int combatTarget && combatTarget >= 0)
                 return PackIndexList(new[] { combatTarget });
             uint effect = SelectionEffect(s, p);
+            if (UsesTacticalRules && Difficulty == AIDifficulty.Master &&
+                SignatureTurnPlan.ChooseCrystalSetup(s, p) is int crystal)
+                return PackIndexList(new[] { crystal });
             if (UsesTacticalRules && ChooseCyberDragonDuplicationCopies(s, p) is int[] duplicated)
                 return PackIndexList(duplicated);
             if (UsesTacticalRules && effect == DuelTactics.MeklordAssembly && p.candidates.Count > 0 && p.min == 1 && p.max == 1)

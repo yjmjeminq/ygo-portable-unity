@@ -862,6 +862,88 @@ namespace YGOPortable.AI
             return target;
         }
 
+        private const uint BridgeOfTheHeart = 10938846;
+        private const uint AdvancedDark = 12644061, CrystalRainbow = 36795102;
+
+        internal static bool CanNormalSummonCrystal(DuelSession session, uint code) =>
+            code is not (45236142 or 71620241 or 83575471 or 18847598 or 72843899 or 19963185 or 46358784) ||
+            HasAdvancedDark(session);
+
+        private static bool HasAdvancedDark(DuelSession session) => session.Players.Any(p =>
+            p.szone[YgoConstants.FIELD_ZONE_SEQUENCE] is { IsFaceUp: true, code: AdvancedDark });
+
+        internal static bool CanUseBridgeSearch(PlayerFieldSnapshot own, DuelPrompt prompt, SelectableCardItem item)
+        {
+            if (item.code != BridgeOfTheHeart || item.description != ((ulong)BridgeOfTheHeart << 20 | 1))
+                return true;
+            int bodies = own.mzone.Count(c => c != null);
+            if (bodies == 0)
+                return !prompt.activatable.Any(c => c.code == CrystalRainbow && c.location == YgoConstants.LOCATION_SZONE);
+            if (bodies > 1) return true;
+            // The search destroys a Crystal Beast, including Advanced Crystal Beasts
+            // (0x5034). An Ultimate Crystal monster (0x2034) is not a substitute.
+            bool Beast(LiveCardState card)
+            {
+                for (ulong sets = CardDatabase.Get(card.code)?.setcode ?? 0; sets != 0; sets >>= 16)
+                    if ((sets & 0x1fff) == 0x1034) return true;
+                return false;
+            }
+            return own.hand.Any(Beast) || own.szone.Any(c => c?.IsFaceUp == true && Beast(c));
+        }
+
+        // A Bridge of Salvation added to hand does not start a Crystal Beast line.
+        // Preserve Crystal Bond's two different names for the hand and the back row.
+        internal static int? ChooseCrystalSetup(DuelSession session, DuelPrompt prompt)
+        {
+            const uint awakening = 12877076, rainbowBridge = 63945693, bond = 9334391;
+            const uint eagle = 45236142, pegasus = 71620241;
+            const uint ruby = 83575471;
+            byte player = prompt.playerId;
+            if (prompt.messageType != YgoConstants.MSG_SELECT_CARD || prompt.min != 1 || prompt.max != 1 ||
+                session.SelectionChainLink is not { negated: false, code: awakening or rainbowBridge or bond or pegasus or BridgeOfTheHeart } link ||
+                link.triggerPlayer != player) return null;
+
+            var own = session.Players[player];
+            bool Holds(uint code) => own.hand.Any(c => c.code == code);
+            int? Find(uint code)
+            {
+                int i = prompt.candidates.FindIndex(c => c.controller == player && c.code == code &&
+                    (c.location == YgoConstants.LOCATION_DECK ||
+                     link.code == pegasus && c.location is YgoConstants.LOCATION_GRAVE or YgoConstants.LOCATION_REMOVED));
+                return i >= 0 ? i : null;
+            }
+            if (link.code == BridgeOfTheHeart)
+            {
+                if (prompt.SelectionHint != DuelTactics.Destroy || own.mzone.Count(c => c != null) != 1) return null;
+                int spare = prompt.candidates.FindIndex(c => c.controller == player &&
+                    c.location is YgoConstants.LOCATION_SZONE or YgoConstants.LOCATION_HAND);
+                return spare >= 0 ? spare : null;
+            }
+            if (link.code is awakening or rainbowBridge)
+            {
+                if (Holds(bond) || session.LastActivationTurn(player, bond, YgoConstants.LOCATION_SZONE) == session.TurnNumber)
+                    return null;
+                if (link.code == awakening && prompt.SelectionHint == ((ulong)awakening << 20 | 4) &&
+                    !Holds(rainbowBridge) && session.CountOwnDeckCopies(player, bond) > 0)
+                    return Find(rainbowBridge);
+                return link.code == rainbowBridge && prompt.SelectionHint == DuelTactics.AddToHand ? Find(bond) : null;
+            }
+
+            bool haveDark = Holds(AdvancedDark) || HasAdvancedDark(session);
+            if (link.code == bond && prompt.SelectionHint == DuelTactics.AddToHand)
+            {
+                if (!haveDark && !Holds(eagle) && session.CountOwnDeckCopies(player, AdvancedDark) > 0 &&
+                    Find(eagle) is int setup) return setup;
+                return !Holds(pegasus) ? Find(pegasus) : null;
+            }
+            if (prompt.SelectionHint != 527) return null;
+            // Ruby can bring back the other Advanced beasts only with their Field Spell.
+            if (haveDark && (link.code == pegasus || Holds(pegasus)) && Find(ruby) is int swarm)
+                return swarm;
+            if (!Holds(eagle) && !haveDark && !Holds(pegasus)) return null;
+            return Find(CrystalRainbow) ?? (haveDark ? Find(ruby) : null);
+        }
+
         internal static int? ChooseCard(DuelSession session, DuelPrompt prompt)
         {
             if (ChooseArmedDragonRecruit(session, prompt) is int armedDragon) return armedDragon;

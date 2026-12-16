@@ -530,6 +530,10 @@ namespace YGOPortable.Editor
                     throw new InvalidOperationException($"Opening hands changed in fixture {expected.matchup}/{expected.seed}, seat {seat}.");
         }
 
+        // Optional headless diagnostic. Every probe starts fresh at a recorded position.
+        // Only the recorded answer advances the duel, even if the candidate would play differently.
+        internal static Func<Pilot> ReplayProbe { get; set; }
+
         private static Match ReplayRecordedMatch(Match original, int inspectIndex, string alternateAnswer, bool auditBattle,
             Dictionary<int, PresetDeckInfo> decks, Func<int> nativeErrors)
         {
@@ -544,6 +548,17 @@ namespace YGOPortable.Editor
                 int step = next++;
                 if (step == inspectIndex) InspectReplayPrompt(duel, prompt, step, original.replay[step].answer);
                 var answer = ReadReplayResponse(duel, original.replay[step], step);
+                if (ReplayProbe != null && duel.TurnNumber >= 9 && prompt.messageType == YgoConstants.MSG_SELECT_IDLECMD)
+                {
+                    var probe = ReplayProbe();
+                    long start = Stopwatch.GetTimestamp();
+                    byte[] proposed = probe.Choose(duel, prompt);
+                    double ms = (Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency;
+                    if (!ReferenceEquals(prompt, duel.ActivePrompt))
+                        throw new InvalidOperationException("The timing probe advanced the recorded duel.");
+                    Console.Error.WriteLine(FormattableString.Invariant(
+                        $"PROBE|{original.matchup}|{original.seed}|{step}|{duel.TurnNumber}|{ms:F3}|{BitConverter.ToString(proposed)}|{BitConverter.ToString(answer)}"));
+                }
                 if (auditBattle) AiBattleProbe.Audit(duel, prompt, answer, step);
                 return answer;
             }, () => 0);
