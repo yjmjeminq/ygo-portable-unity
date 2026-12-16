@@ -13,7 +13,7 @@
 1. 사용할 수 있는 그림을 카드 ID와 같은 이름으로 저장한다. 예를 들어 `46985799.png`다. 확장자는 PNG, JPG, JPEG 중 하나를 쓴다. 같은 ID의 파일은 한 개만 두는 것을 권장한다.
 2. Windows에서는 `%USERPROFILE%\AppData\LocalLow\YGOPortable\Yu-Gi-Oh LOTD Portable\DuelVisuals\Illustrations` 바로 아래에 둔다. 게임을 다시 시작하면 반영된다.
 3. 기존 그림 또는 같은 카드의 다른 인쇄본이 우선한다. 해당 그림이 없으면 개인 그림을 읽고, 개인 그림도 없으면 자체 삽화나 공통 토큰 그림을 표시한다. 파일을 빼고 게임을 다시 시작하면 이전 표시 방식으로 돌아간다.
-4. 기존 전체 그림 ZIP을 만들 때도 `DuelVisuals/Illustrations`를 포함할 수 있다. 기존 설치 방식에 필요한 `cardart.pack`을 함께 넣어야 한다. 직접 넣은 그림을 먼저 읽고 이어서 설치한 ZIP 내부를 확인한다. iPhone 실기기 적용은 미검증이다.
+4. 전체 그림 ZIP에 개인 그림을 넣으려면 프로젝트 폴더에서 `python Tools/package_duel_visuals.py --include-illustrations`를 실행한다. 이 옵션을 주면 현재 폴더에 `DuelVisuals.zip`이 만들어진다. 기본 명령은 개인 그림을 제외한다. 설치용 ZIP에는 `cardart.pack`이 필요하다. 직접 넣은 그림을 먼저 읽고, 손상되었거나 없으면 같은 ID의 다른 파일과 설치한 ZIP 내부를 확인한다. iPhone 실기기 적용은 미검증이다.
 
 대조표를 열어 명시적으로 문서 링크를 누를 때만 외부 사이트가 열린다. 게임은 문서를 요청하거나 외부 이미지를 가져오지 않는다.
 

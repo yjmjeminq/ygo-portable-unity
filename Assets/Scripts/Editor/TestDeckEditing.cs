@@ -928,6 +928,7 @@ namespace YGOPortable.Editor
                     "Loose illustrations displaced a hidden card, affected another token, or failed to load.");
                 Require(DuelVisualsZipImport.IsVisualFile(new[] { "Illustrations", "46985799.PNG" }) &&
                     !DuelVisualsZipImport.IsVisualFile(new[] { "Illustrations", "0.jpg" }) &&
+                    !DuelVisualsZipImport.IsVisualFile(new[] { "Illustrations", "9995767.png" }) &&
                     !DuelVisualsZipImport.IsVisualFile(new[] { "Illustrations", "title.png" }) &&
                     !DuelVisualsZipImport.IsVisualFile(new[] { "Illustrations", "3129134.wav" }),
                     "The ZIP import filter did not enforce per-ID image names.");
@@ -998,11 +999,12 @@ namespace YGOPortable.Editor
                     Add("Illustrations/" + Path.GetFileName(tokenPath), tokenPath);
                 }
                 File.Delete(tokenPath);
+                File.WriteAllBytes(Path.Combine(personalDir, token + ".jpg"), new byte[] { 1, 2, 3, 4 });
                 DuelVisualsZipImport.Install(zipPath, save);
                 CardArtLoader.Initialize(streamingPath, save);
                 Require(CardArtLoader.GetArtSprite(token).texture.width == 14 &&
                     CardArtLoader.GetArtSprite(localOnly).texture.width == 8,
-                    "ZIP installation lost a personal token illustration or displaced indexed artwork.");
+                    "A damaged loose image hid a ZIP token illustration or displaced indexed artwork.");
                 Debug.Log("[VERIFY PERSONAL ART] Loose images, priority, fallback and ZIP installation passed.");
             }
             finally

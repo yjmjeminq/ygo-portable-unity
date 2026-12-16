@@ -47,7 +47,8 @@ namespace YGOPortable.Core
             new(MaxCacheCount);
         private static readonly LinkedList<(uint, int)> _lru = new();
         private static readonly Dictionary<(uint, int), int> _visibleArtwork = new();
-        private static readonly Dictionary<uint, string> PersonalFiles = new();
+        private static readonly Dictionary<uint, List<string>> PersonalFiles = new();
+        private const uint RetiredImperialCustomId = 9995767;
         internal const string IllustrationsFolder = "Illustrations";
         private static readonly Dictionary<string, Sprite> DuelVisualSprites = new(StringComparer.Ordinal);
         private static Sprite _fallbackArt;
@@ -130,7 +131,7 @@ namespace YGOPortable.Core
             string extension = Path.GetExtension(file).ToLowerInvariant();
             return extension is ".png" or ".jpg" or ".jpeg" &&
                 uint.TryParse(Path.GetFileNameWithoutExtension(file), System.Globalization.NumberStyles.None,
-                    System.Globalization.CultureInfo.InvariantCulture, out code) && code != 0;
+                    System.Globalization.CultureInfo.InvariantCulture, out code) && code != 0 && code != RetiredImperialCustomId;
         }
 
         private static void IndexPersonalFiles(string root)
@@ -143,8 +144,10 @@ namespace YGOPortable.Core
                 foreach (var file in Directory.EnumerateFiles(directory)
                     .OrderBy(path => path, StringComparer.Ordinal))
                 {
-                    if (TryIllustrationName(Path.GetFileName(file), out uint code))
-                        PersonalFiles.TryAdd(code, file);
+                    if (!TryIllustrationName(Path.GetFileName(file), out uint code)) continue;
+                    if (!PersonalFiles.TryGetValue(code, out var candidates))
+                        PersonalFiles[code] = candidates = new List<string>(1);
+                    candidates.Add(file);
                 }
             }
             catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
@@ -485,11 +488,17 @@ namespace YGOPortable.Core
             }
             // Per-ID images are only a substitute for missing art. A printed card and a token
             // made by its effect have different IDs, even when their titles are similar.
-            if (sprite == null && !fullFace && PersonalFiles.TryGetValue(code, out var path) &&
+            if (sprite == null && !fullFace && PersonalFiles.TryGetValue(code, out var candidates) &&
                 CardDatabase.Get(code) != null)
             {
-                sprite = LoadDuelVisualsSprite(path);
-                if (sprite == null) PersonalFiles.Remove(code);
+                // Ignore broken files until the next reload without masking a working alternative.
+                while (candidates.Count > 0)
+                {
+                    sprite = LoadDuelVisualsSprite(candidates[0]);
+                    if (sprite != null) break;
+                    candidates.RemoveAt(0);
+                }
+                if (candidates.Count == 0) PersonalFiles.Remove(code);
             }
             // Local illustrations share textures and must never enter the per-print LRU,
             // which owns (and destroys) a separate texture for each decoded image.
