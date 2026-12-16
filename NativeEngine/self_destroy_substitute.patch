@@ -1,0 +1,21 @@
+--- a/operations.cpp
++++ b/operations.cpp
+@@ -3965,5 +3965,17 @@
+             raise_single_event(pcard, nullptr, EVENT_DESTROY, pcard->current.reason_effect, pcard->current.reason, pcard->current.reason_player, 0, 0);
+         }
+-		adjust_instant();
++		// A continuous self-destruction can be replaced by an equipped card.
++		// Until SendTo disables that substitute, checking self-destruction here
++		// requeues the same pair ahead of the pending send indefinitely.
++		const bool pending_substitute = reason_player == PLAYER_SELFDES && reason_effect
++				&& reason_effect->code == EFFECT_SELF_DESTROY
++				&& std::any_of(targets->container.begin(), targets->container.end(),
++					[](card* target) { return (target->current.reason & REASON_REPLACE) != 0; });
++		if(pending_substitute) {
++			++infos.event_id;
++			adjust_disable_check_list();
++		} else {
++			adjust_instant();
++		}
+         process_single_event();
+         raise_event(targets->container, EVENT_DESTROY, reason_effect, reason, reason_player, 0, 0);
