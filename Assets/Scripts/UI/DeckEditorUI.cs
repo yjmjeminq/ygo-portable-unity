@@ -273,7 +273,8 @@ namespace YGOPortable.UI
 
             if (Input.GetKeyDown(KeyCode.Escape))
             {
-                ReturnToDeckPicker();
+                if (_relatedFilterCode != 0) ExitTrunkScope();
+                else ReturnToDeckPicker();
                 return;
             }
             if (!Input.GetKey(KeyCode.LeftControl) && !Input.GetKey(KeyCode.RightControl)) return;
@@ -547,7 +548,7 @@ namespace YGOPortable.UI
                 TextAnchor.MiddleCenter, Color.white, FontStyle.Bold);
             var showAll = DuelUiKit.CreateRect("ShowAll", caption, new Vector2(.012f, .10f), new Vector2(.221f, .90f),
                 Vector2.zero, Vector2.zero);
-            _showAllCards = DeckEditorStyle.Button(showAll, "Button", "전체 카드", ExitTrunkScope, 13);
+            _showAllCards = DeckEditorStyle.Button(showAll, "Button", "전체 카드", ExitTrunkScope, _mobileLayout ? 19 : 13);
             var count = DuelUiKit.CreateRect("Total", caption, new Vector2(_mobileLayout ? .61f : .70f, 0f), new Vector2(.989f, 1f),
                 Vector2.zero, Vector2.zero);
             _trunkCountText = DuelUiKit.AddFittedText(count, "Count", "", 17, 12, TextAnchor.MiddleRight, Color.white, FontStyle.Bold);
@@ -600,6 +601,7 @@ namespace YGOPortable.UI
             DeckEditorStyle.Button(archetype, "Button", "카드군 검색", OpenArchetypeSearch, 15);
 
             BuildQuickFilters(col, insideLeft, insideRight);
+            BuildRelationBar(col, insideLeft, insideRight);
 
             var scrollHolder = DuelUiKit.CreateRect("TrunkScrollHolder", col,
                 new Vector2(0f, .081f), new Vector2(1f, .686f), insideLeft, insideRight);
@@ -666,6 +668,7 @@ namespace YGOPortable.UI
                 var hit = DuelUiKit.AddImage(slot.gameObject, DuelUiKit.WhiteSprite, Color.clear);
                 var card = CreatePrintedDeckCard(DuelUiKit.FillRect("CardInset", slot, GridCardInset), "Card");
                 DeckCardVisualMotion.Bind(card, hit);
+                AddRelationBadge(slot);
                 var countBox = DuelUiKit.CreateRect("Copies", slot, new Vector2(0.24f, 0.032f), new Vector2(0.76f, 0.215f),
                     Vector2.zero, Vector2.zero);
                 DuelUiKit.AddImage(countBox.gameObject, DuelUiKit.WhiteSprite, TrunkCountBadgeColor, false, false);
@@ -880,7 +883,10 @@ namespace YGOPortable.UI
         private void SetTrunkSource(uint relatedCode = 0, ArchetypeInfo archetype = null)
         {
             CloseDetailedSearch();
-            _relatedFilterCode = relatedCode;
+            if (relatedCode == 0) _previousPages.Clear();
+            else if (_relatedFilterCode == 0 || DeckGroupKey(_relatedFilterCode) != DeckGroupKey(relatedCode))
+                RememberTrunkPage();
+            SetRelationSource(relatedCode);
             _activeArchetypeFilter = archetype;
             ClearTrunkFilterValues();
         }
@@ -888,7 +894,8 @@ namespace YGOPortable.UI
         private void ResetTrunkFilters()
         {
             _trunkOwnedOnly = null;
-            _relatedFilterCode = 0;
+            _previousPages.Clear();
+            SetRelationSource(0);
             _activeArchetypeFilter = null;
             ClearTrunkFilterValues();
         }
@@ -916,9 +923,10 @@ namespace YGOPortable.UI
 
         private void ExitTrunkScope()
         {
+            if (RestoreTrunkPage()) return;
             if (_relatedFilterCode != 0 && _sortFilter.value == 0)
                 _sortFilter.SetValueWithoutNotify(DefaultTrunkSort);
-            _relatedFilterCode = 0;
+            SetRelationSource(0);
             _activeArchetypeFilter = null;
             RefreshTrunkFilter();
         }
@@ -933,6 +941,7 @@ namespace YGOPortable.UI
             UpdateDetailedSearchButton();
 
             IEnumerable<CardInfo> source = CardDatabase.AllCards;
+            RefreshRelationBar();
             _showAllCards.transform.parent.gameObject.SetActive(_activeArchetypeFilter != null || _relatedFilterCode != 0);
             _trunkHeading.text = "보관함";
             _trunkHeading.color = DeckEditorStyle.Cyan;
@@ -946,17 +955,18 @@ namespace YGOPortable.UI
             }
             else if (_relatedFilterCode != 0)
             {
-                var related = CardDatabase.GetRelatedCards(_relatedFilterCode);
-                source = related.Prepend(CardDatabase.Get(_relatedFilterCode));
-                _trunkHeading.text = $"관련 카드 · {CardDatabase.GetName(_relatedFilterCode)}";
+                source = RelatedResults();
+                _trunkHeading.text = CardDatabase.GetName(_relatedFilterCode);
                 _trunkHeading.color = DuelUiKit.GoldAccent;
             }
 
             bool explicitOwnership = _trunkCollectionFilters.Selection.Ownership != 0;
             bool ownedOnly = !explicitOwnership && TrunkShowsOwnedOnly;
             _trunkOwnershipToggle.interactable = CollectionProgress.Initialized;
-            _trunkOwnershipToggle.GetComponentInChildren<Text>().text = explicitOwnership ? "보유 필터 적용" :
+            var ownershipLabel = _trunkOwnershipToggle.GetComponentInChildren<Text>(true);
+            ownershipLabel.text = explicitOwnership ? "보유 필터 적용" :
                 ownedOnly ? "보유 카드만" : "미보유 포함";
+            if (_mobileLayout) ownershipLabel.color = ownedOnly || explicitOwnership ? DeckEditorStyle.Cyan : Color.white;
             uint.TryParse(_searchInp.text, out uint searchedCode);
             var seen = new HashSet<uint>();
             foreach (var card in source)
@@ -989,6 +999,9 @@ namespace YGOPortable.UI
             _trunkCountText.text = CollectionProgress.Initialized ? $"{_trunkResults.Count:N0}종" : $"{_trunkResults.Count:N0}장";
             _noTrunkResults.text = ownedOnly
                 ? "조건에 맞는 보유 카드가 없습니다." : "조건에 맞는 카드가 없습니다.";
+            if (_relatedFilterCode != 0 && !ownedOnly && _trunkResults.Count == 0)
+                _noTrunkResults.text = _relationTab == RelationTab.Partners && _partners.Count == 0
+                    ? "함께 사용한 예시 덱 기록이 없습니다." : "조건에 맞는 연관 카드가 없습니다.";
             _noTrunkResults.gameObject.SetActive(_trunkResults.Count == 0);
             _padIndices[(int)PadArea.Trunk] = 0;
             ResizeTrunkGrid(true);
@@ -1097,6 +1110,7 @@ namespace YGOPortable.UI
                     count.text = copies.ToString();
                     count.color = Color.white;
                 }
+                BindRelationBadge(i, code, (RectTransform)countBox);
                 trigger.CardCodeGetter = () => code;
                 trigger.IndexGetter = () => index;
                 trigger.OnPointerEnterAction = () => SetMouseCardVisual(rect, code);
@@ -1195,7 +1209,7 @@ namespace YGOPortable.UI
                     return;
                 }
                 SelectMobileCard(code, trigger.SourceType);
-                OpenExpandedDeckCard(code);
+                if (!_quickEdit) OpenExpandedDeckCard(code);
             };
             trigger.OnRightClick = () =>
             {
@@ -1203,7 +1217,12 @@ namespace YGOPortable.UI
                 ShowDeckCardActions(rect, trigger.SourceType, index, code);
             };
             trigger.OnTouchClick = _mobileLayout ? trigger.OnLeftClick : trigger.OnRightClick;
-            trigger.OnTouchHold = trigger.OnTouchClick;
+            trigger.OnTouchHold = !_mobileLayout ? trigger.OnTouchClick : () =>
+            {
+                FocusCard();
+                SelectMobileCard(code, trigger.SourceType);
+                OpenExpandedDeckCard(code);
+            };
         }
 
         private void HandleCardDrop(DragContext context)

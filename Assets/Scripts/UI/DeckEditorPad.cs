@@ -75,7 +75,7 @@ namespace YGOPortable.UI
             ClearCardVisual(ref _padVisualSlot);
             _trunkPadScrollTarget = null;
             _deckHelpLabel.text = _mobileLayout
-                ? "카드 탭  상세 보기    카드 조작  추가·이동·제거"
+                ? MobileTouchHelp
                 : MouseHelp;
             _padMousePoint = Input.mousePosition;
         }
@@ -472,7 +472,7 @@ namespace YGOPortable.UI
                 scopedTrunk ? "우스틱 설명   B 전체 카드" : "우스틱 설명   B 뒤로";
             var reorder = CurrentPadDeck != DragSourceType.None ? "   R스틱 클릭 순서" : "";
             string menu = area == PadArea.Trunk ? "Menu/+ 조회" : "Menu/+ 저장";
-            string related = area == PadArea.Controls ? "" : relatedList ? "   R2/ZR/RT 전체 카드" : "   R2/ZR/RT 관련 카드";
+            string related = area == PadArea.Controls ? "" : relatedList ? "   R2/ZR/RT 이전 목록" : "   R2/ZR/RT 관련 카드";
             string sortHelp = area == PadArea.Main ? "X 메인 정렬" : "X 보관함 정렬";
             _deckHelpLabel.text = $"{actions}{reorder}   {sortHelp}   Y 검색{related}   LB/RB 영역   {menu}   {PadFilterResetHelp}   {back}";
         }

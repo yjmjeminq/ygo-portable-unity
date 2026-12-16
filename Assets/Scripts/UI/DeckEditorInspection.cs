@@ -89,8 +89,9 @@ namespace YGOPortable.UI
             _expandedDeckScroll.scrollSensitivity = 49f;
             _expandedDeckScroll.verticalScrollbar = AddDeckScrollbar(rules);
             _expandedDeckScroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
-            DeckButton(_expandedDeckPanel, "Related", _mobileLayout ? "연관 카드 바로 보기" : "연관 카드 검색",
-                rulesLeft, .073f, .71f, .207f, () =>
+            var related = DeckButton(_expandedDeckPanel, "Related", _mobileLayout ? "연관 카드" : "연관 카드 검색",
+                _mobileLayout ? .655f : rulesLeft, _mobileLayout ? .044f : .073f,
+                _mobileLayout ? .802f : .71f, _mobileLayout ? .2f : .207f, () =>
                 {
                     uint code = _expandedDeckCode;
                     CloseExpandedDeckCard();
@@ -103,8 +104,10 @@ namespace YGOPortable.UI
                     }
                 }, accent: _mobileLayout, fontSize: _mobileLayout ? 24 : 18);
             if (_mobileLayout)
-                DeckButton(_expandedDeckPanel, "Operations", "카드 조작", .737f, .073f, .952f, .207f,
-                    OpenMobileCardActions, fontSize: 23);
+            {
+                DeckEditorStyle.StudioButton(related, true);
+                BuildTouchControls(_expandedDeckPanel);
+            }
             overlay.gameObject.SetActive(false);
         }
 
@@ -117,12 +120,22 @@ namespace YGOPortable.UI
             _expandedDeckReturnFocus = EventSystem.current?.currentSelectedGameObject;
             _padUi.Clear();
             _padCardFocus.Hide();
+            ShowExpandedDeckContent(card);
+            _inspectorSlide = 0f;
+            UpdateExpandedDeckCard(0f);
+            DeckPadUi.LimitKeyboardNavigation(_expandedDeckOverlay);
+            EventSystem.current?.SetSelectedGameObject(_expandedDeckClose.gameObject);
+        }
+
+        private void ShowExpandedDeckContent(CardInfo card)
+        {
+            uint code = card.code;
             InspectCard(code);
             _expandedDeckCode = code;
             if (_mobileLayout && _mobileSelectedCode != code)
                 SelectMobileCard(code, CurrentPadDeck == DragSourceType.None ? DragSourceType.Trunk : CurrentPadDeck);
             _expandedDeckName.text = card.name;
-            _expandedDeckStats.text = card.FormatStatsLineKR();
+            _expandedDeckStats.text = _mobileLayout ? InspectorStats(card).Replace("\n", "  ·  ") : card.FormatStatsLineKR();
             _expandedDeckDescription.text = card.desc;
             _expandedDeckOverlay.SetAsLastSibling();
             _expandedDeckOverlay.gameObject.SetActive(true);
@@ -131,10 +144,6 @@ namespace YGOPortable.UI
             _expandedDeckScroll.StopMovement();
             _expandedDeckScroll.content.anchoredPosition = Vector2.zero;
             UpdateDeckScrollbar(_expandedDeckScroll);
-            _inspectorSlide = 0f;
-            UpdateExpandedDeckCard(0f);
-            DeckPadUi.LimitKeyboardNavigation(_expandedDeckOverlay);
-            EventSystem.current?.SetSelectedGameObject(_expandedDeckClose.gameObject);
         }
 
         private void RefreshExpandedDeckArtwork()
@@ -145,6 +154,7 @@ namespace YGOPortable.UI
             _expandedDeckArt.SetDeckCard(code, appearance);
             var choices = CardArtLoader.GetSelectableArtwork(code, appearance.overframe);
             _expandedDeckArtwork.gameObject.SetActive(choices.Length > 1);
+            if (_mobileLayout) RefreshMobileCardSelection();
             if (choices.Length > 1)
                 _expandedDeckArtworkLabel.text = $"일러스트 변경 · {CardArtLoader.ArtworkChoiceIndex(code, choices, appearance.ArtworkVariant) + 1}/{choices.Length}";
         }

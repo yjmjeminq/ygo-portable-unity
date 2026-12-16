@@ -23,6 +23,7 @@ namespace YGOPortable.Editor
             CardDatabase.Load(assets);
             CardArtLoader.Initialize(assets);
             DeckRepository.Load(assets, Path.Combine(root, "profiles", Guid.NewGuid().ToString("N")), seedDefaultDecks: false);
+            CollectionProgress.Load(Path.Combine(root, "profiles", Guid.NewGuid().ToString("N")));
             CollectionProgress.AllDeckCardsAvailable = true;
             var events = new GameObject("Deck input", typeof(EventSystem)).GetComponent<EventSystem>();
             if (EventSystem.current == null)
@@ -38,6 +39,7 @@ namespace YGOPortable.Editor
             {
                 Capture(root, false, 1600, 900);
                 Capture(root, true, 1950, 900);
+                Capture(root, true, 1766, 815);
                 Capture(root, false, 1280, 720);
                 Capture(root, true, 1200, 900);
                 DeckRepository.Load(assets, Path.Combine(root, "profiles", Guid.NewGuid().ToString("N")), seedDefaultDecks: false);
@@ -65,6 +67,12 @@ namespace YGOPortable.Editor
                 canvas.worldCamera = camera;
                 canvas.gameObject.layer = 31;
                 var editor = new DeckEditorUI(null, canvas.transform, mobile);
+                if (width == 1766)
+                {
+                    editor.Root.GetComponentInChildren<MobileSafeArea>(true).Reflow(new Rect(110, 41, 1546, 774),
+                        new Vector2Int(width, height));
+                    Canvas.ForceUpdateCanvases();
+                }
                 editor.Open();
                 bool empty = DeckRepository.UserDecks.Count == 0;
                 Draw(empty ? "no-decks" : "library");
@@ -79,6 +87,57 @@ namespace YGOPortable.Editor
                 typeof(DeckEditorUI).GetMethod("InspectCard", BindingFlags.Instance | BindingFlags.NonPublic)
                     .Invoke(editor, new object[] { 9753964u });
                 Draw("editor");
+                if (mobile && width >= 1750)
+                {
+                    const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                    void Call(string method, params object[] values) =>
+                        typeof(DeckEditorUI).GetMethod(method, flags).Invoke(editor, values);
+                    T Member<T>(string name) => (T)typeof(DeckEditorUI).GetField(name, flags).GetValue(editor);
+                    var details = Member<RectTransform>("_expandedDeckPanel");
+                    var slots = Member<RectTransform>("_extraDeckSlotGrid");
+                    var tile = slots.GetComponentsInChildren<CardDragTrigger>().First(trigger =>
+                        trigger.CardCodeGetter?.Invoke() == 70902743u || trigger.CardCodeGetter?.Invoke() == 9753964u);
+                    var touch = new PointerEventData(EventSystem.current) { pointerId = 0 };
+                    tile.OnPointerDown(touch);
+                    tile.OnPointerUp(touch);
+                    tile.OnPointerClick(touch);
+                    Call("UpdateExpandedDeckCard", .4f);
+                    Draw("phone-card");
+                    details.Find("Related/Button").GetComponent<Button>().onClick.Invoke();
+                    Draw("phone-related");
+                    var tabs = Member<RectTransform>("_relationBar");
+                    var pool = Member<System.Collections.Generic.List<(RectTransform rt, CompositeCardView card, Text count, CardDragTrigger trigger)>>("_trunkPool");
+                    void TapResult(int i)
+                    {
+                        var tap = pool[i].trigger;
+                        tap.OnPointerDown(touch);
+                        tap.OnPointerUp(touch);
+                        tap.OnPointerClick(touch);
+                        Call("UpdateExpandedDeckCard", .4f);
+                    }
+                    TapResult(1);
+                    Draw("phone-reason");
+                    var swipe = details.Find("Artwork/Swipe").GetComponent<DeckCardSwipe>();
+                    var pointer = new PointerEventData(EventSystem.current)
+                        { pointerId = 0, pressPosition = new Vector2(550f, 350f), position = new Vector2(250f, 352f) };
+                    swipe.OnEndDrag(pointer);
+                    if (Member<uint>("_expandedDeckCode") != pool[2].card.CurrentCode)
+                        throw new InvalidOperationException("Swiping did not advance the selected result.");
+                    Draw("phone-next");
+                    Member<Button>("_expandedDeckClose").onClick.Invoke();
+                    tabs.Find("Partners/Button").GetComponent<Button>().onClick.Invoke();
+                    Member<Button>("_quickEditButton").onClick.Invoke();
+                    TapResult(0);
+                    Draw("phone-partners");
+                    foreach (uint code in new uint[] { 46986414, 89631139, 70902743, 44508094, 56733747, 9674034, 41721210, 74665150, 213326, 2347477, 63060238 })
+                    {
+                        var clock = System.Diagnostics.Stopwatch.StartNew();
+                        Call("FilterRelatedCards", code);
+                        var found = Member<System.Collections.Generic.List<CardInfo>>("_trunkResults");
+                        Debug.Log($"[RELATED SAMPLE] {CardDatabase.GetName(code)} {found.Count} ({clock.ElapsedMilliseconds}ms) " +
+                            string.Join(", ", found.Take(10).Select(c => c.name)));
+                    }
+                }
                 editor.Close();
 
                 void Draw(string name)

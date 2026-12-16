@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -226,7 +227,14 @@ namespace YGOPortable.UI
 
             void RefreshAppearanceMenu(Button focus)
             {
-                uint selected = source == DragSourceType.Trunk ? _trunkResults[index].code : _inspectedCode;
+                // The bottom selection can outlive its result when the player changes a filter.
+                uint selected = _inspectedCode;
+                if (source == DragSourceType.Trunk)
+                {
+                    uint key = DeckGroupKey(code);
+                    index = _trunkResults.FindIndex(item => DeckGroupKey(item.code) == key);
+                    selected = index >= 0 ? _trunkResults[index].code : _trunkPrintChoices.GetValueOrDefault(key, code);
+                }
                 ShowDeckCardActions(anchor, source, index, selected);
                 if (focus.isActiveAndEnabled && focus.IsInteractable())
                     EventSystem.current?.SetSelectedGameObject(focus.gameObject);

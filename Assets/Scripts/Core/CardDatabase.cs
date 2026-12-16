@@ -89,7 +89,7 @@ namespace YGOPortable.Core
         public int TotalUniqueCount => coreCards.Count + supportCards.Count;
     }
 
-    public static class CardDatabase
+    public static partial class CardDatabase
     {
         private const int DescriptionIndexBits = 20;
         private const ulong DescriptionIndexMask = (1UL << DescriptionIndexBits) - 1;
@@ -813,8 +813,7 @@ namespace YGOPortable.Core
             LoadDeckEffectCategories(streamingAssetsPath);
             LoadDuelEffectLabels(streamingAssetsPath);
             IndexDeckPrintings();
-            _relatedCache.Clear();
-            _quotedCardNames = null;
+            _relations = null;
             _archetypes = null;
             Debug.Log($"[CardDatabase] Loaded {_allCards.Count} KR cards.");
         }
@@ -847,8 +846,6 @@ namespace YGOPortable.Core
             }
         }
 
-        private static readonly Dictionary<uint, List<CardInfo>> _relatedCache = new Dictionary<uint, List<CardInfo>>();
-        private static Dictionary<uint, HashSet<string>> _quotedCardNames;
         private static readonly Regex RelatedNameQuotes = new(
             @"""(?<name>[^""\r\n]+)""|“(?<name>[^”\r\n]+)”|「(?<name>[^」\r\n]+)」|『(?<name>[^』\r\n]+)』",
             RegexOptions.Compiled | RegexOptions.CultureInvariant);
@@ -880,69 +877,6 @@ namespace YGOPortable.Core
                 }
             }
             return res;
-        }
-
-        public static List<CardInfo> GetRelatedCards(uint code)
-        {
-            if (code == 0) return new List<CardInfo>();
-            if (_relatedCache.TryGetValue(code, out var cached)) return cached;
-
-            var target = Get(code);
-            if (target == null || _allCards == null) return new List<CardInfo>();
-
-            _quotedCardNames ??= IndexQuotedCardNames();
-            string targetName = StripRuby(target.name);
-            bool snakeEyeFamily = IsSnakeEyeFamily(targetName);
-            var targetSetcodes = ExtractSetcodes(target.setcode);
-            _quotedCardNames.TryGetValue(code, out var descKeywords);
-            var results = new List<CardInfo>();
-            var family = new List<CardInfo>();
-            var named = new List<CardInfo>();
-
-            foreach (var c in _allCards)
-            {
-                if (c.code == code || (c.type & YgoConstants.TYPE_TOKEN) != 0) continue;
-
-                if (targetSetcodes.Count > 0 && c.setcode != 0 && targetSetcodes.Overlaps(ExtractSetcodes(c.setcode)))
-                {
-                    results.Add(c);
-                    continue;
-                }
-
-                string otherName = StripRuby(c.name);
-                if (snakeEyeFamily && IsSnakeEyeFamily(otherName))
-                {
-                    family.Add(c);
-                    continue;
-                }
-
-                if (descKeywords?.Contains(otherName) == true ||
-                    (_quotedCardNames.TryGetValue(c.code, out var references) && references.Contains(targetName)))
-                    named.Add(c);
-            }
-
-            results.AddRange(family);
-            results.AddRange(named);
-            _relatedCache[code] = results;
-            return results;
-        }
-
-        private static Dictionary<uint, HashSet<string>> IndexQuotedCardNames()
-        {
-            var index = new Dictionary<uint, HashSet<string>>();
-            foreach (var card in _allCards)
-            {
-                if (string.IsNullOrEmpty(card.desc) || (card.type & YgoConstants.TYPE_TOKEN) != 0) continue;
-                foreach (Match match in RelatedNameQuotes.Matches(card.desc))
-                {
-                    string term = StripRuby(match.Groups["name"].Value);
-                    if (term.Length < 2 || GenericKeywordsBlacklist.Contains(term)) continue;
-                    if (!index.TryGetValue(card.code, out var terms))
-                        index.Add(card.code, terms = new HashSet<string>(StringComparer.OrdinalIgnoreCase));
-                    terms.Add(term);
-                }
-            }
-            return index;
         }
 
         private static bool IsSnakeEyeFamily(string name) =>

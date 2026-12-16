@@ -163,6 +163,54 @@ namespace YGOPortable.Editor
             Debug.Log("[VERIFY DECK BADGES] Card details and race, attribute and subtype filters passed.");
         }
 
+        private static void VerifyRelationTabs(DeckEditorUI editor, List<CardInfo> trunk)
+        {
+            var tabs = Field<RectTransform>(editor, "_relationBar");
+            var back = Field<Button>(editor, "_showAllCards");
+            var query = Field<InputField>(editor, "_searchInp");
+            var sort = Field<Dropdown>(editor, "_sortFilter");
+            var scroll = Field<ScrollRect>(editor, "_trunkScroll");
+            void Tab(string name) => tabs.Find(name + "/Button").GetComponent<Button>().onClick.Invoke();
+            bool Has(uint code) => trunk.Any(card => CardDatabase.GetDeckPrintingKey(card.code) == code);
+            query.text = "드래곤";
+            sort.value = 1;
+            scroll.verticalNormalizedPosition = .45f;
+            int length = trunk.Count;
+            Call(editor, "FilterRelatedCards", 56733747u);
+            Require(trunk.Count >= 3 && trunk[1].code == 89943723 && trunk.Take(9).Any(c => c.code == 35809262),
+                "Named Neos and the Wingman material group were not promoted.");
+            Tab("Named");
+            Require(Has(89943723) && !Has(35809262), "Named material and quoted family were mixed.");
+            Call(editor, "FilterRelatedCards", 70902743u);
+            Tab("Partners");
+            Require(trunk.Count > 0 && !Has(70902743) && !Has(Pot) && !Has(Ash),
+                "Recipe co-occurrence included a staple or the source itself.");
+            var partners = Field<Dictionary<uint, int>>(editor, "_partners");
+            Require(trunk.All(card => partners[CardDatabase.GetDeckPrintingKey(card.code)] > 0),
+                "A card without a matching recipe leaked into the partners list.");
+            back.onClick.Invoke();
+            Require(Has(89943723) && !Has(35809262), "Back did not return to the direct mention tab.");
+            back.onClick.Invoke();
+            Require(trunk.Count == length && sort.value == 1 && query.text == "드래곤" &&
+                Mathf.Abs(scroll.verticalNormalizedPosition - .45f) < .01f, "Back lost the original search, sorting or scroll.");
+            Call(editor, "FilterRelatedCards", 213326u);
+            Require(trunk.Count > 6 && trunk.Skip(1).Take(5).All(c => c.IsMonster && !c.IsExtra),
+                "A search from the Main Deck put Extra Deck monsters first.");
+            Tab("Group");
+            Require(Has(89943723) && Has(35809262), "An untagged search spell missed its named family.");
+            Call(editor, "FilterRelatedCards", 2347477u);
+            Tab("Group");
+            Require(Has(74665150), "Micro Coder missed a Code Talker member.");
+            Call(editor, "FilterRelatedCards", 63060238u);
+            Tab("Named");
+            Require(Has(24094653), "An explicit single copy of Polymerization was omitted.");
+            Call(editor, "FilterRelatedCards", 70369116u);
+            Tab("Named");
+            Require(!Has(24094653), "A generic Fusion spell clause became a specific name.");
+            Call(editor, "ResetTrunkFilters");
+            Debug.Log("[VERIFY RELATIONS] Direct materials, quoted support, partners, nested history and search restoration passed.");
+        }
+
         private static void VerifyQuickSearch(DeckEditorUI editor)
         {
             var trunk = Field<List<CardInfo>>(editor, "_trunkResults");
@@ -194,6 +242,7 @@ namespace YGOPortable.Editor
                 "Snake-Eye scope missed Diabellstar, Sinful Spoils or other Snake-Eye cards.");
 
             Call(editor, "ResetTrunkFilters");
+            VerifyRelationTabs(editor, trunk);
             var chips = Field<Button[]>(editor, "_quickFilterButtons");
             chips[1].onClick.Invoke();
             Require(new[] { Ash, 23434538u, 10045474u, 97268402u, 27204311u }.All(code => trunk.Any(card => card.code == code)) &&
@@ -491,6 +540,7 @@ namespace YGOPortable.Editor
             Require(extraGrid.gameObject.activeInHierarchy, "The Extra Deck could not be reopened.");
             var canvas = (RectTransform)editor.Root.transform.parent;
             VerifyMobileOverview(editor, canvas, layout, safe, new Rect(92, 22, 1150, 698), new Vector2Int(1334, 750));
+            VerifyMobileOverview(editor, canvas, layout, safe, new Rect(110, 41, 1546, 774), new Vector2Int(1766, 815));
             VerifyMobileOverview(editor, canvas, layout, safe, new Rect(0, 0, 1600, 900), new Vector2Int(1600, 900));
             VerifyMobileOverview(editor, canvas, layout, safe, area, new Vector2Int(1600, 900));
             Canvas.ForceUpdateCanvases();
@@ -585,7 +635,28 @@ namespace YGOPortable.Editor
                 Field<DragSourceType>(editor, "_mobileSelectedSource") == DragSourceType.Trunk &&
                 deck.main.Count == 0 && tile.count.text == available,
                 "A trunk tap changed deck ownership instead of opening card details.");
+            var minus = Field<Button>(editor, "_sheetMinus");
+            var plus = Field<Button>(editor, "_sheetPlus");
+            Require(plus.interactable && !minus.interactable, "An empty deck should only allow adding.");
+            plus.onClick.Invoke();
+            Require(sheet.gameObject.activeSelf && deck.main.SequenceEqual(new[] { Magician }) &&
+                Field<Text>(editor, "_sheetCount").text.Contains("1장"), "Sheet plus lost the count or closed the card.");
+            deck.side.AddRange(new[] { Magician, Magician });
+            Call(editor, "RefreshDeckGrids");
+            Require(!plus.interactable && !Field<Button[]>(editor, "_mobileQuantity")[1].interactable,
+                "Side deck copies did not disable excessive quantity targets.");
+            deck.side.Clear();
+            minus.onClick.Invoke();
+            Require(!minus.interactable && deck.main.Count == 0, "Sheet minus did not remove its selected copy.");
             close.onClick.Invoke();
+            var quick = Field<Button>(editor, "_quickEditButton");
+            quick.onClick.Invoke();
+            Tap(tile.trigger);
+            Require(!sheet.gameObject.activeSelf && deck.main.Count == 0, "A quick tap must only select.");
+            tile.trigger.OnTouchHold();
+            Require(sheet.gameObject.activeSelf && deck.main.Count == 0, "Long press in quick mode lost the details.");
+            close.onClick.Invoke();
+            quick.onClick.Invoke();
             Tap(tile.trigger);
             operations.onClick.Invoke();
             Require(actions.activeInHierarchy && deck.main.Count == 0, "Opening trunk operations changed the deck.");
@@ -633,6 +704,21 @@ namespace YGOPortable.Editor
                 Field<Text>(editor, "_mobileTrunkSort").text == "기본순",
                 "Related-card search did not filter the trunk while leaving the deck visible.");
 
+            Tap(pool[0].trigger);
+            uint next = results[1].code;
+            var swipe = panel.Find("Artwork/Swipe").GetComponent<DeckCardSwipe>();
+            finger.pressPosition = finger.position;
+            finger.position += new Vector2(-12, 270);
+            swipe.OnEndDrag(finger);
+            Require(Field<uint>(editor, "_expandedDeckCode") == Magician, "A vertical gesture advanced the card.");
+            finger.position = finger.pressPosition + new Vector2(-350, 12);
+            swipe.OnEndDrag(finger);
+            Require(Field<uint>(editor, "_expandedDeckCode") == next &&
+                Field<uint>(editor, "_mobileSelectedCode") == next && deck.main.Count == 1,
+                "Horizontal swipe lost the current result or edited the deck.");
+            close.onClick.Invoke();
+            Field<Button>(editor, "_showAllCards").onClick.Invoke();
+            Require(search.text == Magician.ToString(), "The mobile Back button did not restore the typed query.");
             deck.main.Clear();
             deck.main.AddRange(new[] { Pot, Magician, Ash, MirrorForce, Excel, Diabellstar });
             var expected = DeckMainSorter.Order(deck.main, DeckMainSortMode.Frame);
@@ -651,6 +737,11 @@ namespace YGOPortable.Editor
             Require(Field<RectTransform>(editor, "_deckDrawOverlay").gameObject.activeInHierarchy &&
                 hand.Count(button => button.gameObject.activeInHierarchy) == 5, "The top draw button did not show five cards.");
             var firstHand = Field<uint[]>(editor, "_openingHand");
+            hand[0].onClick.Invoke();
+            Require(sheet.gameObject.activeSelf && !minus.gameObject.activeInHierarchy &&
+                !plus.gameObject.activeInHierarchy && !operations.gameObject.activeInHierarchy,
+                "Test draw must remain read-only.");
+            close.onClick.Invoke();
             Field<Button>(editor, "_redrawButton").onClick.Invoke();
             Require(!ReferenceEquals(firstHand, Field<uint[]>(editor, "_openingHand")) &&
                 hand.Count(button => button.gameObject.activeInHierarchy) == 5, "The mobile first-hand tool did not redraw.");
@@ -676,6 +767,9 @@ namespace YGOPortable.Editor
             float leftOfDeck = safe.InverseTransformPoint(deckPane.TransformPoint(new Vector3(deckPane.rect.xMin, 0f))).x;
             Require(rightOfTrunk < leftOfDeck && trunkPane.gameObject.activeInHierarchy && deckPane.gameObject.activeInHierarchy,
                 $"{display} did not fit both mobile panes side by side.");
+            var side = Field<RectTransform>(editor, "_sideGridRect");
+            float sideBottom = deckPane.InverseTransformPoint(side.TransformPoint(new Vector3(0f, side.rect.yMin))).y;
+            Require(sideBottom >= deckPane.rect.yMin, $"{display} side deck crossed the lower edge.");
             Require(trunkColumns >= 4 && rows >= 2 && mainColumns >= 7 &&
                 Field<int>(editor, "_mainVisibleRows") == 3 && Field<int>(editor, "_extraVisibleRows") == 2,
                 $"{display} showed only {trunkColumns}×{rows} trunk cards or {mainColumns} main-deck columns.");

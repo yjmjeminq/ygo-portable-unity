@@ -244,6 +244,11 @@ namespace YGOPortable.Editor
             ExecuteEvents.Execute(slot.gameObject, click, ExecuteEvents.pointerClickHandler);
             if (!Member<bool>("_pinned") || Member<uint>("_inspectedCode") != before[0])
                 throw new InvalidOperationException("Failed to select the first main card.");
+            Press(At("CardDetails/RelatedCards"));
+            if (Member<uint>("_relatedFilterCode") != before[0])
+                throw new InvalidOperationException("Related search lost the pinned card.");
+            Capture("deck-related");
+            Press(Member<Button>("_showAllCards"));
             Press(At("CardDetails/Copies/Minus"));
             if (working.main.Count != before.Length - 1) throw new InvalidOperationException("Minus did not remove one copy.");
             _next += .55;
@@ -280,7 +285,77 @@ namespace YGOPortable.Editor
             yield return null;
             Press(root.Find("DeckPicker/Back/Button").GetComponent<Button>());
             if (!menu.MenuRoot.activeInHierarchy) throw new InvalidOperationException("Could not return from the deck screen.");
-            Debug.Log("[DECK PLAY] Menu, picker, density, pin, removal, undo, redo, save, reopen, test draw and return passed.");
+            Debug.Log("[DECK PLAY] Menu, picker, density, pin, related, removal, undo, redo, save, reopen, test draw and return passed.");
+
+            // Force the phone layout only in this isolated Editor harness. Real UI updates and
+            // raycasts run through the normal controller. Leave its recorded starter intact.
+            var desktop = editor;
+            var editorField = typeof(GameAppController).GetField("_deckEditor", Private);
+            editor = new DeckEditorUI(_app, root.parent, mobileLayout: true);
+            editorField.SetValue(_app, editor);
+            _app.ShowScreen(AppScreen.DeckEditor);
+            _next += .65;
+            yield return null;
+            Press(Member<Button>("_pickerOpen"));
+            _next += .5;
+            yield return null;
+            working = Member<UserDeck>("_workingDeck");
+            slot = Member<RectTransform>("_mainDeckSlotGrid").Find("Card_0").GetComponent<CardDragTrigger>();
+            void Tap()
+            {
+                var box = (RectTransform)slot.transform;
+                var touch = new PointerEventData(EventSystem.current)
+                    { pointerId = 0, position = RectTransformUtility.WorldToScreenPoint(null, box.TransformPoint(box.rect.center)) };
+                var hits = new System.Collections.Generic.List<RaycastResult>();
+                EventSystem.current.RaycastAll(touch, hits);
+                if (hits.Count == 0 || hits[0].gameObject.GetComponentInParent<CardDragTrigger>() != slot)
+                    throw new InvalidOperationException("Phone card tap was obstructed.");
+                ExecuteEvents.Execute(slot.gameObject, touch, ExecuteEvents.pointerDownHandler);
+                ExecuteEvents.Execute(slot.gameObject, touch, ExecuteEvents.pointerUpHandler);
+                ExecuteEvents.Execute(slot.gameObject, touch, ExecuteEvents.pointerClickHandler);
+            }
+            Tap();
+            _next += .65;
+            yield return null;
+            // Keep the render target at the current display size. Replacing it with 1600x900
+            // mid-frame resizes the canvas before the next mobile reflow.
+            Capture("deck-phone-card", Screen.width, Screen.height);
+            Press(Member<Button>("_sheetMinus"));
+            _next += .45;
+            yield return null;
+            if (working.main.Count != before.Length - 1) throw new InvalidOperationException("Phone minus failed.");
+            Press(Member<Button>("_sheetPlus"));
+            _next += .45;
+            yield return null;
+            if (!working.main.OrderBy(x => x).SequenceEqual(before.OrderBy(x => x)))
+                throw new InvalidOperationException("Phone plus failed to restore the removed card.");
+            Press(Member<RectTransform>("_expandedDeckPanel").Find("Related/Button").GetComponent<Button>());
+            _next += .4;
+            yield return null;
+            var panel = Member<RectTransform>("_deckPanel");
+            var side = Member<RectTransform>("_sideGridRect");
+            var corners = new Vector3[4];
+            side.GetWorldCorners(corners);
+            float margin = panel.InverseTransformPoint(corners[0]).y - panel.rect.yMin;
+            if (margin < 0f) throw new InvalidOperationException("Live side deck extended below the editor.");
+            Debug.Log($"[PHONE GEOMETRY] {Screen.width}x{Screen.height} panel={panel.rect.size} bottomMargin={margin:F1}");
+            Capture("deck-phone-related", Screen.width, Screen.height, side);
+            Press(Member<Button>("_trunkOwnershipToggle"));
+            if (!Member<Button>("_trunkOwnershipToggle").GetComponentInChildren<Text>().text.Contains("보유 카드만"))
+                throw new InvalidOperationException("Phone ownership toggle did not select owned cards.");
+            Press(Member<Button>("_trunkOwnershipToggle"));
+            Press(Member<RectTransform>("_relationBar").Find("Partners/Button").GetComponent<Button>());
+            Press(Member<Button>("_showAllCards"));
+            Press(Member<Button>("_quickEditButton"));
+            Tap();
+            if (Member<RectTransform>("_expandedDeckOverlay").gameObject.activeSelf ||
+                Member<uint>("_mobileSelectedCode") != working.main[0])
+                throw new InvalidOperationException("Phone quick edit did not select the first card.");
+            if (!DeckRepository.UserDecks.Single(deck => deck.id == _player.id).main.SequenceEqual(before))
+                throw new InvalidOperationException("Phone edits overwrote the saved starter.");
+            _app.ShowScreen(AppScreen.MainMenu);
+            editorField.SetValue(_app, desktop);
+            Debug.Log("[PHONE PLAY] Forced mobile layout, raycast tap, minus, plus, related, partners, back, quick edit and saved starter passed.");
         }
 
         private static System.Collections.IEnumerator VerifyPlayback()

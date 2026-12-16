@@ -62,20 +62,25 @@ namespace YGOPortable.UI
 
             _mobileSelection = DuelUiKit.FillRect("MobileCardSelection", root);
             DuelUiKit.AddImage(_mobileSelection.gameObject, DuelUiKit.WhiteSprite, DeckEditorStyle.Surface, false, false);
-            _mobileSelectionLabel = DuelUiKit.AddFittedText(DeckArea(_mobileSelection, "Card", .018f, .05f, .255f, .95f),
+            _quickEditButton = DeckButton(_mobileSelection, "QuickEdit", "빠른 편집", .006f, .04f, .144f, .96f,
+                ToggleQuickEdit, fontSize: 20);
+            _mobileSelectionLabel = DuelUiKit.AddFittedText(DeckArea(_mobileSelection, "Card", .154f, .05f, .333f, .95f),
                 "Label", "", 22, 12, TextAnchor.MiddleLeft, Color.white);
             _mobileQuantity = new Button[4];
             for (int i = 0; i < _mobileQuantity.Length; i++)
             {
                 int quantity = (i + 1) % 4;
-                float x = .26f + i * .093f;
+                float x = .34f + i * .093f;
                 _mobileQuantity[i] = DeckButton(_mobileSelection, $"Quantity{quantity}", quantity == 0 ? "제거" : $"{quantity}장",
-                    x, .07f, x + .085f, .93f, () => SetMobileCardQuantity(quantity), fontSize: 21);
+                    x, .04f, x + .085f, .96f, () => SetMobileCardQuantity(quantity), fontSize: 21);
             }
-            _mobileRelated = DeckButton(_mobileSelection, "Related", "연관 카드", .635f, .07f, .806f, .93f,
+            _mobileRelated = DeckButton(_mobileSelection, "Related", "연관 카드", .714f, .04f, .848f, .96f,
                 () => ShowMobileRelatedCards(_mobileSelectedCode), fontSize: 20);
-            _mobileDetails = DeckButton(_mobileSelection, "Details", "효과 상세", .816f, .07f, .982f, .93f,
+            _mobileDetails = DeckButton(_mobileSelection, "Details", "효과 상세", .856f, .04f, .994f, .96f,
                 () => OpenExpandedDeckCard(_mobileSelectedCode), fontSize: 20);
+
+            foreach (var button in _mobileSelection.GetComponentsInChildren<Button>(true))
+                DeckEditorStyle.StudioButton(button);
 
             var deckCommands = (RectTransform)_deckPanel.Find("DeckControls");
             deckCommands.Find("Save").gameObject.SetActive(false);
@@ -99,6 +104,11 @@ namespace YGOPortable.UI
                 _deckPanel.Find(name).gameObject.SetActive(false);
             _mainSortButton.transform.parent.gameObject.SetActive(false);
             _trunkPanel.Find("Filters").gameObject.SetActive(false);
+            var ownership = (RectTransform)_trunkOwnershipToggle.transform.parent;
+            ownership.SetParent(_trunkPanel.Find("SearchRow"), false);
+            ownership.anchorMin = new Vector2(.55f, 0f);
+            ownership.anchorMax = new Vector2(.746f, 1f);
+            _trunkOwnershipToggle.GetComponentInChildren<Text>(true).resizeTextMaxSize = 19;
             var searchTools = _trunkPanel.Find("SearchOptions");
             ((RectTransform)searchTools.Find("DetailedSearch")).anchorMax = new Vector2(.26f, 1f);
             ((RectTransform)searchTools.Find("ArchetypeSearch")).anchorMin = new Vector2(.28f, 0f);
@@ -149,7 +159,7 @@ namespace YGOPortable.UI
             if (_mobileEditorSize.y <= 0f) return;
             float touch = MobileSafeArea.MinimumTouchSize(_mobileEditor);
             float bar = Mathf.Clamp(touch * .48f, 47f, 66f) * MobileHeightScale;
-            float selection = Mathf.Clamp(touch * .40f, 43f, 57f) * MobileHeightScale;
+            float selection = Mathf.Clamp(touch * .76f, 74f, 92f) * MobileHeightScale;
             PositionFromTop(_mobileToolbar, 8f, 8f + bar);
             PositionFromTop(_mobileTitle, 8f, 8f + bar);
             PositionFromTop((RectTransform)_deckShortageButton.transform.parent, 8f, 8f + bar);
@@ -291,6 +301,7 @@ namespace YGOPortable.UI
 
         private void SetMobileCardQuantity(int quantity)
         {
+            if (_workingDeck == null || quantity < 0 || quantity > CollectionProgress.DeckCopyLimit) return;
             var list = GetDeckList(_mobileSelectedZone);
             if (list == null || _mobileSelectedCode == 0) return;
             uint key = CollectionProgress.GetDeckCopyKey(_mobileSelectedCode);
@@ -300,8 +311,12 @@ namespace YGOPortable.UI
                 AddDeckCopies(_mobileSelectedCode, _mobileSelectedZone, quantity - current);
             else if (current > quantity)
             {
+                var (inspected, index) = InspectedDeckSlot(_mobileSelectedCode);
                 for (int i = current; i > quantity; i--)
-                    _workingDeck.RemoveCard(list, list.FindLastIndex(SameCard));
+                {
+                    int slot = i == current && inspected == list ? index : list.LastIndexOf(_mobileSelectedCode);
+                    _workingDeck.RemoveCard(list, slot >= 0 ? slot : list.FindLastIndex(SameCard));
+                }
                 FinishDeckEdit();
             }
             RefreshMobileCardSelection();
@@ -318,15 +333,19 @@ namespace YGOPortable.UI
                 uint key = CollectionProgress.GetDeckCopyKey(_mobileSelectedCode);
                 copies = GetDeckList(_mobileSelectedZone).Count(code => CollectionProgress.GetDeckCopyKey(code) == key);
             }
+            string limit = "";
+            int maximum = selected ? AvailableMobileCopies(copies, out limit) : 0;
+            RefreshTouchControls(copies, maximum, limit);
             _mobileSelectionLabel.text = selected
                 ? $"{CardDatabase.GetName(_mobileSelectedCode)}  ·  {copies}장"
-                : "카드를 탭하여 상세 보기";
+                : _quickEdit ? "길게 눌러 효과 보기" : "카드를 탭하여 상세 보기";
             for (int i = 0; i < _mobileQuantity.Length; i++)
             {
                 int target = (i + 1) % 4;
-                _mobileQuantity[i].interactable = selected && target != copies;
-                _mobileQuantity[i].GetComponentInChildren<Text>().color =
-                    selected && target == copies ? DeckEditorStyle.Accent : Color.white;
+                _mobileQuantity[i].interactable = selected && target != copies && target <= maximum;
+                _mobileQuantity[i].GetComponentInChildren<Text>(true).color =
+                    selected && target == copies ? DeckEditorStyle.Cyan :
+                    _mobileQuantity[i].interactable ? Color.white : DeckEditorStyle.Muted;
             }
             _mobileRelated.interactable = _mobileDetails.interactable = selected;
         }
@@ -334,24 +353,22 @@ namespace YGOPortable.UI
         private void ShowMobileRelatedCards(uint code)
         {
             if (code == 0) return;
-            SwitchPadArea(PadArea.Trunk);
             FilterRelatedCards(code);
+            if (_padMode) SwitchPadArea(PadArea.Trunk);
         }
 
         private void OpenMobileCardActions()
         {
             CloseExpandedDeckCard();
             if (_mobileSelectedCode == 0) return;
-            if (_mobileSelectedSource == DragSourceType.Trunk)
-            {
-                int index = _trunkResults.FindIndex(card => card.code == _mobileSelectedCode);
-                if (index >= 0)
-                    ShowDeckCardActions(_mobileSelection, DragSourceType.Trunk, index, _mobileSelectedCode);
-                return;
-            }
-
-            int slot = GetDeckList(_mobileSelectedSource)?.IndexOf(_mobileSelectedCode) ?? -1;
-            if (slot >= 0) ShowDeckCardActions(_mobileSelection, _mobileSelectedSource, slot, _mobileSelectedCode);
+            var (inspected, index) = InspectedDeckSlot(_mobileSelectedCode);
+            var source = GetDeckList(_mobileSelectedSource);
+            int slot = (inspected != null && inspected == source) ? index : source?.IndexOf(_mobileSelectedCode) ?? -1;
+            if (slot >= 0)
+                ShowDeckCardActions(_mobileSelection, _mobileSelectedSource, slot, _mobileSelectedCode);
+            else
+                ShowDeckCardActions(_mobileSelection, DragSourceType.Trunk,
+                    _trunkResults.FindIndex(card => card.code == _mobileSelectedCode), _mobileSelectedCode);
         }
 
         private static void SetSlotLayout(

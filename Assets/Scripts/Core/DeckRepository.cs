@@ -192,6 +192,7 @@ namespace YGOPortable.Core
         {
             Characters.Clear();
             PresetDecks.Clear();
+            DeckPartners.Reset();
             _charById.Clear();
             _decksByChar.Clear();
 

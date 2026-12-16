@@ -123,12 +123,23 @@ namespace YGOPortable.UI
             var searchOptions = (RectTransform)_trunkPanel.Find("SearchOptions");
             heading.gameObject.SetActive(!typing);
             searchOptions.gameObject.SetActive(!typing);
-            _quickFilterScroll.gameObject.SetActive(!typing);
+            bool related = _relatedFilterCode != 0;
+            _quickFilterScroll.gameObject.SetActive(!typing && !related);
+            _relationBar.gameObject.SetActive(!typing && related);
             _extraSummonFilters.gameObject.SetActive(!typing);
             var searchRow = (RectTransform)_trunkPanel.Find("SearchRow");
             searchRow.anchorMax = Vector2.one;
-            searchOptions.anchorMin = new Vector2(.49f, 1f);
-            heading.anchorMax = new Vector2(.49f, 1f);
+            bool ownership = !typing && CollectionProgress.Initialized;
+            _trunkOwnershipToggle.transform.parent.gameObject.SetActive(ownership);
+            ((RectTransform)searchRow.Find("SearchBox")).anchorMax = new Vector2(ownership ? .538f : .74f, 1f);
+            float split = related ? .692f : .49f;
+            searchOptions.anchorMin = new Vector2(split, 1f);
+            heading.anchorMax = new Vector2(split, 1f);
+            searchOptions.Find("ArchetypeSearch").gameObject.SetActive(!related);
+            ((RectTransform)searchOptions.Find("DetailedSearch")).anchorMax = new Vector2(related ? .39f : .26f, 1f);
+            ((RectTransform)searchOptions.Find("Sort")).anchorMin = new Vector2(related ? .43f : .63f, 0f);
+            ((RectTransform)heading.Find("Title")).anchorMax = new Vector2(related ? .809f : .61f, 1f);
+            ((RectTransform)heading.Find("Total")).anchorMin = new Vector2(related ? .81f : .61f, 0f);
             var chips = (RectTransform)_quickFilterScroll.transform;
             // Reserve the first four presets as a complete group even on tablets.
             var content = _quickFilterScroll.content;
@@ -148,16 +159,18 @@ namespace YGOPortable.UI
                 }
                 content.sizeDelta = new Vector2(x, 0f);
             }
-            float header = 37f * MobileHeightScale;
+            float header = (related ? 52f : 42f) * MobileHeightScale;
             float searchTop = typing ? 8f : 13f + header;
             float searchHeight = 48f * MobileHeightScale;
             float chipsHeight = 46f * MobileHeightScale;
+            float tabsHeight = related ? 69f * MobileHeightScale : chipsHeight;
             PositionFromTop(heading, 8f, 8f + header);
             PositionFromTop(searchOptions, 8f, 8f + header);
             PositionFromTop(searchRow, searchTop, searchTop + searchHeight);
             float chipsTop = searchTop + searchHeight + 5f;
             PositionFromTop(chips, chipsTop, chipsTop + chipsHeight);
-            float summonTop = chipsTop + chipsHeight + 4f;
+            PositionFromTop(_relationBar, chipsTop, chipsTop + tabsHeight);
+            float summonTop = chipsTop + tabsHeight + 4f;
             float summonBottom = summonTop + chipsHeight;
             PositionFromTop(_extraSummonFilters, summonTop, summonBottom);
             var list = (RectTransform)_trunkScroll.transform;
