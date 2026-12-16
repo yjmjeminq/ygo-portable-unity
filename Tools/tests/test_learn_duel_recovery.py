@@ -95,6 +95,23 @@ class RecoveryTrainingTests(unittest.TestCase):
                     learn.review(self.args)
                 self.assertFalse(self.args.output.exists())
 
+    def test_all_character_pairs_swap_pilots_on_identical_decks(self):
+        def sample(k):
+            return dict(id=50000 + k, sigCard=10 + k, charId=k,
+                        seriesIdx=5 if k in learn.VRAINS_RIVALS else 1 if 100 <= k <= 140 else 2)
+        decks = [sample(k) for k in learn.PILOTS]
+        rows = list(learn.pilot_pairs(decks, [23, 61]))
+        self.assertEqual(rows, list(learn.pilot_pairs(decks, [23, 61])))
+        self.assertEqual(len(rows), 12 * len(learn.PILOTS))
+        self.assertEqual(len(rows), len({learn.fixture_key(r) for r in rows}))
+        for left, right in zip(rows[::2], rows[1::2]):
+            self.assertEqual(left["Seat"], 0)
+            self.assertEqual(right, dict(left, Seat=1))
+            first, second = left["First"], left["Second"]
+            self.assertNotEqual(first["charId"], second["charId"])
+            self.assertIn(learn.PILOTS[(left["Id"] - 76000) // 3], (first["charId"], second["charId"]))
+            self.assertEqual(left["Era"] == "mixed", first["seriesIdx"] != second["seriesIdx"])
+
     def test_controller_already_recovered(self):
         self.branches(before="01-00-00-00")
         self.assertEqual(list(learn.paired(self.args)), [])

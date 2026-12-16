@@ -39,18 +39,52 @@ def holdout(deck):
     return deck % 5 == 2 or deck in (51079, 51209, 50369, 51409, 51779, 82024, 51824, 51854)
 
 
+# Fixed character coverage for regression only. This intentionally uses both halves of
+# the deck split and must never enter prepare()'s training pool.
+PILOTS = (35, 16, 1, 10, 19, 3200, 3, 32, 119, 107, 109, 111, 120, 136, 137, 143, 181)
+VRAINS_RIVALS = (143, 181, 177, 187, 189, 191)
+
+
+def pilot_pairs(decks, seeds):
+    groups = defaultdict(list)
+    for deck in decks:
+        if deck["charId"] in PILOTS or deck["charId"] in VRAINS_RIVALS:
+            groups[deck["charId"]].append(deck)
+    for round_index, seed in enumerate(seeds):
+        rng = random.Random(seed)
+        for index, pilot in enumerate(PILOTS):
+            for slot in range(3):
+                actor = rng.choice(groups[pilot])
+                cross = slot == 1
+                rivals = [entry for k, group in groups.items() if k != pilot for entry in group
+                          if (entry["seriesIdx"] != actor["seriesIdx"]) == cross]
+                rival = rng.choice(rivals)
+                first, second = (actor, rival) if (index + round_index + slot) % 2 == 0 else (rival, actor)
+                era = "mixed" if cross else {1: "GX", 2: "5DS", 5: "VRAINS"}[actor["seriesIdx"]]
+                for seat in (0, 1):
+                    yield dict(Id=76000 + 3 * index + slot, Seed=seed, Seat=seat, Era=era, Rival="previous",
+                               Method=0, First=first, Second=second,
+                               FirstTargets=[first["sigCard"]], SecondTargets=[second["sigCard"]])
+
+
 def fixtures(args):
     if len(set(args.seeds)) != len(args.seeds) or args.one_seat and args.pool != "train":
         raise ValueError("Use distinct seeds. Evaluation always swaps pilots.")
-    decks = [d for d in roster() if args.pool == "all" or holdout(d["id"]) == (args.pool == "holdout")]
-    count = 0
+    if args.pool == "pilots":
+        vrains = [d for d in read("opponents_db.json")["decks"]
+                  if d["seriesIdx"] == 5 and 51000 <= d["id"] < 52000 and d["charId"] in VRAINS_RIVALS]
+        rows = pilot_pairs([*roster(), *vrains], args.seeds)
+    else:
+        decks = [d for d in roster() if args.pool == "all" or holdout(d["id"]) == (args.pool == "holdout")]
+        rows = (row for seed in args.seeds for row in matchups(decks, seed, start=30000, both_seats=not args.one_seat))
+    count, represented = 0, set()
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("x", encoding="utf-8") as out:
-        for seed in args.seeds:
-            for row in matchups(decks, seed, start=30000, both_seats=not args.one_seat):
-                out.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
-                count += 1
-    print(f"Wrote {count} games for {len(decks)} {args.pool} decks.")
+        for row in rows:
+            out.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
+            represented.update((row["First"]["id"], row["Second"]["id"]))
+            count += 1
+    print(f"Wrote {count} games for {len(represented)} {args.pool} decks.")
 
 
 def fixture_key(d):
@@ -472,7 +506,7 @@ def main():
     report.add_argument("--both", action="store_true", help="Count both seats of a self-play collection.")
     report.set_defaults(run=review)
     games = commands.add_parser("fixtures", help="Create reproducible Free Duel inputs for run_background_ai.py.")
-    games.add_argument("--pool", choices=("train", "holdout", "all"), required=True)
+    games.add_argument("--pool", choices=("train", "holdout", "all", "pilots"), required=True)
     games.add_argument("--seeds", type=int, nargs="+", required=True)
     games.add_argument("--one-seat", action="store_true", help="Only for self-play collection on training decks.")
     games.add_argument("--output", type=Path, required=True)
