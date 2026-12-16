@@ -124,6 +124,8 @@ namespace YGOPortable.Editor
             {
                 OpenSavedDeck(editor);
                 VerifyTransfer(editor);
+                VerifyHistory(editor);
+                VerifyPinnedCopies(editor);
                 VerifyLegacyDeck(editor);
                 VerifyConfirmation(editor, events);
                 VerifyArchetypeBrowser(editor, events);
@@ -137,6 +139,8 @@ namespace YGOPortable.Editor
                 VerifyOverframeSlots(editor, streamingPath, Path.Combine(save, "overframe"));
                 VerifyArtworkSources(editor, streamingPath, Path.Combine(save, "artwork"));
                 VerifyTournamentSorting(editor, streamingPath, Path.Combine(save, "tournament"));
+                DeckRepository.SaveUserDeck(new UserDeck { name = "Focus test", main = { 46986414u } });
+                VerifyPickerFocus(editor, events);
             }
             finally
             {
@@ -178,6 +182,139 @@ namespace YGOPortable.Editor
             Require(deck.side.Count == 0 && !transfer.gameObject.activeSelf, "The removed card or transfer was left active.");
         }
 
+        private static void VerifyHistory(DeckEditorUI editor)
+        {
+            const uint blueEyes = 89631139;
+            var undo = Field<Button>(editor, "_undoButton");
+            var redo = Field<Button>(editor, "_redoButton");
+            var deck = Field<UserDeck>(editor, "_workingDeck");
+            var name = Field<InputField>(editor, "_deckNameInput");
+            string original = name.text;
+            name.text = "편집 중인 이름";
+            undo.onClick.Invoke();
+            Require(deck.side.SequenceEqual(new[] { blueEyes }) && deck.main.Count == 1 && redo.interactable,
+                "Undo did not recover the removed Side Deck card.");
+            undo.onClick.Invoke();
+            Require(deck.side.Count == 0 && deck.main[1] == blueEyes, "Undo failed to reverse the move between sections.");
+            undo.onClick.Invoke();
+            Require(!undo.interactable && name.text == "편집 중인 이름" && (bool)CallResult(editor, "HasUnsavedChanges"),
+                "Card history changed the deck name or recorded an invalid move.");
+            name.text = original;
+            Require(!(bool)CallResult(editor, "HasUnsavedChanges"), "Undo to baseline left the deck dirty.");
+            Call(editor, "RefreshDeckGrids");
+            redo.onClick.Invoke();
+            Require(deck.main.Count == 2 && (bool)CallResult(editor, "TrySaveCurrentDeck"), "Redo or explicit save failed.");
+            undo.onClick.Invoke();
+            Require((bool)CallResult(editor, "HasUnsavedChanges") &&
+                DeckRepository.UserDecks.First(d => d.id == deck.id).main.Count == 2,
+                "Undo after save modified the stored deck or failed to flag new edits.");
+            redo.onClick.Invoke();
+            Require(!(bool)CallResult(editor, "HasUnsavedChanges"), "Redo to saved state was marked dirty.");
+            undo.onClick.Invoke();
+            deck.SetAppearance(deck.main, 0, new DeckCardAppearance { destinyDraw = true });
+            Call(editor, "RefreshDeckGrids");
+            Require(!redo.interactable, "A new branch kept the previous redo entries.");
+            undo.onClick.Invoke();
+            Require(!deck.GetAppearance(deck.main, 0).destinyDraw, "Undo failed to restore card appearance.");
+            redo.onClick.Invoke();
+            Require(deck.GetAppearance(deck.main, 0).destinyDraw, "Redo failed to restore card appearance.");
+            undo.onClick.Invoke();
+            Require((bool)CallResult(editor, "TrySaveCurrentDeck"), "Could not restore the original test deck.");
+            Debug.Log("[VERIFY DECK HISTORY] Removal, moves, name, appearance, branching, baseline and explicit save passed.");
+        }
+
+        private static void VerifyPickerFocus(DeckEditorUI editor, EventSystem events)
+        {
+            editor.Open();
+            var rows = Field<RectTransform>(editor, "_deckPickerRows");
+            var picker = Field<RectTransform>(editor, "_deckPicker");
+            var pad = Field<DeckPadUi>(editor, "_padUi");
+            var first = rows.Find("SavedDeck_0").GetComponent<Button>();
+            var second = rows.Find("SavedDeck_1").GetComponent<Button>();
+            pad.FocusInScope(picker, first);
+            ExecuteEvents.Execute(second.gameObject, new PointerEventData(events), ExecuteEvents.pointerEnterHandler);
+            Require(events.currentSelectedGameObject == second.gameObject &&
+                Field<Text>(editor, "_pickerName").text == DeckRepository.UserDecks[1].name,
+                "Pointer preview did not synchronize with the controller.");
+            pad.Handle(picker, Vector2Int.zero, true, false, null, first);
+            Require(Field<UserDeck>(editor, "_workingDeck").id == DeckRepository.UserDecks[1].id &&
+                !Field<Button>(editor, "_undoButton").interactable && !Field<Button>(editor, "_redoButton").interactable,
+                "The second deck inherited history or controller submit opened another row.");
+            Debug.Log("[VERIFY DECK FOCUS] Mouse preview, controller choice and history reset passed.");
+        }
+
+        private static void VerifyPinnedCopies(DeckEditorUI editor)
+        {
+            var deck = Field<UserDeck>(editor, "_workingDeck");
+            var main = Field<RectTransform>(editor, "_mainDeckSlotGrid");
+            var card = main.Find("Card_0").GetComponent<CardDragTrigger>();
+            card.OnLeftClick();
+            uint code = deck.main[0];
+            var trunk = Field<RectTransform>(editor, "_trunkContent").GetComponentsInChildren<CardDragTrigger>()
+                .First(item => item.CardCodeGetter != null && item.CardCodeGetter() != code);
+            trunk.OnPointerEnterAction();
+            Require(Field<bool>(editor, "_pinned") && Field<uint>(editor, "_inspectedCode") == code,
+                "Crossing a different card changed the pinned preview.");
+            var plus = Field<Button>(editor, "_increase");
+            var max = Field<Button>(editor, "_fillCopies");
+            var minus = Field<Button>(editor, "_decrease");
+            Require(plus.interactable && max.interactable && minus.interactable, "The inspector controls were disabled.");
+            plus.onClick.Invoke();
+            Require(deck.main.Count == 2, "Inspector + failed.");
+            max.onClick.Invoke();
+            Require(deck.main.Count == 3 && !plus.interactable && !max.interactable, "Inspector MAX ignored the deck copy limit.");
+            minus.onClick.Invoke();
+            Require(deck.main.Count == 2 && max.interactable, "Inspector minus did not free a copy.");
+            var undo = Field<Button>(editor, "_undoButton");
+            for (int i = 0; i < 3; i++) undo.onClick.Invoke();
+            Require(deck.main.Count == 1 && !undo.interactable, "A single quantity action made duplicate history entries.");
+            card.OnLeftClick();
+            if (!Field<bool>(editor, "_pinned")) card.OnLeftClick();
+            var destiny = Field<Button>(editor, "_inspectDestiny");
+            destiny.onClick.Invoke();
+            undo.onClick.Invoke();
+            Field<Button>(editor, "_redoButton").onClick.Invoke();
+            Require(destiny.interactable && destiny.GetComponentInChildren<Text>().text.Contains("★") &&
+                deck.GetAppearance(deck.main, 0).destinyDraw, "Redo lost the selected slot and its Destiny badge.");
+            undo.onClick.Invoke();
+            Field<Button>(editor, "_unpin").onClick.Invoke();
+            trunk.OnPointerEnterAction();
+            Require(Field<uint>(editor, "_inspectedCode") == trunk.CardCodeGetter(), "Releasing the pin did not restore hover.");
+            Debug.Log("[VERIFY DECK PIN] Hover, plus, MAX, minus, undo, Destiny badge and release passed.");
+        }
+
+        private static void VerifyOverview(DeckEditorUI editor, ScrollRect scroll, RectTransform slots)
+        {
+            var first = (RectTransform)slots.Find("Card_0");
+            var tenth = (RectTransform)slots.Find("Card_9");
+            var eleventh = (RectTransform)slots.Find("Card_10");
+            var last = (RectTransform)slots.Find("Card_39");
+            Require(Mathf.Approximately(first.anchorMin.y, tenth.anchorMin.y) && eleventh.anchorMax.y < first.anchorMax.y &&
+                Mathf.Approximately(first.anchorMin.x, eleventh.anchorMin.x), "The overview did not wrap after ten cards.");
+            Require(Mathf.Abs(scroll.content.rect.height - scroll.viewport.rect.height) < .1f &&
+                scroll.viewport.InverseTransformPoint(last.TransformPoint(last.rect.min)).y >= scroll.viewport.rect.yMin - .1f,
+                "The overview did not show the entire 40-card deck.");
+            VerifyDeckArtwork(slots, 76f, "Overview");
+            var pad = editor.GetType().GetField("_padArea", Instance);
+            var main = Enum.Parse(pad.FieldType, "Main");
+            pad.SetValue(editor, main);
+            var indices = Field<int[]>(editor, "_padIndices");
+            indices[(int)main] = 0;
+            Call(editor, "NavigatePadCards", Vector2Int.down, false);
+            Require(indices[(int)main] == 10, "Controller movement skipped an overview column.");
+            var toggle = Field<Button>(editor, "_densityButton");
+            toggle.onClick.Invoke();
+            Canvas.ForceUpdateCanvases();
+            VerifyEightColumns(slots, "Enlarged main");
+            toggle.onClick.Invoke();
+            Canvas.ForceUpdateCanvases();
+            Require(Mathf.Abs(scroll.content.rect.height - scroll.viewport.rect.height) < .1f,
+                "The overview could not be restored.");
+            toggle.onClick.Invoke();
+            Canvas.ForceUpdateCanvases();
+            Debug.Log("[VERIFY DECK OVERVIEW] 40 visible cards, controller navigation and both zoom levels passed.");
+        }
+
         private static void VerifyLegacyDeck(DeckEditorUI editor)
         {
             var saved = Field<UserDeck>(editor, "_workingDeck");
@@ -191,6 +328,7 @@ namespace YGOPortable.Editor
             var extraSlots = Field<RectTransform>(editor, "_extraGridRect");
             var sideSlots = Field<RectTransform>(editor, "_sideDeckSlotGrid");
             var sideScroll = Field<ScrollRect>(editor, "_sideDeckScroll");
+            VerifyOverview(editor, scroll, mainSlots);
             VerifyEightColumns(mainSlots, "Main");
             VerifyEightColumns(extraSlots, "Extra");
             var firstSideSlot = (RectTransform)sideSlots.Find("Card_0");
@@ -796,7 +934,8 @@ namespace YGOPortable.Editor
                 slot.trigger.OnLeftClick();
                 var label = slot.card.transform.Find("AspectBox/Artwork/MissingArtwork");
                 Require(slot.card.CurrentCode == missing && slot.card.ArtworkSprite == fallback &&
-                    label != null && label.gameObject.activeSelf && preview.CurrentCode == missing &&
+                    label != null && label.gameObject.activeSelf && label.GetComponentInChildren<Text>().text == CardDatabase.GetName(missing) &&
+                    preview.CurrentCode == missing &&
                     Field<Text>(editor, "_previewDesc").text == CardDatabase.Get(missing).desc,
                     "A missing illustration hid the card or its details.");
 

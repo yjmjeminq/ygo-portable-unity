@@ -367,6 +367,7 @@ namespace YGOPortable.UI
         private Image _artImg;
         private Image _sourceFace;
         private GameObject _missingArtwork;
+        internal bool NameMissingArtwork { get; set; }
         private CardFinishGraphic _finish;
         private Image _frameImg;
         private Image _attrImg;
@@ -689,7 +690,12 @@ namespace YGOPortable.UI
                 DuelUiKit.AddFittedText(label, "Label", "그림 없음", 14, 7, TextAnchor.MiddleCenter, DuelUiKit.TextMuted);
                 _missingArtwork = label.gameObject;
             }
-            if (_missingArtwork != null) _missingArtwork.SetActive(missing);
+            if (_missingArtwork != null)
+            {
+                _missingArtwork.SetActive(missing);
+                if (missing && NameMissingArtwork)
+                    _missingArtwork.transform.Find("Label").GetComponent<Text>().text = CardDatabase.GetName(code);
+            }
             _retainedArtwork = artCode;
             _retainedVariant = variant;
         }

@@ -377,6 +377,7 @@ namespace YGOPortable.UI
         }
 
         private static bool HandlesOwnFocus(Selectable item) =>
+            item.TryGetComponent<DeckRowFocus>(out _) ||
             item.TryGetComponent<MenuButtonMotion>(out var motion) && motion.HandlesFocusFrame;
 
         internal static void ScrollTo(Selectable control)

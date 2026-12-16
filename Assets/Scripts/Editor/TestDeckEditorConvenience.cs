@@ -534,6 +534,10 @@ namespace YGOPortable.Editor
                 "Opening deck operations did not preserve the selected copy.");
             Field<Button>(editor, "_deckCardActionAlternate").onClick.Invoke();
             Require(deck.main.Count == 0, "Explicitly removing the inspected card did not remove one copy.");
+            Field<Button>(editor, "_undoButton").onClick.Invoke();
+            Require(deck.main.SequenceEqual(new[] { Magician }), "Mobile undo did not restore the selected card.");
+            Field<Button>(editor, "_redoButton").onClick.Invoke();
+            Require(deck.main.Count == 0, "Mobile redo did not apply the removal.");
 
             var trunk = Field<RectTransform>(editor, "_trunkViewport");
             Require(deckPane.gameObject.activeInHierarchy && trunkPane.gameObject.activeInHierarchy,

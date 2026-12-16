@@ -142,6 +142,11 @@ namespace YGOPortable.UI
         {
             _app = app;
             _mobileLayout = mobileLayout ?? Application.platform == RuntimePlatform.IPhonePlayer;
+            if (!_mobileLayout)
+            {
+                _mainColumns = OverviewColumns;
+                _mainVisibleRows = OverviewRows;
+            }
             BuildUI(canvasParent);
 
             if (CardDragManager.Instance != null)
@@ -272,6 +277,7 @@ namespace YGOPortable.UI
                 return;
             }
             if (!Input.GetKey(KeyCode.LeftControl) && !Input.GetKey(KeyCode.RightControl)) return;
+            HandleHistoryKeys();
             if (Input.GetKeyDown(KeyCode.F))
             {
                 var input = _archModalRoot.activeSelf ? _archSearchInp :
@@ -293,12 +299,30 @@ namespace YGOPortable.UI
             {
                 DeckRepository.SaveUserDeck(new UserDeck { name = "새 커스텀 덱" });
             }
+            SetPinned(false);
+            _inspectedSource = null;
+            ClearHistory();
             _workingDeck = CopyDeck(DeckRepository.UserDecks[_userDeckIdx]);
             _mobileSelectedCode = 0;
             OrderWorkingDeckCards(DeckMainSortMode.Frame, preserveTournament: true);
             _workingDeckBaseline = CopyDeck(_workingDeck);
             _deckNameInput.SetTextWithoutNotify(_workingDeck.name);
             RefreshDeckGrids();
+            var ace = ShowcaseCards(DeckRepository.UserDecks[_userDeckIdx]).FirstOrDefault();
+            if (ace.Code != 0)
+            {
+                _inspectedCode = ace.Code;
+                foreach (var section in new[] { DragSourceType.DeckMain, DragSourceType.DeckExtra, DragSourceType.DeckSide })
+                {
+                    var cards = GetDeckList(section);
+                    int index = cards.IndexOf(ace.Code);
+                    while (index >= 0 && !_workingDeck.GetAppearance(cards, index).Equals(ace.Appearance))
+                        index = cards.IndexOf(ace.Code, index + 1);
+                    if (index < 0 || index >= GetDeckSlots(section).Count) continue;
+                    _inspectedSource = GetDeckSlots(section)[index].rt;
+                    break;
+                }
+            }
             _mainDeckScroll.StopMovement();
             _mainDeckScroll.content.anchoredPosition = Vector2.zero;
             _mainDeckScroll.verticalScrollbar.SetValueWithoutNotify(1f);
@@ -311,6 +335,7 @@ namespace YGOPortable.UI
                 _extraDeckScroll.content.anchoredPosition = Vector2.zero;
             }
             UpdateVirtualTrunkSlots(_lastFirstRow, force: true);
+            InspectCard(_inspectedCode);
         }
 
         private static UserDeck CopyDeck(UserDeck deck) => CollectionProgress.CopyDeck(deck);
@@ -326,23 +351,17 @@ namespace YGOPortable.UI
             DeckEditorStyle.Backdrop(root);
             if (!_mobileLayout)
             {
-                DeckEditorStyle.AddHeader(root, "덱 편집");
-
-                _openDrawButton = DeckButton(root, "OpenTestDraw", "테스트 드로우", .027f, .918f, .172f, .976f,
+                DeckEditorStyle.StudioTitle(root, "덱 편집", .013f, .145f, .916f, .993f);
+                _dustBalance = DuelUiKit.AddFittedText(DeckArea(root, "CraftDust", .144f, .923f, .236f, .983f),
+                    "Balance", "", 16, 11, TextAnchor.MiddleRight, DeckEditorStyle.Cyan, FontStyle.Bold);
+                BuildHistoryButtons(DeckArea(root, "History", .244f, .923f, .408f, .983f));
+                _densityButton = DeckButton(root, "Density", "카드 확대", .416f, .923f, .499f, .983f, ToggleCardSize, fontSize: 16);
+                _openDrawButton = DeckButton(root, "OpenTestDraw", "테스트 드로우", .507f, .923f, .615f, .983f,
                     OpenTestDraw, fontSize: 16);
-                var wallet = DuelUiKit.CreateRect("CraftDust", root, new Vector2(.181f, .918f),
-                    new Vector2(.341f, .976f), Vector2.zero, Vector2.zero);
-                DeckEditorStyle.Fill(wallet, DeckEditorStyle.Inset, false);
-                _dustBalance = DuelUiKit.AddFittedText(wallet, "Balance", "", 17, 12,
-                    TextAnchor.MiddleCenter, DeckEditorStyle.Accent, FontStyle.Bold);
-                _deckShortageButton = DeckButton(root, "DeckShortages", "", .633f, .918f, .755f, .976f,
+                _deckShortageButton = DeckButton(root, "DeckShortages", "", .623f, .923f, .738f, .983f,
                     OpenDeckShortages, fontSize: 16);
-                var examples = DuelUiKit.CreateRect("Examples", root, new Vector2(0.765f, 0.918f), new Vector2(0.871f, 0.976f),
-                    Vector2.zero, Vector2.zero);
-                DeckEditorStyle.Button(examples, "Button", "카드군 예시 덱", OpenArchetypeModal, 15);
-                var back = DuelUiKit.CreateRect("Back", root, new Vector2(0.878f, 0.918f), new Vector2(0.985f, 0.976f),
-                    Vector2.zero, Vector2.zero);
-                DeckEditorStyle.Button(back, "Button", "덱 목록", ReturnToDeckPicker, 15);
+                DeckButton(root, "Examples", "카드군 예시 덱", .748f, .923f, .875f, .983f, OpenArchetypeModal, fontSize: 16);
+                DeckButton(root, "Back", "덱 목록", .883f, .923f, .987f, .983f, ReturnToDeckPicker, fontSize: 16);
             }
 
             BuildTrunkPanel(root);
@@ -370,14 +389,15 @@ namespace YGOPortable.UI
             BuildDeckUtilities(root);
             BuildExpandedDeckCard(root);
             if (_mobileLayout) BuildMobileEditor(root);
+            FinishWorkspace(root);
             BuildDeckPicker(root.parent);
         }
 
         private void BuildCardDetails(Transform root)
         {
             var panel = DeckEditorStyle.Panel(root, "CardDetails",
-                new Vector2(_mobileLayout ? .340f : .015f, .053f), new Vector2(_mobileLayout ? .566f : .240f, .899f));
-            float inset = _mobileLayout ? 17f : 20f;
+                new Vector2(_mobileLayout ? .340f : .013f, .048f), new Vector2(_mobileLayout ? .566f : .236f, .906f));
+            float inset = _mobileLayout ? 17f : 13f;
             var card = DuelUiKit.CreateRect("LargeCard", panel,
                 new Vector2(.066f, _mobileLayout ? .677f : .558f), new Vector2(.934f, .917f), Vector2.zero, Vector2.zero);
             BuildAppearanceControls(panel, inset);
@@ -391,7 +411,7 @@ namespace YGOPortable.UI
             previewButton.onClick.AddListener(() => OpenExpandedDeckCard(_inspectedCode));
 
             var stats = DuelUiKit.CreateRect("Stats", panel,
-                new Vector2(0f, _mobileLayout ? .590f : .499f), new Vector2(1f, _mobileLayout ? .673f : .553f),
+                new Vector2(0f, _mobileLayout ? .590f : .497f), new Vector2(1f, _mobileLayout ? .673f : .558f),
                 new Vector2(inset, 0f), new Vector2(-inset, 0f));
             DeckEditorStyle.Fill(stats, DeckEditorStyle.Header, false);
             var attribute = DuelUiKit.CreateRect("AttributeIcon", stats, new Vector2(.78f, .06f), new Vector2(.88f, .94f),
@@ -402,7 +422,7 @@ namespace YGOPortable.UI
             _previewRaceIcon = DuelUiKit.AddImage(icon.gameObject, null, Color.white, true, false);
             _previewStats = DuelUiKit.AddFittedText(DuelUiKit.CreateRect("Info", stats,
                 new Vector2(0.03f, 0f), new Vector2(.765f, 1f), Vector2.zero, Vector2.zero),
-                "Text", "", _mobileLayout ? 19 : 17, 12, TextAnchor.MiddleLeft, Color.white, FontStyle.Bold);
+                "Text", "", _mobileLayout ? 19 : 16, 10, TextAnchor.MiddleLeft, Color.white, FontStyle.Bold);
             var name = DuelUiKit.CreateRect("Name", panel,
                 new Vector2(0f, _mobileLayout ? .511f : .441f), new Vector2(1f, _mobileLayout ? .585f : .493f),
                 new Vector2(inset, 0f), new Vector2(-inset, 0f));
@@ -451,22 +471,23 @@ namespace YGOPortable.UI
             _previewScroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
             ((RectTransform)_previewScroll.verticalScrollbar.transform).offsetMin = new Vector2(-14f, 7f);
 
-            var trade = DuelUiKit.CreateRect("Trade", panel, new Vector2(0f, .150f), new Vector2(1f, .205f),
+            var trade = DuelUiKit.CreateRect("Trade", panel, new Vector2(0f, .144f), new Vector2(1f, .202f),
                 new Vector2(inset, 0f), new Vector2(-inset, 0f));
             _previewTrade = new CardTradeControls(trade, OpenCardCrafting, compact: true, deckEditor: true);
 
             var related = DuelUiKit.CreateRect("RelatedCards", panel,
-                new Vector2(0f, .094f), new Vector2(.5f, .145f), new Vector2(inset, 0f), new Vector2(-4f, 0f));
+                new Vector2(0f, .08f), new Vector2(.375f, .135f), new Vector2(inset, 0f), new Vector2(-4f, 0f));
             DeckEditorStyle.Button(related, "Button", "연관 카드 검색", () => FilterRelatedCards(_inspectedCode), 14);
             var crafting = DuelUiKit.CreateRect("Crafting", panel,
-                new Vector2(.5f, .094f), new Vector2(1f, .145f), new Vector2(4f, 0f), new Vector2(-inset, 0f));
+                new Vector2(.375f, .08f), new Vector2(.68f, .135f), new Vector2(3f, 0f), new Vector2(-3f, 0f));
             _cardCraftingButton = DeckEditorStyle.Button(crafting, "Button", "제작·분해",
                 () => OpenCardCrafting(_inspectedCode), 14);
             var add = DuelUiKit.CreateRect("AddCard", panel,
-                new Vector2(0f, .034f), new Vector2(_mobileLayout ? .5f : 1f, .085f),
-                new Vector2(inset, 0f), new Vector2(_mobileLayout ? -4f : -inset, 0f));
+                new Vector2(.68f, .08f), new Vector2(1f, .135f),
+                new Vector2(4f, 0f), new Vector2(-inset, 0f));
             DeckEditorStyle.Button(add, "Button", "카드 조작", OpenInspectedCardActions, 14, true);
-            if (_mobileLayout)
+            if (!_mobileLayout) BuildCopyControls(panel, name);
+            else
             {
                 var read = DuelUiKit.CreateRect("ReadCard", panel, new Vector2(.5f, .034f), new Vector2(1f, .085f),
                     new Vector2(4f, 0f), new Vector2(-inset, 0f));
@@ -512,27 +533,27 @@ namespace YGOPortable.UI
         private void BuildTrunkPanel(Transform rt)
         {
             var col = DeckEditorStyle.Panel(rt, "Trunk",
-                new Vector2(_mobileLayout ? .015f : .710f, .053f), new Vector2(_mobileLayout ? .334f : .985f, .899f));
+                new Vector2(_mobileLayout ? .015f : .718f, .048f), new Vector2(_mobileLayout ? .334f : .987f, .906f));
             _trunkPanel = col;
 
-            var insideLeft = new Vector2(_mobileLayout ? 17f : 28f, 0f);
+            var insideLeft = new Vector2(_mobileLayout ? 14f : 15f, 0f);
             var insideRight = -insideLeft;
             var caption = DuelUiKit.CreateBorderedPanel(col, "TrunkHeading",
-                new Vector2(0f, .889f), new Vector2(1f, .944f), insideLeft, insideRight,
-                DeckEditorStyle.Header, DeckEditorStyle.Edge);
-            var heading = DuelUiKit.CreateRect("Title", caption, new Vector2(.225f, 0f), new Vector2(.775f, 1f),
+                new Vector2(0f, .933f), new Vector2(1f, .989f), insideLeft, insideRight,
+                DeckEditorStyle.Slate, DeckEditorStyle.Slate);
+            var heading = DuelUiKit.CreateRect("Title", caption, new Vector2(.232f, 0f), new Vector2(_mobileLayout ? .61f : .697f, 1f),
                 Vector2.zero, Vector2.zero);
             _trunkHeading = DuelUiKit.AddFittedText(heading, "Label", "보관함", 21, 12,
                 TextAnchor.MiddleCenter, Color.white, FontStyle.Bold);
             var showAll = DuelUiKit.CreateRect("ShowAll", caption, new Vector2(.012f, .10f), new Vector2(.221f, .90f),
                 Vector2.zero, Vector2.zero);
             _showAllCards = DeckEditorStyle.Button(showAll, "Button", "전체 카드", ExitTrunkScope, 13);
-            var count = DuelUiKit.CreateRect("Total", caption, new Vector2(.785f, 0f), new Vector2(.978f, 1f),
+            var count = DuelUiKit.CreateRect("Total", caption, new Vector2(_mobileLayout ? .61f : .70f, 0f), new Vector2(.989f, 1f),
                 Vector2.zero, Vector2.zero);
             _trunkCountText = DuelUiKit.AddFittedText(count, "Count", "", 17, 12, TextAnchor.MiddleRight, Color.white, FontStyle.Bold);
 
-            var searchRow = DuelUiKit.CreateRect("SearchRow", col, new Vector2(0f, .827f),
-                new Vector2(1f, .878f), insideLeft, insideRight);
+            var searchRow = DuelUiKit.CreateRect("SearchRow", col, new Vector2(0f, .866f),
+                new Vector2(1f, .924f), insideLeft, insideRight);
             var search = DuelUiKit.CreateRect("SearchBox", searchRow, Vector2.zero, new Vector2(0.74f, 1f),
                 Vector2.zero, Vector2.zero);
             _searchInp = DeckEditorStyle.Input(search, "Search", "카드명·효과·카드 번호", 15);
@@ -541,7 +562,7 @@ namespace YGOPortable.UI
                 Vector2.zero, Vector2.zero);
             DeckEditorStyle.Button(reset, "Button", "필터 초기화", ResetTrunkFilters, 14);
 
-            var filters = DuelUiKit.CreateRect("Filters", col, new Vector2(0f, .764f), new Vector2(1f, .816f),
+            var filters = DuelUiKit.CreateRect("Filters", col, new Vector2(0f, .807f), new Vector2(1f, .857f),
                 insideLeft, insideRight);
             Dropdown AddFilter(string name, float left, float right, IReadOnlyList<string> choices, Action<int> changed)
             {
@@ -568,8 +589,8 @@ namespace YGOPortable.UI
             ownershipLabel.resizeTextMinSize = 10;
             ownershipLabel.resizeTextMaxSize = 13;
 
-            var searchOptions = DuelUiKit.CreateRect("SearchOptions", col, new Vector2(0f, .038f),
-                new Vector2(1f, .093f), insideLeft, insideRight);
+            var searchOptions = DuelUiKit.CreateRect("SearchOptions", col, new Vector2(0f, .016f),
+                new Vector2(1f, .072f), insideLeft, insideRight);
             var advanced = DuelUiKit.CreateRect("DetailedSearch", searchOptions, Vector2.zero,
                 new Vector2(.49f, 1f), Vector2.zero, Vector2.zero);
             _detailButtonText = DeckEditorStyle.Button(advanced, "Button", "필터", ToggleDetailedSearch, 15, true)
@@ -581,7 +602,7 @@ namespace YGOPortable.UI
             BuildQuickFilters(col, insideLeft, insideRight);
 
             var scrollHolder = DuelUiKit.CreateRect("TrunkScrollHolder", col,
-                new Vector2(0f, .101f), new Vector2(1f, .634f), insideLeft, insideRight);
+                new Vector2(0f, .081f), new Vector2(1f, .686f), insideLeft, insideRight);
             DuelUiKit.AddImage(scrollHolder.gameObject, DuelUiKit.WhiteSprite, Color.clear);
             _trunkScroll = scrollHolder.gameObject.AddComponent<ScrollRect>();
             _trunkScroll.horizontal = false;
@@ -663,11 +684,11 @@ namespace YGOPortable.UI
         private void BuildDeckPanel(Transform root)
         {
             var panel = DeckEditorStyle.Panel(root, "Deck",
-                new Vector2(_mobileLayout ? .574f : .250f, .053f), new Vector2(_mobileLayout ? .985f : .700f, .899f));
+                new Vector2(_mobileLayout ? .574f : .244f, .048f), new Vector2(_mobileLayout ? .985f : .710f, .906f));
             _deckPanel = panel;
 
             var header = DuelUiKit.CreateRect("DeckControls", panel,
-                new Vector2(0f, .889f), new Vector2(1f, .944f), new Vector2(28f, 0f), new Vector2(-28f, 0f));
+                new Vector2(0f, .939f), new Vector2(1f, .988f), new Vector2(13f, 0f), new Vector2(-13f, 0f));
             Button Control(Transform row, string name, string label, float x, float width, Action action, bool gold = false)
             {
                 var holder = DuelUiKit.CreateRect(name, row, new Vector2(x, 0f), new Vector2(x + width, 1f),
@@ -680,13 +701,13 @@ namespace YGOPortable.UI
                 new Vector2(0.235f, 1f), Vector2.zero, Vector2.zero),
                 "Text", "", 16, 11, TextAnchor.MiddleCenter, DuelUiKit.GoldAccent, FontStyle.Bold);
             Control(header, "Next", "▶", 0.24f, 0.081f, () => SwitchUserDeck(1));
-            Control(header, "New", "새 덱", 0.34f, 0.18f, CreateNewUserDeck);
-            _saveButtonText = Control(header, "Save", "저장", 0.53f, 0.21f,
+            Control(header, "New", "+ 새 덱", 0.34f, 0.18f, CreateNewUserDeck);
+            _saveButtonText = Control(header, "Save", "저장", 0.73f, 0.27f,
                 () => TrySaveCurrentDeck(), true).GetComponentInChildren<Text>();
-            Control(header, "Delete", "삭제", 0.76f, 0.24f, DeleteCurrentDeck);
+            Control(header, "Delete", "삭제", _mobileLayout ? .76f : .535f, _mobileLayout ? .24f : .18f, DeleteCurrentDeck);
 
             var edit = DuelUiKit.CreateRect("EditControls", panel,
-                new Vector2(0f, .827f), new Vector2(1f, .878f), new Vector2(28f, 0f), new Vector2(-28f, 0f));
+                new Vector2(0f, .881f), new Vector2(1f, .930f), new Vector2(13f, 0f), new Vector2(-13f, 0f));
             _deckNameInput = DeckEditorStyle.Input(DuelUiKit.CreateRect("DeckName", edit, Vector2.zero,
                 new Vector2(0.430f, 1f), Vector2.zero, Vector2.zero), "Input", "덱 이름", 15);
             _deckNameInput.onValueChanged.AddListener(_ => RefreshSaveLabel());
@@ -694,16 +715,16 @@ namespace YGOPortable.UI
             Control(edit, "AutoSort", "자동 정렬", .625f, .18f, () => SortWorkingDeck());
             Control(edit, "DeckTools", "덱 관리", .819f, .181f, OpenDeckTools);
 
-            (_mainGridRect, _mainCountText) = BuildDeckSection(panel, "Main", "메인", .789f, .429f);
+            (_mainGridRect, _mainCountText) = BuildDeckSection(panel, "Main", "메인 덱", .836f, .408f);
             _mainSortButton = AddMainSortButton(panel, OpenMainDeckSort);
             BuildComposition();
-            (_extraGridRect, _extraCountText) = BuildDeckSection(panel, "Extra", "엑스트라", .392f, .181f);
-            (_sideGridRect, _sideCountText) = BuildDeckSection(panel, "Side", "사이드", .144f, .025f);
+            (_extraGridRect, _extraCountText) = BuildDeckSection(panel, "Extra", "엑스트라 덱", .366f, .160f);
+            (_sideGridRect, _sideCountText) = BuildDeckSection(panel, "Side", "사이드 덱", .121f, .006f);
             _mainDeckScroll = BuildVerticalDeckScroll(_mainGridRect, out _mainDeckSlotGrid);
             BuildSideDeckScroll();
             if (_mobileLayout)
                 _extraDeckScroll = BuildVerticalDeckScroll(_extraGridRect, out _extraDeckSlotGrid);
-            BuildDeckSlots(_mainDeckSlotGrid, _mainSlots, DeckColumns, MainDeckCapacity, DragSourceType.DeckMain);
+            BuildDeckSlots(_mainDeckSlotGrid, _mainSlots, _mainColumns, MainDeckCapacity, DragSourceType.DeckMain);
             BuildDeckSlots(_extraDeckSlotGrid ?? _extraGridRect, _extraSlots, DeckColumns, OtherDeckCapacity, DragSourceType.DeckExtra);
             BuildDeckSlots(_sideDeckSlotGrid, _sideSlots, SideDeckColumns, OtherDeckCapacity, DragSourceType.DeckSide);
         }
@@ -812,16 +833,18 @@ namespace YGOPortable.UI
         private static (RectTransform grid, Text count) BuildDeckSection(Transform panel, string name, string title,
             float top, float bottom)
         {
-            var label = DuelUiKit.CreateRect(name + "Tab", panel, new Vector2(0f, top),
-                new Vector2(0.194f, top + 0.033f), new Vector2(28f, 0f), Vector2.zero);
-            DeckEditorStyle.Fill(label, DeckEditorStyle.Header, false);
-            DuelUiKit.AddText(label, "Label", title, 14, TextAnchor.MiddleCenter,
-                DuelUiKit.TextPrimary, FontStyle.Bold);
+            var label = DuelUiKit.CreateRect(name + "Tab", panel, new Vector2(0f, top + .004f),
+                new Vector2(.193f, top + .040f), new Vector2(13f, 0f), Vector2.zero);
+            var tint = SectionTints[name == "Main" ? 0 : name == "Extra" ? 1 : 2];
+            DeckEditorStyle.Fill(label, DeckEditorStyle.Slate, false);
+            AddSectionStripe(label, tint);
+            DuelUiKit.AddFittedText(label, "Label", title, 16, 11, TextAnchor.MiddleCenter,
+                tint, FontStyle.Bold);
             var count = DuelUiKit.AddFittedText(DuelUiKit.CreateRect(name + "Count", panel,
-                new Vector2(0.6f, top), new Vector2(1f, top + 0.034f), Vector2.zero, new Vector2(-28f, 0f)),
+                new Vector2(.505f, top + .002f), new Vector2(1f, top + .040f), Vector2.zero, new Vector2(-13f, 0f)),
                 "Text", "", 16, 11, TextAnchor.MiddleRight, Color.white, FontStyle.Bold);
             var grid = DuelUiKit.CreateRect(name + "Grid", panel, new Vector2(0f, bottom),
-                new Vector2(1f, top), new Vector2(28f, 0f), new Vector2(-28f, 0f));
+                new Vector2(1f, top), new Vector2(13f, 0f), new Vector2(-13f, 0f));
             DeckEditorStyle.Fill(grid, DeckEditorStyle.Inset);
             return (grid, count);
         }
@@ -912,7 +935,9 @@ namespace YGOPortable.UI
             IEnumerable<CardInfo> source = CardDatabase.AllCards;
             _showAllCards.transform.parent.gameObject.SetActive(_activeArchetypeFilter != null || _relatedFilterCode != 0);
             _trunkHeading.text = "보관함";
-            _trunkHeading.color = Color.white;
+            _trunkHeading.color = DeckEditorStyle.Cyan;
+            var heading = (RectTransform)_trunkHeading.transform.parent;
+            heading.anchorMin = new Vector2(_showAllCards.transform.parent.gameObject.activeSelf ? .232f : .01f, 0f);
             if (_activeArchetypeFilter != null)
             {
                 source = _activeArchetypeFilter.coreCards.Union(_activeArchetypeFilter.supportCards);
@@ -1081,6 +1106,7 @@ namespace YGOPortable.UI
 
         private void RefreshDeckGrids()
         {
+            RecordCardChanges();
             _deckHeaderText.text = $"{_userDeckIdx + 1} / {Mathf.Max(1, DeckRepository.UserDecks.Count)}";
             ReflowMobileDeck();
             ResizeVerticalDeckScroll(_mainDeckScroll, _mainDeckSlotGrid, _workingDeck.main.Count,
@@ -1098,6 +1124,10 @@ namespace YGOPortable.UI
                 SyncSlotList(_extraSlots, _workingDeck.extra, PadArea.Extra, assigned, mainCount),
                 SyncSlotList(_sideSlots, _workingDeck.side, PadArea.Side, assigned, mainCount + _workingDeck.extra.Count),
             };
+            _emptySections[0].gameObject.SetActive(mainCount == 0);
+            _emptySections[1].gameObject.SetActive(_workingDeck.extra.Count == 0);
+            _emptySections[2].gameObject.SetActive(_workingDeck.side.Count == 0);
+            RefreshCopyControls();
             RefreshComposition(missing);
             RefreshDeckShortages(missing.Sum());
             RefreshPreviewOwnership();
@@ -1150,14 +1180,20 @@ namespace YGOPortable.UI
         {
             void FocusCard()
             {
+                SetPinned(false);
                 RememberMouseCard(area, index);
                 SetMouseCardVisual(rect, code);
             }
 
             trigger.OnLeftClick = () =>
             {
+                bool unpin = _pinned && _inspectedSource == rect;
                 FocusCard();
-                if (!_mobileLayout) return;
+                if (!_mobileLayout)
+                {
+                    SetPinned(!unpin);
+                    return;
+                }
                 SelectMobileCard(code, trigger.SourceType);
                 OpenExpandedDeckCard(code);
             };
@@ -1545,7 +1581,12 @@ namespace YGOPortable.UI
 
         private void InspectCard(uint code)
         {
+            bool keepSide = _pinned && _inspectedCode == code && _copyZone == DragSourceType.DeckSide;
             _inspectedCode = code;
+            var (inspected, _) = InspectedDeckSlot(code);
+            bool side = inspected != null ? inspected == _workingDeck?.side : keepSide;
+            _copyZone = side ? DragSourceType.DeckSide : HomeDeckForCard(code);
+            RefreshCopyControls();
             bool changed = _previewCard.CurrentCode != code;
             RefreshInspectedAppearance(code);
             _previewTrade.Bind(code);
@@ -1555,7 +1596,7 @@ namespace YGOPortable.UI
             _previewCard.GetComponent<DeckCardVisualMotion>().Pulse();
 
             _previewName.text = ci?.name ?? "";
-            _previewStats.text = ci?.FormatStatsLineKR() ?? "";
+            _previewStats.text = InspectorStats(ci);
             _previewDesc.text = ci?.desc ?? "";
             _previewScroll.StopMovement();
             _previewScroll.content.anchoredPosition = Vector2.zero;
@@ -1617,14 +1658,7 @@ namespace YGOPortable.UI
             var saved = DeckRepository.UserDecks.FirstOrDefault(deck => deck.id == _workingDeck.id);
             if (saved == null || DeckNameForSave != saved.name) return true;
             var baseline = _workingDeckBaseline?.id == saved.id ? _workingDeckBaseline : saved;
-            bool Changed(List<uint> current, List<uint> previous)
-            {
-                var ordered = previous.Select((code, index) => (Code: code, Appearance: baseline.GetAppearance(previous, index)));
-                var working = current.Select((code, index) => (Code: code, Appearance: _workingDeck.GetAppearance(current, index)));
-                return !working.SequenceEqual(ordered);
-            }
-            return Changed(_workingDeck.main, baseline.main) || Changed(_workingDeck.extra, baseline.extra) ||
-                Changed(_workingDeck.side, baseline.side);
+            return !SameCards(_workingDeck, baseline);
         }
 
         private void RefreshSaveLabel()

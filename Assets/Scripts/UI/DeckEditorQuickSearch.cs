@@ -43,8 +43,8 @@ namespace YGOPortable.UI
         private void BuildQuickFilters(RectTransform panel, Vector2 left, Vector2 right)
         {
             BuildExtraSummonFilters(panel, left, right);
-            var row = DuelUiKit.CreateRect("QuickFilters", panel, new Vector2(0f, .702f),
-                new Vector2(1f, .757f), left, right);
+            var row = DuelUiKit.CreateRect("QuickFilters", panel, new Vector2(0f, .748f),
+                new Vector2(1f, .8f), left, right);
             DuelUiKit.AddImage(row.gameObject, DuelUiKit.WhiteSprite, DeckEditorStyle.Surface);
             var viewport = DuelUiKit.FillRect("Viewport", row);
             viewport.gameObject.AddComponent<RectMask2D>();
@@ -74,6 +74,14 @@ namespace YGOPortable.UI
                 RectTransform chip;
                 if (summon)
                     chip = ExtraSummonFilterSlot(filter.index);
+                else if (!_mobileLayout)
+                {
+                    content.anchorMax = Vector2.one;
+                    chip = DuelUiKit.CreateRect($"Chip_{i}", content,
+                        new Vector2(i / (float)FirstExtraSummonFilter, 0f),
+                        new Vector2((i + 1) / (float)FirstExtraSummonFilter, 1f),
+                        new Vector2(2f, 1f), new Vector2(-2f, -1f));
+                }
                 else
                 {
                     float width = filter.label.Length * (_mobileLayout ? 22f : 15f) + 34f;
@@ -122,6 +130,24 @@ namespace YGOPortable.UI
             searchOptions.anchorMin = new Vector2(.49f, 1f);
             heading.anchorMax = new Vector2(.49f, 1f);
             var chips = (RectTransform)_quickFilterScroll.transform;
+            // Reserve the first four presets as a complete group even on tablets.
+            var content = _quickFilterScroll.content;
+            float width = _quickFilterScroll.viewport.rect.width;
+            if (width > 0f)
+            {
+                float x = 0;
+                for (int i = 0; i < _quickChips.Length; i++)
+                {
+                    var chip = (RectTransform)_quickFilterButtons[i].transform.parent;
+                    if (chip.parent != content) continue;
+                    float size = i < FirstExtraSummonFilter ? Mathf.Min(152f, width / FirstExtraSummonFilter) :
+                        Mathf.Max(_quickChips[i].label.Length * 22f + 34f, MobileSafeArea.MinimumTouchSize(chips) + 6f);
+                    chip.offsetMin = new Vector2(x + 2f, 1f);
+                    chip.offsetMax = new Vector2(x + size - 2f, -1f);
+                    x += size;
+                }
+                content.sizeDelta = new Vector2(x, 0f);
+            }
             float header = 37f * MobileHeightScale;
             float searchTop = typing ? 8f : 13f + header;
             float searchHeight = 48f * MobileHeightScale;

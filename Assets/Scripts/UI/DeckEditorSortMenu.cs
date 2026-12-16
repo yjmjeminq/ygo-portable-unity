@@ -37,8 +37,8 @@ namespace YGOPortable.UI
 
         private static Button AddMainSortButton(Transform panel, Action open)
         {
-            var holder = DuelUiKit.CreateRect("MainSort", panel, new Vector2(.23f, .79f),
-                new Vector2(.56f, .824f), Vector2.zero, Vector2.zero);
+            var holder = DuelUiKit.CreateRect("MainSort", panel, new Vector2(.202f, .840f),
+                new Vector2(.472f, .876f), Vector2.zero, Vector2.zero);
             var button = DeckEditorStyle.Button(holder, "Button", "메인 정렬 ▼", open, 15);
             var caption = button.GetComponentInChildren<Text>();
             caption.resizeTextForBestFit = true;

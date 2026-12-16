@@ -88,16 +88,24 @@ namespace YGOPortable.UI
             }
         }
 
-        private void RefreshComposition(int[] missing)
+        private static int[] CountMainTypes(UserDeck deck)
         {
             int monsters = 0, spells = 0, traps = 0;
-            foreach (uint code in _workingDeck.main)
+            if (deck == null) return new int[3];
+            foreach (uint code in deck.main)
             {
                 var card = CardDatabase.Get(code);
                 if (card?.IsMonster == true) monsters++;
                 else if (card?.IsSpell == true) spells++;
                 else if (card?.IsTrap == true) traps++;
             }
+            return new[] { monsters, spells, traps };
+        }
+
+        private void RefreshComposition(int[] missing)
+        {
+            var counts = CountMainTypes(_workingDeck);
+            int monsters = counts[0], spells = counts[1], traps = counts[2];
             int total = _workingDeck.main.Count;
             var mainCountColor = total >= 40 && total <= MainDeckCapacity ? Color.white : new Color(1f, .55f, .45f);
             SetDeckSectionCount(_mainCountText, $"{total}장", "40–60", missing[0], mainCountColor);
@@ -235,7 +243,8 @@ namespace YGOPortable.UI
                 .GroupBy(copy => CardDatabase.GetDeckPrintingKey(copy.Code))
                 .Select(group => (Code: group.Key, Needed: group.Count(), Owned: CollectionProgress.GetOwnedDeckCopies(group.Key)))
                 .Where(card => card.Needed > card.Owned).ToArray();
-            _deckShortageButton.transform.parent.gameObject.SetActive(missingCount > 0);
+            _deckShortageButton.gameObject.SetActive(missingCount > 0);
+            RefreshReadiness(missingCount);
             var label = _deckShortageButton.GetComponentInChildren<Text>(true);
             label.text = $"부족 {missingCount}장 보기";
             label.color = DuelUiKit.RedAccent;

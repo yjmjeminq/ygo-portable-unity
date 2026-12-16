@@ -22,7 +22,7 @@ namespace YGOPortable.Editor
         private static double _deadline, _next, _captureResultAt;
         private static GameAppController _app;
         private static UserDeck _player;
-        private static System.Collections.IEnumerator _playbackTests;
+        private static System.Collections.IEnumerator _playbackTests, _deckEditorTests;
         private static DuelSession _match;
         private static TacticalAI _human;
         private static DuelPrompt _previous;
@@ -96,9 +96,12 @@ namespace YGOPortable.Editor
                         if (!_activePlayer) starter = CollectionProgress.Starters[0].Id;
                         if (!CollectionProgress.TryChooseStarter(starter, out _player, out string error))
                             throw new InvalidOperationException(error);
+                        if (Environment.GetEnvironmentVariable("YGO_PLAYCHECK_EDITOR") == "1")
+                            _deckEditorTests = VerifyDeckEditor();
                         if (Environment.GetEnvironmentVariable("YGO_PLAYCHECK_MODES") == "1")
                             _playbackTests = VerifyPlayback();
                     }
+                    if (_deckEditorTests != null && _deckEditorTests.MoveNext()) return;
                     if (_playbackTests != null && _playbackTests.MoveNext()) return;
                     var player = _player;
                     var playback = Environment.GetEnvironmentVariable("YGO_PLAYCHECK_PLAYBACK");
@@ -194,6 +197,92 @@ namespace YGOPortable.Editor
 
         // This prelude runs only under an isolated QA profile. Both runs have the same native
         // opening, choices and placements. The normal Free Duel below still uses its real decks.
+        private static System.Collections.IEnumerator VerifyDeckEditor()
+        {
+            var menu = Field<TitleAndMenuUI>("_titleAndMenu");
+            var editor = Field<DeckEditorUI>("_deckEditor");
+            var root = editor.Root.transform;
+            T Member<T>(string key) => (T)typeof(DeckEditorUI).GetField(key, Private).GetValue(editor);
+            Button At(string path) => root.Find("Editor/" + path + "/Button").GetComponent<Button>();
+            void Press(Button button)
+            {
+                if (button == null || !button.isActiveAndEnabled || !button.IsInteractable())
+                    throw new InvalidOperationException("Missing or disabled button " + button?.transform.parent.name);
+                Canvas.ForceUpdateCanvases();
+                var rect = (RectTransform)button.transform;
+                var pointer = new PointerEventData(EventSystem.current)
+                    { position = RectTransformUtility.WorldToScreenPoint(null, rect.TransformPoint(rect.rect.center)) };
+                var hits = new System.Collections.Generic.List<RaycastResult>();
+                EventSystem.current.RaycastAll(pointer, hits);
+                if (hits.Count == 0 || hits[0].gameObject.GetComponentInParent<Button>() != button)
+                    throw new InvalidOperationException("Covered " + button.transform.parent.name +
+                        " at " + pointer.position + " hits=" + string.Join(",", hits.Select(h => h.gameObject.name)));
+                ExecuteEvents.Execute(button.gameObject, pointer, ExecuteEvents.pointerClickHandler);
+            }
+            _app.ShowScreen(AppScreen.MainMenu);
+            _next += .65;
+            yield return null;
+            Press((Button)typeof(TitleAndMenuUI).GetField("_deckEditorButton", Private).GetValue(menu));
+            _next += .65;
+            yield return null;
+            Capture("deck-list");
+            Press(Member<Button>("_pickerOpen"));
+            _next += .55;
+            yield return null;
+            var working = Member<UserDeck>("_workingDeck");
+            if (working == null || working.id != _player.id) throw new InvalidOperationException("Wrong starter deck opened");
+            var before = working.main.ToArray();
+            Capture("deck-workspace");
+            Press(At("Density"));
+            yield return null;
+            Capture("deck-zoom");
+            Press(At("Density"));
+            var slot = Member<RectTransform>("_mainDeckSlotGrid").Find("Card_0").GetComponent<CardDragTrigger>();
+            var click = new PointerEventData(EventSystem.current) { pointerId = -1, button = PointerEventData.InputButton.Left };
+            slot.OnPointerDown(click);
+            slot.OnPointerUp(click);
+            ExecuteEvents.Execute(slot.gameObject, click, ExecuteEvents.pointerClickHandler);
+            if (!Member<bool>("_pinned") || Member<uint>("_inspectedCode") != before[0])
+                throw new InvalidOperationException("Failed to select the first main card.");
+            Press(At("CardDetails/Copies/Minus"));
+            if (working.main.Count != before.Length - 1) throw new InvalidOperationException("Minus did not remove one copy.");
+            _next += .55;
+            yield return null;
+            Capture("deck-edited");
+            Press(At("History/Undo"));
+            if (!working.main.SequenceEqual(before)) throw new InvalidOperationException("Undo changed card order");
+            Press(At("History/Redo"));
+            if (working.main.Count != before.Length - 1) throw new InvalidOperationException("Redo failed");
+            Press(At("History/Undo"));
+            var name = Member<InputField>("_deckNameInput");
+            name.text = "덱 편집 검증";
+            Press(At("Deck/DeckControls/Save"));
+            Press(At("Back"));
+            _next += .35;
+            yield return null;
+            Press(Member<RectTransform>("_deckPickerRows").Find("SavedDeck_0").GetComponent<Button>());
+            _next += .48;
+            yield return null;
+            working = Member<UserDeck>("_workingDeck");
+            if (working.name != "덱 편집 검증" || !working.main.SequenceEqual(before) ||
+                Member<Button>("_undoButton").interactable || Member<Button>("_redoButton").interactable)
+                throw new InvalidOperationException("Return to picker did not preserve the saved deck and clear history.");
+            _player = DeckRepository.UserDecks.Single(deck => deck.id == working.id);
+            Press(At("OpenTestDraw"));
+            _next += .5;
+            yield return null;
+            Capture("deck-hand");
+            Press(Member<Button>("_drawClose"));
+            _next += .35;
+            yield return null;
+            Press(At("Back"));
+            _next += .4;
+            yield return null;
+            Press(root.Find("DeckPicker/Back/Button").GetComponent<Button>());
+            if (!menu.MenuRoot.activeInHierarchy) throw new InvalidOperationException("Could not return from the deck screen.");
+            Debug.Log("[DECK PLAY] Menu, picker, density, pin, removal, undo, redo, save, reopen, test draw and return passed.");
+        }
+
         private static System.Collections.IEnumerator VerifyPlayback()
         {
             void Press(GameObject root, string label, bool checkRaycast = false)

@@ -10,7 +10,7 @@ namespace YGOPortable.UI
     {
         private enum PadArea { Trunk, Main, Extra, Side, Controls, Count }
 
-        private const string MouseHelp = "드래그  이동    우클릭  추가 / 제거    Ctrl+F  검색    Ctrl+R  필터 초기화    Ctrl+S  저장";
+        private const string MouseHelp = "클릭  선택 고정    우클릭  카드 조작    드래그  이동    Ctrl+F  검색    Ctrl+R  초기화    Ctrl+Z / Y  되돌리기 / 다시 실행    Ctrl+S  저장";
         private const string PadFilterResetHelp = "−/View 필터 초기화";
         private readonly DeckPadInput _padInput = new DeckPadInput();
         private readonly int[] _padIndices = new int[(int)PadArea.Count];

@@ -193,8 +193,9 @@ namespace YGOPortable.UI
                 ClearCardVisual(ref _hoveredSlot);
                 _hoveredSlot = slot;
             }
-            _inspectedSource = slot;
             CardVisual(slot)?.GetComponent<DeckCardVisualMotion>()?.SetHighlighted(true);
+            if (_pinned) return;
+            _inspectedSource = slot;
             InspectCard(code);
         }
 
@@ -214,6 +215,7 @@ namespace YGOPortable.UI
 
         private void SetPadCardVisual(RectTransform slot, uint code)
         {
+            SetPinned(false);
             ClearCardVisual(ref _hoveredSlot);
             if (_padVisualSlot != slot)
             {

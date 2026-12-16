@@ -1373,6 +1373,13 @@ namespace YGOPortable.UI
             yield return new WaitForSeconds(0.4f);
             Capture("04_deck_editor.png");
             yield return new WaitForSeconds(0.3f);
+            if (DeckRepository.UserDecks.Count > 0)
+            {
+                _deckEditor.OpenFeaturedDeck();
+                yield return new WaitForSeconds(.6f);
+                Capture("04b_deck_workspace.png");
+                yield return new WaitForSeconds(.3f);
+            }
 
             var oppChar = CollectionProgress.AvailableOpponents.FirstOrDefault();
             var oppDeck = oppChar == null ? null : OpponentDeckLevels.GetFreeDuelDecks(oppChar.id)

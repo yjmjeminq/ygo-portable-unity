@@ -17,6 +17,7 @@ namespace YGOPortable.UI
         {
             var view = CompositeCardView.Create(parent, name, detailedOverlay);
             view.UsePrintedFaceOnly();
+            view.NameMissingArtwork = !detailedOverlay;
             return view;
         }
 

@@ -46,19 +46,19 @@ namespace YGOPortable.UI
         private void BuildMobileEditor(RectTransform root)
         {
             _mobileEditor = root;
-            _mobileTitle = DeckArea(root, "MobileTitle", .027f, 0f, .145f, 1f);
-            DuelUiKit.AddFittedText(_mobileTitle, "Title", "덱 편집", 35, 21, TextAnchor.MiddleLeft, DuelUiKit.TextPrimary,
-                FontStyle.Bold);
-            _deckShortageButton = DeckButton(root, "DeckShortages", "", .153f, 0f, .277f, 1f,
-                OpenDeckShortages, fontSize: 21);
-            _mobileToolbar = DeckArea(root, "MobileToolbar", .28f, 0f, .985f, 1f);
-            DeckButton(_mobileToolbar, "AutoSort", "자동 정렬", .02f, 0f, .215f, 1f, () => SortWorkingDeck(), fontSize: 24);
-            _openDrawButton = DeckButton(_mobileToolbar, "TestDraw", "5장 테스트 드로우", .227f, 0f, .504f, 1f,
-                OpenTestDraw, fontSize: 24);
-            _saveButtonText = DeckButton(_mobileToolbar, "Save", "저장", .516f, 0f, .716f, 1f,
-                () => TrySaveCurrentDeck(), accent: true, fontSize: 24).GetComponentInChildren<Text>();
-            DeckButton(_mobileToolbar, "Back", "덱 목록", .728f, 0f, .98f, 1f,
-                ReturnToDeckPicker, fontSize: 23);
+            _mobileTitle = DeckArea(root, "MobileTitle", .015f, 0f, .146f, 1f);
+            DeckEditorStyle.StudioTitle(_mobileTitle, "덱 편집", 0f, 1f, 0f, 1f);
+            _deckShortageButton = DeckButton(root, "DeckShortages", "", .149f, 0f, .274f, 1f,
+                OpenDeckShortages, fontSize: 18);
+            _mobileToolbar = DeckArea(root, "MobileToolbar", .284f, 0f, .986f, 1f);
+            BuildHistoryButtons(DeckArea(_mobileToolbar, "History", 0f, 0f, .249f, 1f));
+            DeckButton(_mobileToolbar, "AutoSort", "자동 정렬", .259f, 0f, .415f, 1f, () => SortWorkingDeck(), fontSize: 20);
+            _openDrawButton = DeckButton(_mobileToolbar, "TestDraw", "테스트 드로우", .425f, 0f, .654f, 1f,
+                OpenTestDraw, fontSize: 20);
+            _saveButtonText = DeckButton(_mobileToolbar, "Save", "저장", .664f, 0f, .812f, 1f,
+                () => TrySaveCurrentDeck(), accent: true, fontSize: 22).GetComponentInChildren<Text>();
+            DeckButton(_mobileToolbar, "Back", "덱 목록", .822f, 0f, 1f, 1f,
+                ReturnToDeckPicker, fontSize: 21);
 
             _mobileSelection = DuelUiKit.FillRect("MobileCardSelection", root);
             DuelUiKit.AddImage(_mobileSelection.gameObject, DuelUiKit.WhiteSprite, DeckEditorStyle.Surface, false, false);
@@ -274,7 +274,7 @@ namespace YGOPortable.UI
                 var label = _mobileSectionButtons[i].GetComponentInChildren<Text>();
                 string shortage = missing[i] == 0 ? "" : $" · 부족 {missing[i]}장";
                 label.text = $"{(expanded ? "▾" : "▸")}  {MobileSectionNames[i]}   {GetDeckList(section).Count}장{shortage}";
-                label.color = missing[i] == 0 ? DuelUiKit.TextPrimary : DuelUiKit.RedAccent;
+                label.color = missing[i] == 0 ? SectionTints[i] : DuelUiKit.RedAccent;
             }
         }
 

@@ -114,8 +114,8 @@ namespace YGOPortable.UI
 
         private void BuildExtraSummonFilters(RectTransform panel, Vector2 left, Vector2 right)
         {
-            _extraSummonFilters = DuelUiKit.CreateRect("ExtraSummonFilters", panel, new Vector2(0f, .641f),
-                new Vector2(1f, .696f), left, right);
+            _extraSummonFilters = DuelUiKit.CreateRect("ExtraSummonFilters", panel, new Vector2(0f, .692f),
+                new Vector2(1f, .744f), left, right);
             DuelUiKit.AddImage(_extraSummonFilters.gameObject, DuelUiKit.WhiteSprite, DeckEditorStyle.Surface);
         }
 

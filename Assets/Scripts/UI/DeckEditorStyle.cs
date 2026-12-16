@@ -20,15 +20,49 @@ namespace YGOPortable.UI
             DuelUiKit.AddImage(DuelUiKit.FillRect("Backdrop", parent).gameObject,
                 DuelUiChrome.Backdrop, Color.white, false, false);
 
-        internal static void AddHeader(Transform parent, string title)
+        internal static readonly Color Cyan = new Color32(90, 245, 218, 255);
+        internal static readonly Color Muted = new Color32(162, 187, 211, 255);
+        internal static readonly Color Ink = new Color32(7, 16, 30, 255);
+        internal static readonly Color Slate = new Color32(21, 37, 57, 255);
+        internal static readonly Color Violet = new Color32(187, 167, 255, 255);
+        internal static readonly Color Amber = new Color32(255, 199, 108, 255);
+        private static Sprite _studioPanel, _studioButton, _studioAction, _studioHover, _studioActive, _studioDisabled;
+
+        internal static void StudioPanel(RectTransform area)
         {
-            var heading = DuelUiKit.CreateRect("MenuHeader", parent, new Vector2(.25f, .912f),
-                new Vector2(.75f, .98f), Vector2.zero, Vector2.zero);
-            DuelUiKit.AddFittedText(heading, "Heading", title, 34, 20, TextAnchor.MiddleCenter,
+            var image = area.GetComponent<Image>();
+            image.sprite = _studioPanel ??= DuelUiChrome.DrawPlate("Deck workspace", new Color32(18, 35, 55, 255),
+                new Color32(9, 20, 35, 255), new Color32(47, 75, 99, 255));
+        }
+
+        internal static void StudioButton(Button button, bool action = false)
+        {
+            _studioButton ??= DuelUiChrome.DrawPlate("Deck key", new Color32(34, 56, 80, 255), Slate, new Color32(57, 84, 110, 255));
+            _studioHover ??= DuelUiChrome.DrawPlate("Deck hover", new Color32(32, 86, 103, 255), new Color32(12, 55, 74, 255), Cyan);
+            _studioAction ??= DuelUiChrome.DrawPlate("Deck action", Cyan, new Color32(40, 211, 189, 255), new Color32(143, 255, 233, 255));
+            _studioActive ??= DuelUiChrome.DrawPlate("Deck active", Color.white, Cyan, Color.white);
+            _studioDisabled ??= DuelUiChrome.DrawPlate("Deck unavailable", Slate, Ink, new Color32(37, 55, 73, 255));
+            button.image.sprite = action ? _studioAction : _studioButton;
+            var focus = action ? _studioActive : _studioHover;
+            button.spriteState = new SpriteState { selectedSprite = focus, highlightedSprite = focus,
+                pressedSprite = focus, disabledSprite = _studioDisabled };
+            if (action) button.GetComponentInChildren<Text>(true).color = Ink;
+        }
+
+        internal static void StudioTitle(Transform parent, string title, float left, float right, float y1, float y2)
+        {
+            var heading = DuelUiKit.CreateRect("MenuHeader", parent, new Vector2(left, y1), new Vector2(right, y2),
+                Vector2.zero, Vector2.zero);
+            for (int i = 0; i < 3; i++)
+            {
+                var mark = DuelUiKit.CreateRect("Stripe", heading, new Vector2(0f, .2f), new Vector2(0f, .8f),
+                    new Vector2(8 + i * 10, 0), new Vector2(14 + i * 10, 0));
+                mark.localRotation = Quaternion.Euler(0f, 0f, -20f);
+                Fill(mark, i == 2 ? Cyan : new Color32(57, 174, 186, (byte)(104 + i * 76)), false);
+            }
+            var text = DuelUiKit.AddFittedText(heading, "Heading", title, 31, 16, TextAnchor.MiddleLeft,
                 DuelUiKit.TextPrimary, FontStyle.Bold);
-            var line = DuelUiKit.CreateRect("HeaderRule", parent, new Vector2(.018f, .907f), new Vector2(.982f, .907f),
-                Vector2.zero, new Vector2(0f, 1f));
-            Fill(line, Edge, false);
+            text.rectTransform.offsetMin = new Vector2(47f, 0f);
         }
 
         internal static Image Fill(RectTransform rect, Color color, bool raycast = true) =>

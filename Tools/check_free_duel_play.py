@@ -25,6 +25,8 @@ def main():
                         help="Playback during the actual NPC match after any scripted checks.")
     parser.add_argument("--check-summon-modes", action="store_true",
                         help="Test settings, pause and native Pendulum into Xyz before each normal match.")
+    parser.add_argument("--check-deck-editor", action="store_true",
+                        help="Edit, undo, save, reopen and draw a test hand in the live deck editor before each match.")
     args = parser.parse_args()
     unity = args.unity.resolve(strict=True)
     output = args.output.resolve()
@@ -54,6 +56,7 @@ def main():
                        YGO_PLAYCHECK_DECK=str(deck), YGO_PLAYCHECK_STARTER=args.active_starter or "",
                        YGO_PLAYCHECK_SUMMONS="1" if args.capture_summons else "0",
                        YGO_PLAYCHECK_PLAYBACK=args.summon_mode,
+                       YGO_PLAYCHECK_EDITOR="1" if args.check_deck_editor else "0",
                        YGO_PLAYCHECK_MODES="1" if args.check_summon_modes else "0",
                        YGO_PLAYCHECK_FIRST="1" if args.player_first else "0")
             log = target / "unity.log"
@@ -63,7 +66,10 @@ def main():
             result = subprocess.run(cmd, cwd=worker, env=env, timeout=750, creationflags=subprocess.CREATE_NO_WINDOW)
             status = [line for line in log.read_text(encoding="utf-8-sig", errors="replace").splitlines()
                       if line.startswith("[FREE PLAY] completed")]
-            if result.returncode or not status or not all((target / name).is_file() for name in ("board.png", "result.png")):
+            expected = ["board.png", "result.png"]
+            if args.check_deck_editor:
+                expected.extend(["deck-list.png", "deck-workspace.png", "deck-zoom.png", "deck-edited.png", "deck-hand.png"])
+            if result.returncode or not status or not all((target / name).is_file() for name in expected):
                 failures.append(deck)
                 print(f"Deck {deck} failed (exit {result.returncode}). See {log}", flush=True)
                 errors = target / "errors.txt"
