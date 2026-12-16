@@ -94,6 +94,15 @@ namespace YGOPortable.UI
             if (!card.IsMonster) return card.FormatStatsLineKR();
             YgoConstants.RaceNamesKR.TryGetValue(card.race, out string race);
             YgoConstants.AttributeNamesKR.TryGetValue(card.attr, out string attribute);
+            if ((card.type & YgoConstants.TYPE_TOKEN) != 0)
+            {
+                var parts = new System.Collections.Generic.List<string>();
+                if (!string.IsNullOrEmpty(race)) parts.Add(race);
+                if (!string.IsNullOrEmpty(attribute)) parts.Add(attribute);
+                if (card.level > 0) parts.Add($"★{card.level}");
+                parts.Add("토큰");
+                return string.Join("  ·  ", parts);
+            }
             string rating = card.IsLink ? $"LINK {card.level}" : card.IsXyz ? $"랭크 {card.level}" : $"★{card.level}";
             string scale = card.IsPendulum ? $"  스케일 {card.lscale}" : "";
             return $"{race}  ·  {attribute}  ·  {rating}{scale}\n{YgoConstants.GetTypeTagKR(card.type)}";

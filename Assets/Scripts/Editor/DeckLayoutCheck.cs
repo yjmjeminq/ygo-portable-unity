@@ -54,6 +54,7 @@ namespace YGOPortable.Editor
         {
             int tokens = 0, cards = 0;
             var sprites = new System.Collections.Generic.HashSet<Sprite>();
+            var tokenArt = new System.Collections.Generic.HashSet<Sprite>();
             foreach (var info in CardDatabase.AllCards)
             {
                 if (CardArtLoader.HasIndexedArtwork(info.code)) continue;
@@ -62,13 +63,19 @@ namespace YGOPortable.Editor
                 if (art == null || art == CardArtLoader.GetFallbackArt() || art != LocalCardIllustrations.Get(info.code) ||
                     token != LocalCardIllustrations.IsToken(art) || art.rect.width > art.texture.width / 3f)
                     throw new InvalidOperationException($"Missing or invalid local illustration for {info.code} ({info.name}).");
-                if (token) tokens++;
+                if (token)
+                {
+                    tokens++;
+                    if (info.code is not (9995767 or 10000110 or 10000120) &&
+                        (LocalCardIllustrations.IsSharedToken(art) || !tokenArt.Add(art)))
+                        throw new InvalidOperationException($"Token {info.code} did not receive an individual illustration.");
+                }
                 else { cards++; sprites.Add(art); }
             }
             if (CardArtLoader.GetArtSprite(0) != CardArtLoader.GetCardBackSprite() ||
                 CardArtLoader.GetArtSprite(uint.MaxValue) != CardArtLoader.GetFallbackArt())
                 throw new InvalidOperationException("A hidden or unknown card was assigned a local illustration.");
-            Debug.Log($"[DECK LAYOUT] Local art for {cards} IDs ({sprites.Count} distinct images) and {tokens} tokens.");
+            Debug.Log($"[DECK LAYOUT] Local art for {cards} IDs ({sprites.Count} distinct images) and {tokens} token IDs ({tokenArt.Count} individual token illustrations).");
         }
 
         private static void Capture(string root, bool mobile, int width, int height)
@@ -174,7 +181,11 @@ namespace YGOPortable.Editor
                             .OrderBy(c => (c.type & YgoConstants.TYPE_TOKEN) != 0));
                         Call("ResizeTrunkGrid", true);
                         Draw("local-grid");
-                        var token = samples.FirstOrDefault(c => (c.type & YgoConstants.TYPE_TOKEN) != 0);
+                        var token = samples.FirstOrDefault(c => c.code == 58371672);
+                        samples.RemoveAll(c => (c.type & YgoConstants.TYPE_TOKEN) == 0);
+                        samples.Sort((a, b) => a.code.CompareTo(b.code));
+                        Call("ResizeTrunkGrid", true);
+                        Draw("individual-tokens");
                         if (token != null)
                         {
                             Call("OpenExpandedDeckCard", token.code);

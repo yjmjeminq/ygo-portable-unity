@@ -1,5 +1,9 @@
 # 외부 자료와 제작 도구 기록
 
+## 2026-12-16 소환 토큰 삽화
+
+내장 ImageGen에 텍스트를 입력해 `Assets/Resources/Duel/TokenMotifs0.png`부터 `TokenMotifs4.png`까지 제작했다. [제작 기록](Docs/TokenIllustrations.md)에 프롬프트와 칸별 ID를, [대조표](Docs/CardArticleIndex.html)에 표기 참고용 문서 링크를 기록했다. 공개 미러에서 확인한 명칭과 게임에 포함된 생성 카드의 효과를 참고했다. 위키나 카드의 원본 이미지를 가져오지 않았다. 게임 안에서는 인터넷 연결이 필요 없다.
+
 ## 2026-12-16 카드 삽화
 
 - 내장 ImageGen으로 만든 보조 삽화 네 장을 `Assets/Resources/Duel/LocalMotifs0.png`부터 `LocalMotifs3.png`에 담았다. 생성 입력과 카드 배치는 [제작 기록](Docs/LocalCardIllustrations.md)에 있다. 외부 일러스트와 공식 카드 원화의 이용 권한을 이 기록으로 대신할 수 없다.
