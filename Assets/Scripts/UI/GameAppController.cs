@@ -35,6 +35,8 @@ namespace YGOPortable.UI
         public float AiStepDelay { get; set; } = 0.25f;
         private const double MasterMainPhaseMinimumSeconds = 0.6;
         internal ChainConfirmationMode ChainConfirmation { get; private set; } = ChainConfirmationMode.Auto;
+        private const string SummonPreference = "ygo.summon-playback.v1";
+        internal SummonPlayback SummonMode { get; private set; }
         private const string PersonalReplayPreference = "ygo.personal-duel-recording.v1";
         internal bool PersonalReplayEnabled { get; private set; }
         private LocalDuelReplayRecorder _personalReplay;
@@ -253,7 +255,8 @@ namespace YGOPortable.UI
             EnsureEventSystem();
             var canvas = EnsureMainCanvas();
             CardDragManager.Ensure(canvas);
-            CardAnimationManager.Ensure(canvas);
+            SummonMode = LoadSummonMode();
+            CardAnimationManager.Ensure(canvas).SummonMode = SummonMode;
 
             Debug.Log("[GameApp] 5. Constructing TitleAndMenuUI...");
             _titleAndMenu = new TitleAndMenuUI(this, canvas.transform);
@@ -1248,6 +1251,29 @@ namespace YGOPortable.UI
             _ai?.CancelComboPlanning();
         }
 
+        internal static SummonPlayback LoadSummonMode() => PlayerPrefs.GetInt(SummonPreference, 0) switch
+        {
+            (int)SummonPlayback.First => SummonPlayback.First,
+            (int)SummonPlayback.Brief => SummonPlayback.Brief,
+            _ => SummonPlayback.Full
+        };
+
+        internal void SetSummonMode(SummonPlayback mode)
+        {
+            SummonMode = mode;
+            if (CardAnimationManager.Instance != null) CardAnimationManager.Instance.SummonMode = mode;
+            if (!Application.isPlaying) return;
+            try
+            {
+                PlayerPrefs.SetInt(SummonPreference, (int)mode);
+                PlayerPrefs.Save();
+            }
+            catch (Exception exception)
+            {
+                Debug.LogWarning($"[Summon] Could not save playback preference ({exception.GetType().Name}).");
+            }
+        }
+
         internal void SetPersonalReplayEnabled(bool enabled)
         {
             PersonalReplayEnabled = enabled;
@@ -1291,6 +1317,11 @@ namespace YGOPortable.UI
             }
             ScreenCapture.CaptureScreenshot(Path.Combine(outDir, "02_main_menu.png"));
             yield return new WaitForSeconds(0.3f);
+            _titleAndMenu.OpenSettings();
+            yield return new WaitForSeconds(0.6f);
+            ScreenCapture.CaptureScreenshot(Path.Combine(outDir, "02_settings.png"));
+            yield return new WaitForSeconds(0.3f);
+            _titleAndMenu.CloseSettings();
 
             ShowScreen(AppScreen.OpponentSelect);
             yield return new WaitForSeconds(0.4f);

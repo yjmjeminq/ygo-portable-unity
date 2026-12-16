@@ -7,6 +7,8 @@ using YGOPortable.Core;
 
 namespace YGOPortable.UI
 {
+    internal enum SummonPlayback { Full, First, Brief }
+
     internal readonly struct CardPose
     {
         public readonly Vector2 Position;
@@ -143,6 +145,8 @@ namespace YGOPortable.UI
         private Action _refreshAfterFieldArrivals;
         private readonly Stack<CompositeCardView> _cards = new Stack<CompositeCardView>();
         private readonly HashSet<(bool Opponent, uint Code)> _featuredSummons = new();
+        private readonly HashSet<(bool Opponent, uint Code)> _shownSummons = new();
+        internal SummonPlayback SummonMode { get; set; }
         private RectTransform _layer;
         private uint _previousChainCode;
         private int _previousChainNumber;
@@ -192,6 +196,7 @@ namespace YGOPortable.UI
             internal Action<float> LandingImpact;
             internal int SignatureUnits;
             internal bool WideCutIn;
+            internal bool Brief;
         }
 
         private sealed class FieldDepartureGroup
@@ -208,6 +213,7 @@ namespace YGOPortable.UI
             internal object Key;
             internal uint Method;
             internal uint LinkMarkers;
+            internal CardFlight? Destination;
             internal readonly List<SummonMaterialFlight> Moves = new();
         }
 
@@ -259,6 +265,7 @@ namespace YGOPortable.UI
             _refreshAfterFieldArrivals = null;
             _cards.Clear();
             _featuredSummons.Clear();
+            _shownSummons.Clear();
             _previousChainCode = 0;
             _previousChainNumber = 0;
             _previousChainReadout = null;
@@ -389,6 +396,7 @@ namespace YGOPortable.UI
             int signatureUnits = kind == DuelEffectKind.Xyz ? xyzMaterials : 0;
             if (_openMaterials != null && !flight.EndsFaceDown)
             {
+                if (IsSummonMotion(motion)) _openMaterials.Destination = flight;
                 if (_openMaterials.Method == YgoConstants.REASON_LINK && kind == DuelEffectKind.Link)
                     _openMaterials.LinkMarkers = SummonedLinkMarkers(flight.Code, readout?.DestinationCard);
                 if (_openMaterials.Method == YgoConstants.REASON_SYNCHRO && kind == DuelEffectKind.Synchro)
@@ -435,9 +443,10 @@ namespace YGOPortable.UI
                 : PlayFieldArrivalGroup(moves, Land, refresh));
         }
 
-        internal void QueueXyzMaterials(IReadOnlyList<SummonMaterialFlight> moves, Action refresh)
+        internal void QueueXyzMaterials(IReadOnlyList<SummonMaterialFlight> moves, Action refresh, CardFlight? host = null)
         {
-            if (moves.Count != 0) QueueStep(PlaySummonMaterials(moves, YgoConstants.REASON_XYZ, refresh, merging: true));
+            if (moves.Count != 0) QueueStep(PlaySummonMaterials(moves, YgoConstants.REASON_XYZ, refresh,
+                merging: true, destination: host));
         }
 
         internal void QueuePileTransfer(CardFlight flight, Action onArrive)
@@ -725,8 +734,13 @@ namespace YGOPortable.UI
             foreach (var move in moves)
             {
                 printedFaces |= move.WideCutIn;
-                if (move.Flight.EndsFaceDown || !move.WideCutIn || !SupportsWideCutIn(move.Motion) ||
-                    !HasSummonPortrait(move.Flight)) continue;
+                if (returning || move.Flight.EndsFaceDown || !IsSummonMotion(move.Motion)) continue;
+                bool portrait = (!move.WideCutIn || SupportsWideCutIn(move.Motion)) && HasSummonPortrait(move.Flight);
+                // Register every member even if one shared Pendulum cut-in is already playing.
+                if (portrait || IsSpecialEditionLanding(move.Flight) ||
+                    move.Motion is CardMotion.PendulumSummon or CardMotion.ExtraDeckSummon)
+                    move.Brief = UseBriefSummon(move.Flight);
+                if (move.Brief || !move.WideCutIn || !portrait) continue;
                 if (cinematicArrivals.Count != 0 && move.Motion == CardMotion.PendulumSummon) continue;
                 var cinematic = CreateWideCutIn(move.Flight, move.Motion, move.Readout?.DestinationCard);
                 if (cinematic == null) continue;
@@ -740,7 +754,7 @@ namespace YGOPortable.UI
             {
                 foreach (var move in moves)
                 {
-                    if (move.Flight.EndsFaceDown || move.Motion is not (CardMotion.PendulumSummon or CardMotion.ExtraDeckSummon)) continue;
+                    if (move.Brief || move.Flight.EndsFaceDown || move.Motion is not (CardMotion.PendulumSummon or CardMotion.ExtraDeckSummon)) continue;
                     groupMethod = SummonEffect(move.Flight.Code, move.Motion).kind;
                     var live = move.Readout?.DestinationCard;
                     gate = SummonStage.Create(_layer, groupMethod, StageUnits(groupMethod, move.SignatureUnits, live),
@@ -850,7 +864,7 @@ namespace YGOPortable.UI
             {
                 List<(CardPose Slot, Action<float> Impact)> slots = null;
                 foreach (var move in moves)
-                    if (IsSummonMotion(move.Motion) && IsSpecialEditionLanding(move.Flight))
+                    if (!move.Brief && IsSummonMotion(move.Motion) && IsSpecialEditionLanding(move.Flight))
                         (slots ??= new List<(CardPose, Action<float>)>(moves.Count)).Add((move.Flight.To, move.LandingImpact));
                 if (slots != null) yield return PlayOverframeLanding(slots, moves[0].Motion, playSound: playGeneric);
             }
@@ -864,7 +878,7 @@ namespace YGOPortable.UI
             for (int i = 0; i < moves.Count; i++)
             {
                 var move = moves[i];
-                if (IsSummonMotion(move.Motion) && (IsSpecialEditionLanding(move.Flight) || HasSummonPortrait(move.Flight)))
+                if (!move.Brief && IsSummonMotion(move.Motion) && (IsSpecialEditionLanding(move.Flight) || HasSummonPortrait(move.Flight)))
                     (aces ??= new List<int>()).Add(i);
             }
             if (aces == null) return null;
@@ -1141,7 +1155,7 @@ namespace YGOPortable.UI
         }
 
         private IEnumerator PlaySummonMaterials(IReadOnlyList<SummonMaterialFlight> moves, uint method, Action refresh, bool merging,
-            MaterialDepartureGroup group = null)
+            MaterialDepartureGroup group = null, CardFlight? destination = null)
         {
             if (ReferenceEquals(_openMaterials?.Moves, moves)) _openMaterials = null;
             Color accent = method switch
@@ -1168,7 +1182,12 @@ namespace YGOPortable.UI
             var fades = new CanvasGroup[moves.Count];
             var stats = new DuelMovingReadout[moves.Count];
             var spread = new Vector2[moves.Count];
-            var kind = MaterialSignature(method);
+            // Materials can depart before the engine identifies the result. An unknown host
+            // must never consume a first appearance or reveal the next card.
+            destination ??= group?.Destination;
+            bool brief = SummonMode == SummonPlayback.Brief ||
+                destination is { } host && UseBriefSummon(host, remember: false);
+            var kind = brief ? null : MaterialSignature(method);
             var shade = kind.HasValue ? SummonScreenTint("SummonMaterialShade") : null;
             var portal = kind.HasValue ? CreateMaterialPortal(moves, kind.Value, accent, group?.LinkMarkers ?? 0) : null;
             var orbs = new DuelEffectGraphic[moves.Count];
@@ -1293,14 +1312,18 @@ namespace YGOPortable.UI
             bool hasPortrait = summons && (!wideCutIn || SupportsWideCutIn(motion)) && HasSummonPortrait(flight);
             bool overframe = !wideCutIn && summons && (IsSpecialEditionLanding(flight) || (hasPortrait && flight.Appearance?.overframe != false));
             bool featured = hasPortrait || !wideCutIn && summons && TakeFeaturedSummon(flight);
-            bool reveal = !flight.EndsFaceDown && (extraSummon || featured || overframe);
+            bool showcase = !flight.EndsFaceDown && (extraSummon || featured || overframe);
+            bool brief = (showcase || summons && IsSpecialEditionLanding(flight)) && UseBriefSummon(flight);
+            bool reveal = showcase && !brief;
             var cinematic = reveal && wideCutIn && hasPortrait ? CreateWideCutIn(flight, motion, readout?.DestinationCard) : null;
             var proxy = PrepareFlightCard(flight, reveal);
             if (wideCutIn) proxy.UsePrintedFaceOnly();
             var moving = reveal ? null : CreateMovingReadout(flight, motion, readout);
             moving?.Follow(proxy, 0f);
             onDepart?.Invoke();
-            if (cinematic != null)
+            if (brief)
+                yield return PlayBriefSummon(proxy, flight, motion, readout?.DestinationCard, moving);
+            else if (cinematic != null)
                 yield return PlayWideCutIn(cinematic, proxy, flight, motion, readout?.DestinationCard, signatureUnits);
             else if (reveal)
                 yield return RevealSummon(proxy, flight, motion, featured, overframe, readout?.DestinationCard, signatureUnits);
@@ -1365,6 +1388,7 @@ namespace YGOPortable.UI
             if (reveal) RemoveTransient(proxy.gameObject);
             else RecycleCard(proxy);
             onArrive?.Invoke();
+            if (brief) yield break;
             if (summons && IsSpecialEditionLanding(flight))
                 yield return PlayOverframeLanding(new[] { (flight.To, landingImpact) }, motion,
                     playSound: !reveal || !DuelEffectGraphic.HasSummonSignature(SummonEffect(flight.Code, motion).kind));
@@ -1466,6 +1490,51 @@ namespace YGOPortable.UI
             var selected = CardArtLoader.GetPreferredArtwork(flight.Code, flight.Appearance?.ArtworkVariant);
             var (artCode, artVariant) = CardArtLoader.GetArtworkSource(selected.Code, selected.Variant);
             return artCode == 0 ? selected : (artCode, artVariant);
+        }
+
+        // Track visible showcases per duelist, across attack/defense changes and alternate artwork.
+        // The history survives a settings change, but Clear() starts a fresh match.
+        private bool UseBriefSummon(CardFlight flight, bool remember = true)
+        {
+            if (flight.EndsFaceDown || flight.Code == 0) return false;
+            var card = CardDatabase.Get(flight.Code);
+            uint key = card == null ? flight.Code : CardDatabase.GetArchetypeCollectionKey(card);
+            var id = (flight.To.Angle > 45f, key);
+            bool repeat = remember ? !_shownSummons.Add(id) : _shownSummons.Contains(id);
+            return SummonMode == SummonPlayback.Brief || SummonMode == SummonPlayback.First && repeat;
+        }
+
+        private IEnumerator PlayBriefSummon(CompositeCardView proxy, CardFlight flight, CardMotion motion,
+            LiveCardState live, DuelMovingReadout moving)
+        {
+            var (kind, accent, title) = SummonEffect(flight.Code, motion);
+            Vector2 area = _layer.rect.size;
+            var (caption, stats) = SummonPlate(flight, title, Vector2.zero, live, accent);
+            var plate = (RectTransform)caption.transform;
+            // Anchor to the visible top edge so resizing mid-flight never crops the heading.
+            float top = Application.isMobilePlatform && Screen.height > 0 && Screen.safeArea.height > 0f
+                ? Screen.safeArea.yMax / Screen.height : 1f;
+            plate.anchorMin = plate.anchorMax = new Vector2(.5f, top - .02f);
+            plate.pivot = new Vector2(.5f, 1f);
+            plate.localScale = Vector3.one * Mathf.Min(1f, area.y * .102f / plate.rect.height,
+                area.x * .48f / plate.rect.width);
+            stats.alpha = 1f;
+            var clip = DuelAudio.GetSummonImpactClip(kind);
+            bool played = false;
+            yield return Animate(.74f, t =>
+            {
+                float travel = Mathf.Clamp01(t / .62f);
+                ApplyFlight(proxy, flight, travel, 24f, live);
+                moving?.Follow(proxy, travel);
+                float enter = Mathf.SmoothStep(0f, 1f, t / .14f);
+                caption.alpha = enter * Mathf.Clamp01((1f - t) / .18f);
+                plate.anchoredPosition = Vector2.down * ((1f - enter) * 12f);
+                if (played || travel < .80f) return;
+                played = true;
+                if (clip != null) DuelAudio.PlaySummonImpact(clip);
+                else DuelAudio.PlaySummon(motion);
+            });
+            RemoveTransient(caption.gameObject);
         }
 
         internal bool TakeFeaturedSummon(CardFlight flight)

@@ -187,6 +187,81 @@ namespace YGOPortable.Editor
                 animator.Clear();
             }
             Debug.Log("[SUMMON] Six real card IDs, pause, tap, single arrival and cleanup passed.");
+            VerifyModes(animator, queue, start, end);
+        }
+
+        private static void VerifyModes(CardAnimationManager animator, Queue<IEnumerator> queue, CardPose start, CardPose end)
+        {
+            bool gate = false, banner = false, portal = false;
+            int departed = 0, landed = 0, materials = 0;
+            void Play(IEnumerator step)
+            {
+                // Sample each timed segment, including the material step before the summon.
+                if (step.GetType().GetField("apply", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public) != null)
+                {
+                    var apply = TestCardPresentation.SampleAnimation(step);
+                    apply(.6f);
+                    gate |= animator.GetComponentInChildren<SummonStage>() != null;
+                    banner |= animator.GetComponentInChildren<SummonBanner>() != null;
+                    portal |= animator.transform.Find("SummonMaterialShade") != null;
+                    apply(1f);
+                    return;
+                }
+                while (step.MoveNext())
+                {
+                    if (step.Current is not IEnumerator nested)
+                        throw new InvalidOperationException("Unexpected playback segment " + step.GetType());
+                    Play(nested);
+                }
+            }
+
+            void Verify(bool full, bool hidden = false, bool material = false, float angle = 0f, params uint[] codes)
+            {
+                gate = banner = portal = false;
+                departed = landed = materials = 0;
+                if (material)
+                    animator.QueueMaterialDeparture(new object(), new SummonMaterialFlight(
+                        new CardFlight(20721928, start, end, false, false), null, null, () => materials++),
+                        YgoConstants.REASON_FUSION, () => { });
+                for (int i = 0; i < codes.Length; i++)
+                {
+                    var to = new CardPose(end.Position + Vector2.right * i * 90f, end.Size, angle);
+                    animator.StageFieldArrival(new CardFlight(codes[i], start, to, true, hidden),
+                        codes.Length == 1 ? CardMotion.ExtraDeckSummon : CardMotion.PendulumSummon,
+                        0, YgoConstants.LOCATION_MZONE, (uint)i, null, () => departed++, () => landed++, () => { });
+                }
+                animator.CompleteFieldArrivals();
+                while (queue.Count != 0) Play(queue.Dequeue());
+                if (departed != codes.Length || landed != codes.Length || materials != (material ? 1 : 0) ||
+                    gate != full || banner != (codes.Length == 1 && !hidden) || portal != (material && full) ||
+                    animator.GetComponentInChildren<SummonStage>() != null ||
+                    animator.GetComponentInChildren<SummonBanner>() != null || animator.IsPresenting)
+                    throw new InvalidOperationException($"Playback {animator.SummonMode} failed for {string.Join(",", codes)} " +
+                        $"(gate={gate}, banner={banner}, portal={portal}, landed={landed}, materials={materials}).");
+            }
+
+            const uint fusion = 23995346, scale = 5148778, second = 15146890, third = 51531505;
+            animator.SummonMode = SummonPlayback.First;
+            Verify(false, true, false, 0f, fusion);
+            Verify(true, false, true, -90f, fusion);
+            Verify(false, false, true, 0f, fusion);
+            Verify(true, false, true, 180f, fusion);
+            Verify(false, false, true, 90f, fusion);
+            Verify(true, false, false, 0f, scale, second);
+            Verify(false, false, false, 0f, second, scale);
+            Verify(true, false, false, 0f, second, third);
+            Verify(false, false, false, 0f, third, third);
+            animator.Clear();
+            Verify(true, false, true, 0f, fusion);
+            animator.SummonMode = SummonPlayback.Full;
+            Verify(true, false, true, 0f, fusion);
+            animator.SummonMode = SummonPlayback.Brief;
+            animator.Clear();
+            Verify(false, false, true, 0f, fusion);
+            Verify(false, false, false, 0f, scale, second);
+            animator.Clear();
+            animator.SummonMode = SummonPlayback.Full;
+            Debug.Log("[SUMMON] Playback modes, hidden card, repeats, sides, rematch, mixed groups and material handoffs passed.");
         }
 
         private static void SaveAudio(DuelEffectKind method, string directory)

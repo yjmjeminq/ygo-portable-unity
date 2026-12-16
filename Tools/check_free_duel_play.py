@@ -21,6 +21,8 @@ def main():
     parser.add_argument("--active-starter", help="Use Normal AI on the player's starter ID, e.g. archetype-00dd.")
     parser.add_argument("--player-first", action="store_true", help="Make the player go first and check the NPC as seat 1.")
     parser.add_argument("--capture-summons", action="store_true", help="Save gate, impact and landing frames in actual Free Duels.")
+    parser.add_argument("--check-summon-modes", action="store_true",
+                        help="Test settings, pause and native Pendulum into Xyz before each normal match.")
     args = parser.parse_args()
     unity = args.unity.resolve(strict=True)
     output = args.output.resolve()
@@ -49,6 +51,7 @@ def main():
             env = dict(os.environ, YGO_PLAYCHECK_OUTPUT=str(target), YGO_PLAYCHECK_PROFILE=profile,
                        YGO_PLAYCHECK_DECK=str(deck), YGO_PLAYCHECK_STARTER=args.active_starter or "",
                        YGO_PLAYCHECK_SUMMONS="1" if args.capture_summons else "0",
+                       YGO_PLAYCHECK_MODES="1" if args.check_summon_modes else "0",
                        YGO_PLAYCHECK_FIRST="1" if args.player_first else "0")
             log = target / "unity.log"
             cmd = [str(unity), "-batchmode", "-force-d3d11", "-projectPath", str(worker),

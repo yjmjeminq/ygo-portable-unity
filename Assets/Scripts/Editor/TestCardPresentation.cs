@@ -584,6 +584,13 @@ namespace YGOPortable.Editor
                 title.text == CardDatabase.GetName(Masquerena) &&
                 stage.Find("MonsterReadout/Arrows/LinkDirections").gameObject.activeInHierarchy,
                 "The cinematic lost its widescreen fit, slide, or Link monster readout.");
+            animator.Paused = true;
+            Require(timeline.MoveNext(), "Pausing ended the widescreen reveal.");
+            ExecuteEvents.Execute(cinematic.gameObject, new PointerEventData(EventSystem.current)
+                { button = PointerEventData.InputButton.Left }, ExecuteEvents.pointerDownHandler);
+            Require(timeline.MoveNext() && landings == 0, "A tap skipped a paused cinematic.");
+            animator.Paused = false;
+            Require(timeline.MoveNext(), "Resuming ended the widescreen reveal.");
             ExecuteEvents.Execute(cinematic.gameObject, new PointerEventData(EventSystem.current)
                 { button = PointerEventData.InputButton.Left }, ExecuteEvents.pointerDownHandler);
             Require(!timeline.MoveNext() && !playback.MoveNext() && !step.MoveNext() && landings == 1 &&

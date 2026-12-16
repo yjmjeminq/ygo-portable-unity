@@ -264,6 +264,7 @@ namespace YGOPortable.UI
 
         // Context Action Popup Menu
         private GameObject _actionPopup;
+        private Canvas _commandCanvas;
         private RectTransform _actionList;
         private RectTransform _actionWindow;
         private Text _actionHeader;
@@ -1642,6 +1643,8 @@ namespace YGOPortable.UI
         {
             var overlay = DuelUiKit.FillRect("CardCommands", root);
             _actionPopup = overlay.gameObject;
+            _commandCanvas = _actionPopup.AddComponent<Canvas>();
+            _actionPopup.AddComponent<GraphicRaycaster>();
             var backdrop = DuelUiKit.AddImage(_actionPopup, DuelUiKit.WhiteSprite, new Color(0f, 0.015f, 0.045f, 0.23f));
             var close = _actionPopup.AddComponent<Button>();
             close.targetGraphic = backdrop;
@@ -3066,7 +3069,7 @@ namespace YGOPortable.UI
                     materialFlights.Add(arrival.IsValid ? material.Move.AimAt(arrival) : material.Move);
                 }
                 xyzMaterials = materialFlights.Count;
-                animator.QueueXyzMaterials(materialFlights, Refresh);
+                animator.QueueXyzMaterials(materialFlights, Refresh, e.summonType.HasValue ? flight : null);
             }
 
             if (e.MaterialMethod != 0 && (e.toLoc & (YgoConstants.LOCATION_ONFIELD | YgoConstants.LOCATION_OVERLAY)) == 0)
@@ -4250,12 +4253,13 @@ namespace YGOPortable.UI
             };
         }
 
-        private void AddActionRow(string label, Action action, bool selected, string icon = null)
+        private Button AddActionRow(string label, Action action, bool selected, string icon = null)
         {
             Sprite iconSprite = DuelUiIcons.Action(icon);
             float height = _mobileLayout ? MobileSafeArea.MinimumTouchSize(_actionList) : 44f;
             var button = DuelUiKit.CreateWrappedButton(_actionList, "Action", label, action, 15, selected, height, iconSprite);
             DuelStyle.ApplyButton(button, selected);
+            return button;
         }
 
         private void ClearActionRows()
@@ -4283,6 +4287,10 @@ namespace YGOPortable.UI
             _actionWindow.sizeDelta = new Vector2(width, maxHeight);
             _actionPopup.transform.SetAsLastSibling();
             _actionPopup.SetActive(true);
+            // A summon captures taps in a sibling layer above the duel field. Keep the pause
+            // controls above that layer, without changing the ordering of normal card commands.
+            _commandCanvas.overrideSorting = IsPaused;
+            if (IsPaused) _commandCanvas.sortingOrder = _commandCanvas.rootCanvas.sortingOrder + 1;
             LayoutRebuilder.ForceRebuildLayoutImmediate(_actionList);
             float height = Mathf.Min(63f + LayoutUtility.GetPreferredHeight(_actionList), maxHeight);
             _actionWindow.sizeDelta = new Vector2(width, height);
@@ -4375,6 +4383,21 @@ namespace YGOPortable.UI
             ClearActionRows();
             _actionHeader.text = "일시 정지";
             AddActionRow("계속하기", CloseActionPopup, true);
+            if (_app != null)
+            {
+                string PlaybackLabel() => "소환 연출   " + TitleAndMenuUI.SummonModeLabel(_app.SummonMode);
+                Button playback = null;
+                playback = AddActionRow(PlaybackLabel(), () =>
+                {
+                    _app.SetSummonMode(_app.SummonMode switch
+                    {
+                        SummonPlayback.Full => SummonPlayback.First,
+                        SummonPlayback.First => SummonPlayback.Brief,
+                        _ => SummonPlayback.Full
+                    });
+                    playback.GetComponentInChildren<Text>().text = PlaybackLabel();
+                }, false);
+            }
             AddActionRow("항복", ConfirmSurrender, false, "SURRENDER");
             PlaceActionWindow();
         }

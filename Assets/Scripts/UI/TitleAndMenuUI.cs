@@ -30,6 +30,8 @@ namespace YGOPortable.UI
         private static Sprite _gxAtlasPreview;
         private Button _settingsOpenButton;
         private Button _settingsCloseButton;
+        private readonly Button[] _summonButtons = new Button[3];
+        private Text _summonHint;
         private Text _duelArtStatus;
         private Text _duelArtToast;
         private Coroutine _duelArtToastTimer;
@@ -44,9 +46,10 @@ namespace YGOPortable.UI
             BuildSettingsOverlay(canvasParent);
         }
 
-        private void OpenSettings()
+        internal void OpenSettings()
         {
             _menuControls.interactable = false;
+            RefreshSummonControls();
             RefreshDuelArtStatus();
             _duelArtToast.gameObject.SetActive(false);
             SettingsRoot.SetActive(true);
@@ -247,7 +250,7 @@ namespace YGOPortable.UI
             DuelUiKit.AddImage(bg.gameObject, DuelUiKit.WhiteSprite, new Color(0f, 0f, 0f, 0.72f));
 
             var win = DuelUiKit.CreateMenuPanel(bg, "SettingsWin",
-                new Vector2(.22f, .08f), new Vector2(.78f, .92f));
+                new Vector2(.205f, .055f), new Vector2(.795f, .945f));
             _settingsPanel = win.gameObject;
 
             var hdr = DuelUiKit.CreateRect("Hdr", win,
@@ -302,7 +305,29 @@ namespace YGOPortable.UI
                     replayLabel.text = $"개인 대국 기록: {(_app.PersonalReplayEnabled ? "켜짐" : "꺼짐")}";
                 }, 15);
 
-            var artwork = DuelUiKit.CreateRect("DuelArtwork", win, new Vector2(.08f, .217f), new Vector2(.92f, .505f),
+            var summon = DuelUiKit.CreateRect("SummonPlayback", win,
+                new Vector2(.08f, .418f), new Vector2(.92f, .51f), Vector2.zero, Vector2.zero);
+            DuelUiKit.AddFittedText(DuelUiKit.CreateRect("Heading", summon,
+                new Vector2(0f, .42f), new Vector2(.53f, 1f), Vector2.zero, Vector2.zero),
+                "Text", "소환 연출", 17, 12, TextAnchor.MiddleLeft, DuelUiKit.TextPrimary, FontStyle.Bold);
+            _summonHint = DuelUiKit.AddFittedText(DuelUiKit.CreateRect("Hint", summon,
+                Vector2.zero, new Vector2(.53f, .44f), Vector2.zero, Vector2.zero),
+                "Text", "", 13, 10, TextAnchor.MiddleLeft, DuelUiKit.TextMuted);
+            for (int i = 0; i < _summonButtons.Length; i++)
+            {
+                var mode = (SummonPlayback)i;
+                var slot = DuelUiKit.CreateRect(mode.ToString(), summon,
+                    new Vector2(.54f + .156f * i, .12f), new Vector2(.688f + .156f * i, .91f),
+                    Vector2.zero, Vector2.zero);
+                _summonButtons[i] = DuelUiKit.CreateButton(slot, "Button", SummonModeLabel(mode), () =>
+                {
+                    _app.SetSummonMode(mode);
+                    RefreshSummonControls();
+                }, 16);
+            }
+            RefreshSummonControls();
+
+            var artwork = DuelUiKit.CreateRect("DuelArtwork", win, new Vector2(.08f, .212f), new Vector2(.92f, .407f),
                 Vector2.zero, Vector2.zero);
             var status = DuelUiKit.CreateRect("DuelArtworkStatus", artwork, new Vector2(0f, .53f), new Vector2(.59f, 1f),
                 Vector2.zero, Vector2.zero);
@@ -349,6 +374,29 @@ namespace YGOPortable.UI
             DuelUiKit.CreateButton(quitRt, "BtnQuit", "게임 종료", () => Application.Quit(), 18);
 
             SettingsRoot.SetActive(false);
+        }
+
+        internal static string SummonModeLabel(SummonPlayback mode) => mode switch
+        {
+            SummonPlayback.First => "처음만",
+            SummonPlayback.Brief => "간략",
+            _ => "전체"
+        };
+
+        private void RefreshSummonControls()
+        {
+            var mode = _app.SummonMode;
+            for (int i = 0; i < _summonButtons.Length; i++)
+            {
+                var button = _summonButtons[i];
+                DuelUiChrome.ApplyControl(button, button.image, i == (int)mode);
+            }
+            _summonHint.text = mode switch
+            {
+                SummonPlayback.First => "같은 카드는 각자 첫 소환만 전체 연출",
+                SummonPlayback.Brief => "전체 화면 없이 바로 필드에 등장",
+                _ => "매번 전체 연출 · 화면을 눌러 건너뛰기"
+            };
         }
 
         private void RefreshDuelArtStatus()

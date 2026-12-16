@@ -24,6 +24,7 @@ namespace YGOPortable.UI
         private CanvasGroup _caption;
         private Sprite _portrait;
         private bool _skip;
+        private bool _paused;
         private SummonStage _gate;
 
         internal void SetSummonStage(DuelEffectKind kind, int units, uint markers)
@@ -102,13 +103,14 @@ namespace YGOPortable.UI
             bool played = false;
             while (!_skip && elapsed < Duration)
             {
+                _paused = paused();
                 Pose(Mathf.Max(0f, elapsed));
                 if (_gate != null)
                 {
                     float progress = elapsed < SlideStart
                         ? SummonStage.Burst * Mathf.InverseLerp(start, SlideStart, elapsed)
                         : Mathf.Lerp(SummonStage.Burst, 1f, Mathf.InverseLerp(SlideStart, Duration, elapsed));
-                    _gate.Pose(progress, paused());
+                    _gate.Pose(progress, _paused);
                 }
                 if (elapsed >= LandingStart)
                     land?.Invoke(Mathf.InverseLerp(LandingStart, Duration, elapsed));
@@ -143,7 +145,7 @@ namespace YGOPortable.UI
 
         public void OnPointerDown(PointerEventData eventData)
         {
-            if (eventData.button == PointerEventData.InputButton.Left) _skip = true;
+            if (!_paused && eventData.button == PointerEventData.InputButton.Left) _skip = true;
         }
 
         private void OnDisable()

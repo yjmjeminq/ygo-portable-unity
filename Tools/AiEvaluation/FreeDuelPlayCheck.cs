@@ -5,6 +5,8 @@ using System.Reflection;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
 using YGOPortable.AI;
 using YGOPortable.Core;
 using YGOPortable.UI;
@@ -19,6 +21,8 @@ namespace YGOPortable.Editor
         private static string Output => Environment.GetEnvironmentVariable("YGO_PLAYCHECK_OUTPUT");
         private static double _deadline, _next, _captureResultAt;
         private static GameAppController _app;
+        private static UserDeck _player;
+        private static System.Collections.IEnumerator _playbackTests;
         private static DuelSession _match;
         private static TacticalAI _human;
         private static DuelPrompt _previous;
@@ -85,11 +89,18 @@ namespace YGOPortable.Editor
                 if (_app == null || !CollectionProgress.Initialized) return;
                 if (_match == null)
                 {
-                    string starter = Environment.GetEnvironmentVariable("YGO_PLAYCHECK_STARTER");
-                    _activePlayer = !string.IsNullOrWhiteSpace(starter);
-                    if (!_activePlayer) starter = CollectionProgress.Starters[0].Id;
-                    if (!CollectionProgress.TryChooseStarter(starter, out var player, out string error))
-                        throw new InvalidOperationException(error);
+                    if (_player == null)
+                    {
+                        string starter = Environment.GetEnvironmentVariable("YGO_PLAYCHECK_STARTER");
+                        _activePlayer = !string.IsNullOrWhiteSpace(starter);
+                        if (!_activePlayer) starter = CollectionProgress.Starters[0].Id;
+                        if (!CollectionProgress.TryChooseStarter(starter, out _player, out string error))
+                            throw new InvalidOperationException(error);
+                        if (Environment.GetEnvironmentVariable("YGO_PLAYCHECK_MODES") == "1")
+                            _playbackTests = VerifyPlayback();
+                    }
+                    if (_playbackTests != null && _playbackTests.MoveNext()) return;
+                    var player = _player;
                     int id = int.Parse(Environment.GetEnvironmentVariable("YGO_PLAYCHECK_DECK"));
                     var deck = OpponentDeckLevels.FreeDuelRoster.First(d => d.id == id);
                     _app.ShowScreen(AppScreen.MainMenu);
@@ -114,7 +125,7 @@ namespace YGOPortable.Editor
                 var field = Field<DuelFieldUI>("_duelField");
                 if (field.IsPresenting)
                 {
-                    if (CaptureSummons) CheckSummon();
+                    if (CaptureSummons) CheckSummon(_match);
                     return;
                 }
                 if (_match.IsFinished)
@@ -170,22 +181,191 @@ namespace YGOPortable.Editor
             catch (Exception error) { Debug.LogException(error); Finish(1); }
         }
 
-        private static void CheckSummon()
+        // This prelude runs only under an isolated QA profile. Both runs have the same native
+        // opening, choices and placements. The normal Free Duel below still uses its real decks.
+        private static System.Collections.IEnumerator VerifyPlayback()
+        {
+            void Press(GameObject root, string label, bool checkRaycast = false)
+            {
+                var button = root.GetComponentsInChildren<Button>().Single(b =>
+                    b.GetComponentsInChildren<Text>().Any(t => t.GetComponentInParent<Button>() == b &&
+                        t.text.StartsWith(label, StringComparison.Ordinal)));
+                if (!button.IsInteractable()) throw new InvalidOperationException("Blocked " + label);
+                if (checkRaycast)
+                {
+                    Canvas.ForceUpdateCanvases();
+                    var rect = (RectTransform)button.transform;
+                    var pointer = new PointerEventData(EventSystem.current)
+                        { position = RectTransformUtility.WorldToScreenPoint(null, rect.TransformPoint(rect.rect.center)) };
+                    var hits = new System.Collections.Generic.List<RaycastResult>();
+                    EventSystem.current.RaycastAll(pointer, hits);
+                    if (hits.Count == 0 || hits[0].gameObject.GetComponentInParent<Button>() != button)
+                        throw new InvalidOperationException("Covered button " + label + " hits=" +
+                            string.Join(",", hits.Select(h => h.gameObject.name)));
+                }
+                ExecuteEvents.Execute(button.gameObject, new PointerEventData(EventSystem.current)
+                    { button = PointerEventData.InputButton.Left }, ExecuteEvents.pointerClickHandler);
+            }
+
+            void CheckMode(SummonPlayback expected)
+            {
+                if (_app.SummonMode != expected || CardAnimationManager.Instance.SummonMode != expected ||
+                    GameAppController.LoadSummonMode() != expected)
+                    throw new InvalidOperationException("Incorrect playback setting for " + expected);
+            }
+
+            var menu = Field<TitleAndMenuUI>("_titleAndMenu");
+            var field = Field<DuelFieldUI>("_duelField");
+            CheckMode(SummonPlayback.Full);
+            _app.ShowScreen(AppScreen.MainMenu);
+            Press(menu.MenuRoot, "환경 설정");
+            Press(menu.SettingsRoot, "처음만");
+            CheckMode(SummonPlayback.First);
+            _next += .55;
+            yield return null;
+            Capture("Playback-settings");
+            Capture("Playback-wide", 1920, 864);
+            Capture("Playback-tablet", 1200, 900);
+            Press(menu.SettingsRoot, "닫기");
+
+            const uint low = 15146890, high = 51531505, levelFour = 20721928, xyz = 12014404;
+            var main = Enumerable.Repeat(low, 10).Concat(Enumerable.Repeat(high, 10))
+                .Concat(Enumerable.Repeat(levelFour, 20)).ToArray();
+            var enemy = Enumerable.Repeat(89631139u, 40).ToArray();
+            string baseline = null;
+            foreach (var mode in new[] { SummonPlayback.First, SummonPlayback.Brief })
+            {
+                CheckMode(mode);
+                var ai = new TacticalAI();
+                using var duel = YgoProjectBuilder.StartSeedMatching("Playback", main, new[] { xyz }, enemy,
+                    Array.Empty<uint>(), true, session =>
+                    {
+                        var hand = session.Players[session.HumanPlayerIndex].hand;
+                        return hand.Count(c => c.code == levelFour) >= 2 &&
+                            hand.Any(c => c.code == low) && hand.Any(c => c.code == high);
+                    });
+                foreach (uint code in new[] { high, low })
+                {
+                    int scale = duel.ActivePrompt.activatable.FindIndex(c => c.code == code);
+                    if (scale < 0) throw new InvalidOperationException("Unable to place the scale.");
+                    duel.SubmitResponseInt((scale << 16) | 5);
+                    YgoProjectBuilder.DriveUntilIdle(duel, ai);
+                }
+                _app.ShowScreen(AppScreen.Duel);
+                field.BindSession(duel, null, null);
+                _next += .35;
+                yield return null;
+                foreach (var method in new[] { DuelEffectKind.Pendulum, DuelEffectKind.Xyz })
+                {
+                    bool pendulum = method == DuelEffectKind.Pendulum;
+                    int summon = duel.ActivePrompt.spSummonable.FindIndex(c =>
+                        pendulum ? c.location == YgoConstants.LOCATION_SZONE : c.code == xyz);
+                    if (summon < 0) throw new InvalidOperationException("Missing native option for " + method);
+                    duel.SubmitResponseInt((summon << 16) | 1);
+                    YgoProjectBuilder.DriveUntilIdle(duel, ai, p =>
+                    {
+                        if (pendulum && p.messageType == YgoConstants.MSG_SELECT_UNSELECT_CARD)
+                        {
+                            if (p.unselectCandidates.Count == 2) return BitConverter.GetBytes(-1);
+                            int index = p.candidates.FindIndex(c => c.code == levelFour);
+                            if (index < 0) throw new InvalidOperationException("Missing Pendulum material.");
+                            return BitConverter.GetBytes(1).Concat(BitConverter.GetBytes(index)).ToArray();
+                        }
+                        if (p.messageType == YgoConstants.MSG_SELECT_CARD)
+                            return p.min == 2 ? DuelSession.PackCardSelection(0, 1) : DuelSession.PackCardSelection(0);
+                        return null;
+                    });
+                    field.Refresh();
+                    if (duel.RetryCount != 0 || duel.ActivePrompt?.messageType != YgoConstants.MSG_SELECT_IDLECMD ||
+                        !field.IsPresenting) throw new InvalidOperationException("Unresolved summon " + method);
+                    double start = EditorApplication.timeSinceStartup;
+                    bool gate = false, caption = false, checkedPause = false;
+                    while (field.IsPresenting)
+                    {
+                        var animator = CardAnimationManager.Instance;
+                        var stage = animator.GetComponentInChildren<SummonStage>();
+                        if (stage != null)
+                        {
+                            if (stage.Method != method || mode == SummonPlayback.Brief)
+                                throw new InvalidOperationException("Unexpected gate " + stage.Method);
+                            if (pendulum && !checkedPause && stage.Progress >= .34f)
+                            {
+                                checkedPause = true;
+                                Press(field.Root, "일시 정지");
+                                _next += .3;
+                                yield return null;
+                                float frozen = stage.Progress;
+                                Capture("Playback-paused-gate");
+                                stage.OnPointerDown(new PointerEventData(EventSystem.current)
+                                    { button = PointerEventData.InputButton.Left });
+                                yield return null;
+                                if (stage == null || stage.Skipped || stage.Progress != frozen)
+                                    throw new InvalidOperationException("The paused summon advanced.");
+                                Press(field.Root, "계속하기", checkRaycast: true);
+                            }
+                            gate = true;
+                            CheckSummon(duel, "Fixture-");
+                        }
+                        var banner = animator.GetComponentInChildren<SummonBanner>();
+                        if (mode == SummonPlayback.Brief && !caption && banner != null &&
+                            banner.GetComponentInParent<CanvasGroup>().alpha >= .95f)
+                        {
+                            caption = true;
+                            Capture("Fixture-" + method + "-brief", check: banner.rectTransform);
+                            Capture("Fixture-" + method + "-brief-wide", 1920, 864, banner.rectTransform);
+                            Capture("Fixture-" + method + "-brief-tablet", 1200, 900, banner.rectTransform);
+                        }
+                        yield return null;
+                    }
+                    var board = duel.Players[duel.HumanPlayerIndex].mzone.Where(c => c != null).ToArray();
+                    if (gate != (mode == SummonPlayback.First) || caption != (!pendulum && mode == SummonPlayback.Brief) ||
+                        checkedPause != (pendulum && mode == SummonPlayback.First) ||
+                        (pendulum ? board.Count(c => c.code == levelFour) != 2 :
+                         board.Length != 1 || board[0].code != xyz || board[0].overlayCodes.Count != 2) ||
+                        field.Root.GetComponentsInChildren<DuelZoneImage>().Any(zone => zone.SummonReserved))
+                        throw new InvalidOperationException("Bad handoff " + mode + " " + method);
+                    string result = string.Join(",", board.Select(c => $"{c.code}/{c.sequence}/{c.position}/{c.overlayCodes.Count}"));
+                    Debug.Log($"[PLAYBACK] {mode} {method} {result} retries={duel.RetryCount} " +
+                        $"elapsed={EditorApplication.timeSinceStartup - start:F2} (includes captures)");
+                    if (!pendulum)
+                    {
+                        baseline ??= result;
+                        if (result != baseline) throw new InvalidOperationException("Board changed with playback speed.");
+                    }
+                    Capture($"Fixture-{method}-{mode}-field");
+                }
+                Press(field.Root, "일시 정지");
+                _next += .30;
+                yield return null;
+                if (!field.IsPaused || !CardAnimationManager.Instance.Paused)
+                    throw new InvalidOperationException("Did not pause.");
+                Press(field.Root, "소환 연출", checkRaycast: true);
+                CheckMode(mode == SummonPlayback.First ? SummonPlayback.Brief : SummonPlayback.Full);
+                if (mode == SummonPlayback.First) Capture("Playback-pause");
+                Press(field.Root, "계속하기");
+                if (field.IsPaused || CardAnimationManager.Instance.Paused) throw new InvalidOperationException("Did not resume.");
+                field.UnbindSession();
+                _app.ShowScreen(AppScreen.MainMenu);
+            }
+            Debug.Log("[PLAYBACK] Settings, pause, native Pendulum and Xyz, brief and first passed.");
+        }
+
+        private static void CheckSummon(DuelSession match, string prefix = "")
         {
             var stage = UnityEngine.Object.FindFirstObjectByType<SummonStage>();
             if (stage == null) return;
             string frame = stage.Progress switch
             {
                 >= .30f and < .53f => "gate",
-                >= .59f and < .68f => "burst",
-                >= .849f and < .90f => "arrival",
+                >= .57f and < .71f => "burst",
+                >= .83f and < .94f => "arrival",
                 _ => null
             };
             if (frame == null) return;
-            string key = stage.Method + "-" + frame;
+            string key = prefix + stage.Method + "-" + frame;
             if (!CapturedSummons.Add(key)) return;
             Capture(key);
-            Debug.Log($"[SUMMON LIVE] {key} t={stage.Progress:F3} turn={_match.TurnNumber}");
+            Debug.Log($"[SUMMON LIVE] {key} t={stage.Progress:F3} turn={match.TurnNumber}");
         }
 
         private static void Finish(int code)
@@ -196,11 +376,11 @@ namespace YGOPortable.Editor
             EditorApplication.ExitPlaymode();
         }
 
-        private static void Capture(string name)
+        private static void Capture(string name, int width = 1600, int height = 900, RectTransform check = null)
         {
             var canvas = UnityEngine.Object.FindObjectsByType<Canvas>(FindObjectsSortMode.None).First(item => item.isRootCanvas);
             var camera = new GameObject("QA camera", typeof(Camera)).GetComponent<Camera>();
-            var target = RenderTexture.GetTemporary(1600, 900, 24);
+            var target = RenderTexture.GetTemporary(width, height, 24);
             var pixels = new Texture2D(target.width, target.height, TextureFormat.RGB24, false);
             var previous = RenderTexture.active;
             var oldCamera = canvas.worldCamera;
@@ -214,6 +394,14 @@ namespace YGOPortable.Editor
                 canvas.renderMode = RenderMode.ScreenSpaceCamera;
                 Canvas.ForceUpdateCanvases();
                 camera.Render();
+                if (check != null)
+                {
+                    var corners = new Vector3[4];
+                    check.GetWorldCorners(corners);
+                    if (corners.Select(camera.WorldToViewportPoint).Any(p =>
+                            p.x < .01f || p.x > .99f || p.y < .01f || p.y > .99f))
+                        throw new InvalidOperationException("Clipped heading in " + name);
+                }
                 RenderTexture.active = target;
                 pixels.ReadPixels(new Rect(0, 0, target.width, target.height), 0, 0);
                 File.WriteAllBytes(Path.Combine(Output, name + ".png"), pixels.EncodeToPNG());
