@@ -273,6 +273,21 @@ namespace YGOPortable.Editor
                 Member<Button>("_undoButton").interactable || Member<Button>("_redoButton").interactable)
                 throw new InvalidOperationException("Return to picker did not preserve the saved deck and clear history.");
             _player = DeckRepository.UserDecks.Single(deck => deck.id == working.id);
+            Press(Member<Button>("_adviceButton"));
+            _next += .5;
+            yield return null;
+            if (!Member<RectTransform>("_adviceOverlay").gameObject.activeInHierarchy ||
+                !working.main.SequenceEqual(before)) throw new InvalidOperationException("Deck advice failed to open safely.");
+            Capture("deck-advice");
+            Press(Member<Button>("_adviceDraw"));
+            _next += .45;
+            yield return null;
+            if (!Member<RectTransform>("_deckDrawOverlay").gameObject.activeInHierarchy ||
+                Member<RectTransform>("_adviceOverlay").gameObject.activeInHierarchy ||
+                !working.main.SequenceEqual(before)) throw new InvalidOperationException("Deck advice changed the deck or lost focus.");
+            Press(Member<Button>("_drawClose"));
+            _next += .35;
+            yield return null;
             Press(At("OpenTestDraw"));
             _next += .5;
             yield return null;

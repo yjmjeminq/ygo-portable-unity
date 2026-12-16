@@ -915,11 +915,22 @@ namespace YGOPortable.Editor
             File.WriteAllBytes(Path.Combine(personalDir, token + ".JPEG"), swatch.EncodeToJPG());
             File.WriteAllBytes(Path.Combine(personalDir, localOnly + ".png"), swatch.EncodeToPNG());
             UnityEngine.Object.DestroyImmediate(swatch);
+            uint[] partialInstall = { personal, token, localOnly, missing, 7610395 };
             CardArtLoader.Shutdown();
             CardArtLoader.Initialize(streamingPath, save);
             try
             {
                 var fallback = CardArtLoader.GetFallbackArt();
+                // A later bundled illustration must beat both the side-loaded swatch and
+                // the shared fallback. Then exercise the same test with those entries absent.
+                foreach (uint code in partialInstall.Where(id => id != localOnly && CardArtLoader.HasIndexedArtwork(id)))
+                {
+                    var art = CardArtLoader.GetArtSprite(code);
+                    Require(art != fallback && art.texture.width != 14 && art != LocalCardIllustrations.Get(code),
+                        $"Bundled artwork did not take precedence for {code}.");
+                }
+                CardArtLoader.Reload();
+                CardArtLoader.SimulateArtworkGaps(partialInstall);
                 Require(CardArtLoader.GetArtSprite(personal).texture.width == 14 &&
                     CardArtLoader.GetArtSprite(token).texture.width == 14 &&
                     !LocalCardIllustrations.IsToken(CardArtLoader.GetArtSprite(token)) &&
@@ -934,6 +945,7 @@ namespace YGOPortable.Editor
                     "The ZIP import filter did not enforce per-ID image names.");
                 File.Delete(Path.Combine(personalDir, personal + ".png"));
                 CardArtLoader.Reload();
+                CardArtLoader.SimulateArtworkGaps(partialInstall);
                 Require(CardArtLoader.GetArtSprite(personal) == LocalCardIllustrations.Get(personal),
                     "Removing a loose image did not restore the local illustration.");
                 foreach (uint code in recovered)
@@ -1002,6 +1014,7 @@ namespace YGOPortable.Editor
                 File.WriteAllBytes(Path.Combine(personalDir, token + ".jpg"), new byte[] { 1, 2, 3, 4 });
                 DuelVisualsZipImport.Install(zipPath, save);
                 CardArtLoader.Initialize(streamingPath, save);
+                CardArtLoader.SimulateArtworkGaps(partialInstall);
                 Require(CardArtLoader.GetArtSprite(token).texture.width == 14 &&
                     CardArtLoader.GetArtSprite(localOnly).texture.width == 8,
                     "A damaged loose image hid a ZIP token illustration or displaced indexed artwork.");

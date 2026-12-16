@@ -34,12 +34,13 @@ namespace YGOPortable.Core
             }
         }
 
-        internal static Dictionary<uint, int> Find(uint code)
+        internal static Dictionary<uint, int> Find(uint code, bool omitCommonSource = false)
         {
             var index = _instance ??= new DeckPartners();
             uint source = CardDatabase.GetDeckPrintingKey(code);
             var counts = new Dictionary<uint, int>();
-            if (!index._recipes.TryGetValue(source, out var recipes)) return counts;
+            if (!index._recipes.TryGetValue(source, out var recipes) ||
+                omitCommonSource && recipes.Count * 5 > index._total) return counts;
             foreach (var recipe in recipes)
                 foreach (uint partner in recipe)
                 {

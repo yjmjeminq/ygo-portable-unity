@@ -662,6 +662,15 @@ namespace YGOPortable.Core
         }
 
 #if UNITY_EDITOR
+        // Simulate a partial installation only in an isolated editor test. Call before
+        // any sprite is requested. Shutdown/Initialize rebuilds this in-memory index.
+        internal static void SimulateArtworkGaps(params uint[] codes)
+        {
+            if (!Application.isBatchMode || _spriteCache.Count != 0)
+                throw new InvalidOperationException("Simulated gaps require a fresh batch-mode artwork index.");
+            foreach (uint code in codes) _index.Remove(code);
+        }
+
         internal static bool HasIndexedArtwork(uint code)
         {
             bool Available(uint id) => _index.ContainsKey(id) || _duelVariants.ContainsKey(id);

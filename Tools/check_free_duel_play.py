@@ -70,7 +70,7 @@ def main():
                       if line.startswith("[FREE PLAY] completed")]
             expected = ["board.png", "result.png"]
             if args.check_deck_editor:
-                expected.extend(["deck-list.png", "deck-workspace.png", "deck-zoom.png", "deck-edited.png", "deck-hand.png"])
+                expected.extend(["deck-list.png", "deck-workspace.png", "deck-zoom.png", "deck-edited.png", "deck-advice.png", "deck-hand.png"])
             if result.returncode or not status or not all((target / name).is_file() for name in expected):
                 failures.append(deck)
                 print(f"Deck {deck} failed (exit {result.returncode}). See {log}", flush=True)

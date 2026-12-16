@@ -25,6 +25,8 @@ namespace YGOPortable.Editor
             CheckIllustrations();
             DeckRepository.Load(assets, Path.Combine(root, "profiles", Guid.NewGuid().ToString("N")), seedDefaultDecks: false);
             CollectionProgress.Load(Path.Combine(root, "profiles", Guid.NewGuid().ToString("N")));
+            if (!CollectionProgress.TryChooseStarter(CollectionProgress.Starters.First(x => x.Name.Contains("상검")).Id,
+                out _, out string error)) throw new InvalidOperationException(error);
             CollectionProgress.AllDeckCardsAvailable = true;
             var events = new GameObject("Deck input", typeof(EventSystem)).GetComponent<EventSystem>();
             if (EventSystem.current == null)
@@ -36,6 +38,8 @@ namespace YGOPortable.Editor
             Add(51812, "코드 토커");
             Add(50013, "블랙 로즈 드래곤");
             Add(50359, "스타더스트 싱크론");
+            DeckRepository.ClonePresetToUserDeck(OpponentDeckLevels.GetFreeDuelDecks(16)
+                .First(recipe => recipe.id == 50160), "레조네이터 · 프리 듀얼");
             try
             {
                 Capture(root, false, 1600, 900);
@@ -116,6 +120,13 @@ namespace YGOPortable.Editor
                 typeof(DeckEditorUI).GetMethod("InspectCard", BindingFlags.Instance | BindingFlags.NonPublic)
                     .Invoke(editor, new object[] { 9753964u });
                 Draw("editor");
+                var advice = editor.Root.GetComponentsInChildren<Button>(true)
+                    .Single(button => button.name == "Readiness");
+                advice.onClick.Invoke();
+                Draw("advice-pair");
+                var window = editor.Root.GetComponentsInChildren<RectTransform>(true)
+                    .Single(node => node.name == "DeckAdvice").Find("Window");
+                window.Find("Close/Button").GetComponent<Button>().onClick.Invoke();
                 if (mobile && width >= 1750)
                 {
                     const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -194,6 +205,19 @@ namespace YGOPortable.Editor
                         }
                     }
                 }
+                editor.Close();
+                TestDeckEditing.OpenSavedDeck(editor, DeckRepository.UserDecks.FindIndex(d => d.name == "레조네이터 · 프리 듀얼"));
+                advice.onClick.Invoke();
+                Draw("advice");
+                if (width == 1766)
+                {
+                    var next = window.Find("Next/Button").GetComponent<Button>();
+                    if (!next.gameObject.activeInHierarchy)
+                        throw new InvalidOperationException("Missing second Resonator route.");
+                    next.onClick.Invoke();
+                    Draw("advice-next");
+                }
+                window.Find("Close/Button").GetComponent<Button>().onClick.Invoke();
                 editor.Close();
 
                 void Draw(string name)

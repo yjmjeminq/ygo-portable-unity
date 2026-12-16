@@ -141,9 +141,11 @@ namespace YGOPortable.UI
         private void BuildDeckUtilities(Transform root)
         {
             BuildDeckShortages(root);
+            BuildDeckAdvice(root);
             _deckToolsOverlay = BuildDeckOverlay(root, "DeckTools", out var tools);
-            DuelUiKit.AddFittedText(DeckArea(tools, "Title", .06f, .847f, .73f, .955f),
+            DuelUiKit.AddFittedText(DeckArea(tools, "Title", .06f, .847f, .508f, .955f),
                 "Text", "덱 관리 · 레시피", 27, 16, TextAnchor.MiddleLeft, DuelUiKit.TextPrimary, FontStyle.Bold);
+            DeckButton(tools, "Advice", "덱 진단", .534f, .847f, .765f, .948f, OpenDeckAdvice);
             _deckToolsClose = DeckButton(tools, "Close", "닫기", .79f, .847f, .945f, .948f, CloseDeckUtility);
             DeckButton(tools, "Duplicate", "덱 복제", .055f, .705f, .255f, .812f, DuplicateWorkingDeck, true);
             DeckButton(tools, "CopyYdk", "YDK 복사", .272f, .705f, .47f, .812f, () => CopyDeckRecipe(ydk: true));
@@ -217,8 +219,9 @@ namespace YGOPortable.UI
         private void BuildDeckShortages(Transform root)
         {
             _deckShortagesOverlay = BuildDeckOverlay(root, "DeckShortageList", out var panel);
-            DuelUiKit.AddFittedText(DeckArea(panel, "Title", .06f, .847f, .73f, .955f),
+            DuelUiKit.AddFittedText(DeckArea(panel, "Title", .06f, .847f, .508f, .955f),
                 "Text", "부족한 카드", 27, 16, TextAnchor.MiddleLeft, DuelUiKit.TextPrimary, FontStyle.Bold);
+            DeckButton(panel, "Advice", "덱 진단", .534f, .847f, .765f, .948f, OpenDeckAdvice);
             _shortageClose = DeckButton(panel, "Close", "닫기", .79f, .847f, .945f, .948f, CloseDeckUtility);
             for (int i = 0; i < _shortageRows.Length; i++)
             {

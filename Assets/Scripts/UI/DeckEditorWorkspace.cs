@@ -14,13 +14,13 @@ namespace YGOPortable.UI
         private Text _readiness;
         private void RefreshReadiness(int missing)
         {
-            _readiness.gameObject.SetActive(missing == 0);
+            _adviceButton.gameObject.SetActive(missing == 0);
             if (missing != 0) return;
             int main = _workingDeck.main.Count;
             bool ready = GameAppController.CanStartWithDeck(_workingDeck, out _);
             _readiness.color = ready ? DeckEditorStyle.Cyan : DeckEditorStyle.Amber;
-            _readiness.text = ready ? "듀얼 가능" : main < 40 ? $"메인 {40 - main}장 필요" :
-                main > 60 ? $"메인 {main - 60}장 초과" : "구성 확인";
+            _readiness.text = ready ? "덱 진단 · 듀얼 가능" : main < 40 ? $"덱 진단 · {40 - main}장 필요" :
+                main > 60 ? $"덱 진단 · {main - 60}장 초과" : "덱 진단 · 구성 확인";
         }
         private readonly Text[] _emptySections = new Text[3];
 
@@ -130,8 +130,8 @@ namespace YGOPortable.UI
 
         private void FinishWorkspace(Transform root)
         {
-            _readiness = DuelUiKit.AddFittedText(_deckShortageButton.transform.parent, "Readiness", "", 16, 11,
-                TextAnchor.MiddleCenter, DeckEditorStyle.Cyan, FontStyle.Bold);
+            _adviceButton = DeckEditorStyle.Button(_deckShortageButton.transform.parent, "Readiness", "", OpenDeckAdvice, 17);
+            _readiness = _adviceButton.GetComponentInChildren<Text>(true);
             DeckEditorStyle.StudioPanel(_deckPanel);
             DeckEditorStyle.StudioPanel(_trunkPanel);
             var detail = (RectTransform)root.Find("CardDetails");

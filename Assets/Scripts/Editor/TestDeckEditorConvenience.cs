@@ -49,6 +49,7 @@ namespace YGOPortable.Editor
                 VerifyQuickSearch(editor);
                 VerifyQuantitiesAndSort(editor);
                 VerifyRecipeActions(editor);
+                VerifyAdvice(editor);
                 VerifyOpeningHandAndComposition(editor);
                 editor.Close();
 
@@ -373,6 +374,130 @@ namespace YGOPortable.Editor
             Require(deck.main.SequenceEqual(DeckMainSorter.Order(cards, DeckMainSortMode.Frame)) &&
                 deck.extra.SequenceEqual(DeckMainSorter.Order(extra, DeckMainSortMode.Frame)),
                 "The automatic sort did not apply frame order.");
+        }
+
+        private static void VerifyAdvice(DeckEditorUI editor)
+        {
+            UserDeck Recipe(int character, int id)
+            {
+                var preset = OpponentDeckLevels.GetFreeDuelDecks(character).Single(d => d.id == id);
+                return new UserDeck { main = preset.main.ToList(), extra = preset.extra.ToList() };
+            }
+            void Expect(int character, int id, uint result)
+            {
+                var deck = Recipe(character, id);
+                var report = new DeckAdvice(deck);
+                Require(report.Routes.Any(route => !route.IsPairing && route.Steps.Last().Code == result),
+                    $"Missing advice for {id}, expected {result}.");
+                Require(report.Routes.All(route => route.Five > 0 && route.Six > 0 &&
+                    route.Five <= report.StarterChance(5) + 1e-9 && route.Six <= report.StarterChance(6) + 1e-9 &&
+                    route.Steps.All(step => deck.main.Contains(step.Code) || deck.extra.Contains(step.Code))),
+                    $"The odds or printing for {id} do not match the actual deck.");
+            }
+            Expect(16, 50160, 9753964);
+            Expect(35, 50350, 77075360);
+            Expect(1, 50010, 73580471);
+            Expect(10, 50109, 10602628);
+            Expect(3, 50030, 68989420);
+            Expect(19, 50197, 38904695);
+            Expect(119, 51199, 56733747);
+            Expect(120, 51204, 83575471);
+            Expect(120, 51200, 7093411);
+            Expect(136, 51369, 80453041);
+            Expect(137, 51379, 84058253);
+            Expect(107, 51079, 3629090);
+            Expect(109, 51099, 60461804);
+            Expect(111, 51110, 30086349);
+            Expect(181, 51812, 45462149);
+            Expect(181, 51814, 1861629);
+            Expect(181, 51811, 59054773);
+            Expect(181, 51813, 36492575);
+
+            var shortDeck = Recipe(16, 50160);
+            shortDeck.extra.RemoveAll(id => id == 66141736);
+            shortDeck.side.Add(66141736);
+            var noRising = new DeckAdvice(shortDeck);
+            Require(!noRising.Starters.Contains(62991792) && noRising.Notes.Any(x => x.Contains("레드 라이징")),
+                "A side-deck copy was treated as an available Synchro bridge.");
+            var broken = Recipe(120, 51200);
+            broken.main.RemoveAll(id => id == 32710364);
+            broken.main.Add(32731036);
+            Require(!new DeckAdvice(broken).Starters.Contains(9334391),
+                "An unrelated monster was counted as a Crystal Beast.");
+            var loneRuby = new DeckAdvice(new UserDeck { main = { 83575471 } });
+            Require(loneRuby.Notes.Any(note => note.Contains("어드밴스드 다크")) && loneRuby.StarterCopies == 0 &&
+                new DeckAdvice(new UserDeck()).StarterChance(5) == 0, "Bad advice for an incomplete deck.");
+
+            // Brute-force tiny decks independently of the runtime's grouped probability model.
+            void Exhaustive(UserDeck deck, uint finish, Func<List<uint>, bool> canOpen)
+            {
+                var advice = new DeckAdvice(deck);
+                var route = advice.Routes.Single(r => !r.IsPairing && r.Steps.Last().Code == finish);
+                foreach (int n in new[] { 5, 6 })
+                {
+                    int total = 0, playable = 0;
+                    for (int mask = 0; mask < 1 << deck.main.Count; mask++)
+                    {
+                        var hand = deck.main.Where((_, i) => (mask & (1 << i)) != 0).ToList();
+                        if (hand.Count != n) continue;
+                        total++;
+                        if (canOpen(hand)) playable++;
+                    }
+                    Require(playable > 0 && playable < total &&
+                        Math.Abs((double)playable / total - (n == 5 ? route.Five : route.Six)) < 1e-9,
+                        $"Opening odds differ from enumerating actual hands of size {n} for {finish}.");
+                }
+            }
+            var cyber = new UserDeck { main = { 23893227, 23893227, 63995093, 70095154, 70095154,
+                Magician, BlueEyes, Pot, MirrorForce, Ash }, extra = { 58069384, 10443958 } };
+            Exhaustive(cyber, 10443958, h => h.Contains(23893227) && h.Contains(63995093) && !h.Contains(70095154));
+            cyber.main.Remove(70095154);
+            Require(!new DeckAdvice(cyber).Starters.Contains(23893227), "Duplication without two targets.");
+            var junk = new UserDeck { main = { 11069680, 63977008, 63977008, Ash, BlueEyes, Magician,
+                Pot, MirrorForce, 18144506 }, extra = { 60800381 } };
+            Exhaustive(junk, 60800381, h => h.Contains(11069680) && (h.Contains(Ash) || h.Contains(63977008)) &&
+                h.Count(id => id == 63977008) < 2);
+            var angels = new UserDeck { main = { 76103404, 77235086, 77235086, 3629090, 3629090,
+                39996157, Pot, MirrorForce, Ash, BlueEyes } };
+            Exhaustive(angels, 3629090, h => h.Contains(76103404) && h.Contains(39996157) &&
+                (h.Contains(77235086) && h.Count(id => id == 3629090) < 2 ||
+                 h.Contains(3629090) && h.Count(id => id == 77235086) < 2));
+
+            var current = Field<UserDeck>(editor, "_workingDeck");
+            var old = (current.main, current.extra, current.side);
+            var original = Recipe(16, 50160);
+            current.main = original.main.ToList();
+            current.extra = original.extra.ToList();
+            current.side = new List<uint>();
+            Call(editor, "RefreshDeckGrids");
+            Field<Button>(editor, "_openDrawButton").onClick.Invoke();
+            var manual = Field<HashSet<uint>>(editor, "_markedStarters");
+            manual.Add(CardDatabase.GetDeckPrintingKey(25784595));
+            Field<Button>(editor, "_drawClose").onClick.Invoke();
+            var button = Field<Button>(editor, "_adviceButton");
+            Require(button.gameObject.activeInHierarchy, "Missing deck advice shortcut.");
+            button.onClick.Invoke();
+            var sheet = Field<RectTransform>(editor, "_adviceOverlay");
+            var title = Field<Text>(editor, "_adviceTitle");
+            string before = title.text;
+            Field<Button>(editor, "_adviceNext").onClick.Invoke();
+            Require(sheet.gameObject.activeInHierarchy && before != title.text && title.text.Contains("레드 데몬즈"),
+                "Deck advice did not navigate to the second route.");
+            Field<Button>(editor, "_advicePrevious").onClick.Invoke();
+            Require(title.text == before, "Previous advice did not restore the first route.");
+            sheet.Find("Window/Step_0").GetComponent<Button>().onClick.Invoke();
+            Require(Field<uint>(editor, "_expandedDeckCode") == 62991792, "Wrong card opened from advice.");
+            Field<Button>(editor, "_expandedDeckClose").onClick.Invoke();
+            Field<Button>(editor, "_adviceDraw").onClick.Invoke();
+            Require(!sheet.gameObject.activeSelf && Field<RectTransform>(editor, "_deckDrawOverlay").gameObject.activeInHierarchy &&
+                manual.IsSupersetOf(new uint[] { 25784595, 62991792, 34761841 }) &&
+                current.main.SequenceEqual(original.main) && current.extra.SequenceEqual(original.extra),
+                "Advice lost manual starters, changed a deck or hid the practice hand.");
+            Field<Button>(editor, "_drawClose").onClick.Invoke();
+            manual.Clear();
+            (current.main, current.extra, current.side) = old;
+            Call(editor, "RefreshDeckGrids");
+            Debug.Log("[DECK ADVICE] 18 presets, restrictions, exact 5/6-card odds and practice navigation passed.");
         }
 
         private static void VerifyRecipeActions(DeckEditorUI editor)
