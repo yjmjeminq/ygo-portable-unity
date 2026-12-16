@@ -123,6 +123,26 @@ namespace YGOPortable.AI
             duel.Players[player].hand.Any(card => matches(CardDatabase.GetDeckPrintingKey(card.code))) ||
             duel.HasCardInDeck(player, info => matches(CardDatabase.GetDeckPrintingKey(info.code)));
 
+        internal static int? LimiterDiscard(DuelSession duel, DuelPrompt prompt)
+        {
+            const uint limiter = 28189908, allClear = 54573517, close = 2339825, cat = 14878871;
+            byte player = prompt.playerId;
+            if (prompt.SelectionHint != DuelTactics.Discard || prompt.min != 1 || prompt.max != 1 ||
+                prompt.messageType != YgoConstants.MSG_SELECT_CARD || duel.OwnCharacter(player) != Antinomy ||
+                duel.SelectionChainLink is not { code: limiter, negated: false } link || link.triggerPlayer != player ||
+                duel.TurnPlayer != player || duel.CurrentPhase != YgoConstants.PHASE_MAIN1 ||
+                duel.HasResolvedDrollThisTurn || duel.TurnInterruptions != 0) return null;
+
+            var own = duel.Players[player];
+            // All Clear makes a T.G. a Machine for Close. Preserve both that interaction
+            // and an extender instead of keeping a second, unrelated Normal Summon.
+            if (own.mzone.Any(c => c != null) || !own.szone.Any(c => c is { code: allClear, IsFaceUp: true, effectsDisabled: false }) ||
+                own.szone.Take(5).All(c => c != null) || own.hand.Count(c => c.code == close) != 1 ||
+                !own.hand.Any(c => c.code == 48633301) || own.szone.Any(c => c?.code == close)) return null;
+            int discard = prompt.candidates.FindIndex(c => c.controller == player && c.location == YgoConstants.LOCATION_HAND && c.code == cat);
+            return discard >= 0 ? discard : null;
+        }
+
         internal static int? InsightChoice(DuelSession duel, DuelPrompt prompt)
         {
             const ulong send = 504, add = 506;

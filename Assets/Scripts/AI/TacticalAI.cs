@@ -1732,8 +1732,11 @@ namespace YGOPortable.AI
                 DuelTactics.ChooseBattleTrickTarget(s, p) is int combatTarget && combatTarget >= 0)
                 return PackIndexList(new[] { combatTarget });
             uint effect = SelectionEffect(s, p);
+            if (UsesTacticalRules && DuelTactics.WindsCost(s, p, effect) is int plant)
+                return PackIndexList(new[] { plant });
             if (UsesTacticalRules && Difficulty == AIDifficulty.Master &&
-                (LinkComboPolicy.FirewallSearch(s, p, effect) ?? DuelistPlan.InsightChoice(s, p) ??
+                (DuelistPlan.LimiterDiscard(s, p) ??
+                 LinkComboPolicy.FirewallSearch(s, p, effect) ?? DuelistPlan.InsightChoice(s, p) ??
                  SignatureTurnPlan.ChooseCrystalMill(s, p, effect) ??
                  SignatureTurnPlan.ChooseCrystalSetup(s, p) ??
                  (_usedLearnedRecovery ? LinkComboPolicy.MiningChoice(s, p, effect) : null)) is int setup)

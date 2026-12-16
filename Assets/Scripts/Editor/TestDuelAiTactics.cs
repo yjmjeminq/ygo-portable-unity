@@ -205,6 +205,7 @@ namespace YGOPortable.Editor
             VerifyPilotPreparations();
             VerifyFirewallOpening();
             VerifyFirewallInteractions();
+            VerifyFollowUpCosts();
             VerifyDuelRecap();
             VerifyNativeCharacterTie();
             Debug.Log("[VERIFY AI TACTICS] Ash conservation, Baronne bait, summon budget, revealed sweeper and chain ordering passed. Retry=0");
@@ -1100,6 +1101,95 @@ namespace YGOPortable.Editor
                     { code: tempest, IsFaceUp: true, attack: >= 5500 }),
                 $"Mining did not turn Dotscaper, Defenser, Guardian and Secretary into a live Neo Tempest. {string.Join(",", route)}");
             Debug.Log($"[FIREWALL] Seed {seed} handed over to turn 2 with Neo Tempest at 5500 ATK. {string.Join(",", route)}");
+        }
+
+        private static void VerifyFollowUpCosts()
+        {
+            const uint winds = 15177750, close = 2339825;
+            using var duel = new DuelSession();
+            var own = duel.Players[0];
+            own.lp = duel.Players[1].lp = 8000;
+            own.deckCount = 17;
+            var response = new DuelPrompt { messageType = YgoConstants.MSG_SELECT_CHAIN };
+            var send = Effect(winds, 1, YgoConstants.LOCATION_SZONE);
+            var recycle = Effect(winds, 2, YgoConstants.LOCATION_SZONE);
+            var revive = Effect(winds, 3, YgoConstants.LOCATION_SZONE);
+            response.candidates.AddRange(new[] { send, recycle, revive });
+            own.szone[0] = FieldMonster(winds);
+            own.mzone[0] = FieldMonster(73167098);
+            own.grave.Add(FieldMonster(79656239));
+            bool Allows(SelectableCardItem c) => DuelTactics.CanActivate(duel, response, c);
+            Require(!Allows(send) && Allows(recycle) && !Allows(revive), "Winds spent Magnolia or the LP lead.");
+            own.mzone[0] = null;
+            own.hand.Add(FieldMonster(29177818));
+            Require(!Allows(send) && !Allows(recycle) && Allows(revive), "Winds traded away the last defender.");
+            own.lp = 1500;
+            duel.Players[1].mzone[0] = FieldMonster(DuelTactics.VolcanicEmperor);
+            Require(!Allows(revive) && Allows(recycle), "Winds paid into lethal burn.");
+            own.lp = 8000;
+            own.deckCount = 1;
+            Require(!Allows(revive) && Allows(recycle), "Winds ignored deck exhaustion.");
+            own.mzone[0] = FieldMonster(73167098);
+            own.mzone[1] = FieldMonster(29177818, 1);
+            response.candidates.Clear();
+            response.candidates.Add(send);
+            own.mzone[1].type |= YgoConstants.TYPE_TOKEN;
+            Require(!Allows(send), "A Plant token exposed Magnolia as the only payable cost.");
+            own.mzone[0] = FieldMonster(GeminiElf);
+            Require(!Allows(send), "A token could not actually reach the Graveyard.");
+            own.mzone[1].type = YgoConstants.TYPE_PENDULUM | YgoConstants.TYPE_MONSTER;
+            Require(!Allows(send), "A field Pendulum was treated as a cost sent to the Graveyard.");
+            own.mzone[1] = FieldMonster(29177818, 1);
+            Require(Allows(send), "Winds rejected a usable spare Plant.");
+            own.mzone[0] = FieldMonster(73167098);
+            var cost = new DuelPrompt { messageType = YgoConstants.MSG_SELECT_CARD, min = 1, max = 1,
+                SelectionHint = DuelTactics.SendToGrave };
+            cost.candidates.Add(new SelectableCardItem { code = 73167098, location = YgoConstants.LOCATION_MZONE });
+            cost.candidates.Add(new SelectableCardItem { code = 29177818, location = YgoConstants.LOCATION_MZONE, sequence = 1 });
+            Require(DuelTactics.WindsCost(duel, cost, winds) == 1 && DuelTactics.WindsCost(duel, cost, 0) == null,
+                "Winds did not distinguish a spare plant from a boss.");
+            own.mzone[0] = own.mzone[1] = null;
+            own.lp = 1000;
+            own.deckCount = 8;
+            own.grave.Clear();
+            typeof(DuelSession).GetProperty(nameof(DuelSession.HasActiveAttack)).SetValue(duel, true);
+            duel.AttackerCon = 1;
+            duel.AttackerLoc = YgoConstants.LOCATION_MZONE;
+            duel.TargetLoc = 0;
+            var attacker = duel.Players[1].mzone[0] = FieldMonster(GeminiElf);
+            attacker.attack = 1200;
+            cost.candidates.Clear();
+            cost.candidates.Add(new SelectableCardItem { code = 29177818, location = YgoConstants.LOCATION_HAND });
+            Require(Allows(send) && DuelTactics.WindsCost(duel, cost, winds) == 0, "A hand Plant could save 300 LP.");
+            response.candidates.Add(recycle);
+            Require(!Allows(send) && Allows(recycle), "Winds wasted a hand card despite free healing.");
+            response.candidates.Remove(recycle);
+            attacker.attack = 1500;
+            Require(!Allows(send), "Healing to exactly the incoming damage does not save the player.");
+            attacker.attack = 999;
+            Require(!Allows(send), "Winds spent the last hand Plant on a nonlethal attack.");
+
+            using var tg = new DuelSession();
+            typeof(DuelSession).GetProperty(nameof(DuelSession.CurrentPhase)).SetValue(tg, YgoConstants.PHASE_MAIN1);
+            typeof(DuelSession).GetProperty(nameof(DuelSession.TurnPlayer)).SetValue(tg, 0);
+            tg.SetAiAces(0, 0, 3, 3);
+            var field = tg.Players[0];
+            field.szone[0] = FieldMonster(54573517);
+            tg.CurrentChain.Add(new ChainLinkInfo { triggerPlayer = 0, code = 28189908, triggerLoc = YgoConstants.LOCATION_SZONE });
+            var discard = new DuelPrompt { messageType = YgoConstants.MSG_SELECT_CARD, min = 1, max = 1,
+                SelectionHint = DuelTactics.Discard };
+            foreach (uint code in new uint[] { close, 48633301, 14878871 })
+            {
+                field.hand.Add(FieldMonster(code));
+                discard.candidates.Add(new SelectableCardItem { code = code, location = YgoConstants.LOCATION_HAND });
+            }
+            Require(DuelistPlan.LimiterDiscard(tg, discard) == 2, "Lost the only Close or the free extender.");
+            field.szone[0].effectsDisabled = true;
+            Require(DuelistPlan.LimiterDiscard(tg, discard) == null, "Disabled All Clear enabled Close.");
+            field.szone[0].effectsDisabled = false;
+            field.hand.Add(FieldMonster(close));
+            Require(DuelistPlan.LimiterDiscard(tg, discard) == null, "A duplicate Close was protected unnecessarily.");
+            Debug.Log("[FOLLOW-UP] Blessed Winds conserved the last plant and reserved safe revival. Limiter preserved a live Close.");
         }
 
         private static void VerifyFirewallInteractions()

@@ -1263,7 +1263,9 @@ namespace YGOPortable.AI
             state = 0;
             alternatives = Array.Empty<int>();
             if (duel.SelectionChainLink is { } source && source.triggerPlayer == prompt.playerId &&
-                (LinkComboPolicy.FirewallSearch(duel, prompt, source.code).HasValue ||
+                (DuelistPlan.LimiterDiscard(duel, prompt).HasValue ||
+                 DuelTactics.WindsCost(duel, prompt, source.code).HasValue ||
+                 LinkComboPolicy.FirewallSearch(duel, prompt, source.code).HasValue ||
                  DuelistPlan.InsightChoice(duel, prompt).HasValue ||
                  SignatureTurnPlan.ChooseCrystalSetup(duel, prompt).HasValue ||
                  DuelTactics.IsGxFieldCost(source.code, prompt.SelectionHint) ||

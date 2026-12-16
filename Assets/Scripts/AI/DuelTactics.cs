@@ -186,10 +186,89 @@ namespace YGOPortable.AI
             return nurse < 0 ? null : nurse << 16;
         }
 
+        private const uint BlessedWinds = 15177750;
+        private const ulong WindsSend = ((ulong)BlessedWinds << 20) | 1;
+        private const ulong WindsRecycle = ((ulong)BlessedWinds << 20) | 2;
+        private const ulong WindsRevive = ((ulong)BlessedWinds << 20) | 3;
+
+        private static bool WindsStopsDirectLethal(DuelSession duel, int player)
+        {
+            var rival = duel.Players[1 - player];
+            int lp = duel.Players[player].lp;
+            return duel.HasActiveAttack && duel.TargetLoc == 0 && duel.AttackerCon == 1 - player &&
+                duel.AttackerLoc == YgoConstants.LOCATION_MZONE && duel.AttackerSeq < rival.mzone.Length &&
+                rival.mzone[duel.AttackerSeq] is { IsFaceUp: true } attacker &&
+                attacker.attack >= lp && attacker.attack - lp < 500;
+        }
+
+        private static bool CanUseBlessedWinds(DuelSession duel, DuelPrompt prompt, SelectableCardItem effect)
+        {
+            // The trap flip has no cost. Its three face-up effects share one use per turn.
+            if (effect.description is not (WindsSend or WindsRecycle or WindsRevive)) return true;
+            var own = duel.Players[prompt.playerId];
+            var rival = duel.Players[1 - prompt.playerId];
+            bool Offered(ulong description) =>
+                (prompt.messageType == YgoConstants.MSG_SELECT_IDLECMD ? prompt.activatable : prompt.candidates)
+                    .Any(c => c.controller == prompt.playerId && c.code == BlessedWinds && c.description == description);
+            int bodies = own.mzone.Count(c => c != null);
+            // On an empty board the engine can only offer Send with a legal hand cost.
+            // Prefer recycling if both heal, and never pay 1000 into this direct hit.
+            if (bodies == 0 && WindsStopsDirectLethal(duel, prompt.playerId))
+                return effect.description == (Offered(WindsRecycle) ? WindsRecycle : WindsSend);
+            if (effect.description == WindsSend)
+            {
+                // Don't convert the only attacker, or every newly drawn Plant, into 500 LP.
+                // Recycling costs no board presence and gives the same recovery trigger.
+                // The actual cost menu arrives after activation. Tokens vanish and
+                // Pendulum monsters go to the Extra Deck, so neither can pay this cost.
+                // If a Plant ace could be the only legal payment, keep the trap in reserve.
+                bool spare = false;
+                if (Offered(WindsRecycle) || bodies <= 1) return false;
+                foreach (var c in own.mzone)
+                {
+                    if (c?.IsFaceUp != true || (c.race & YgoConstants.RACE_PLANT) == 0 ||
+                        (c.type & (YgoConstants.TYPE_TOKEN | YgoConstants.TYPE_PENDULUM)) != 0) continue;
+                    if (IsEstablishedFieldAce(c)) return false;
+                    if (c.attack <= 1000) spare = true;
+                }
+                return spare;
+            }
+
+            int afterCost = own.lp - 1000;
+            bool safeRevival = afterCost > 500 * rival.mzone.Count(c => IsActive(c, VolcanicEmperor)) &&
+                (bodies == 0 || afterCost > rival.lp);
+            if (effect.description == WindsRevive)
+                return safeRevival && (!Offered(WindsRecycle) || own.deckCount > 1 && bodies < 2 &&
+                    (!own.mzone.Any(c => IsActive(c, 79656239)) || !HasFieldCard(rival)));
+            // Don't pay away a winning board. A live Sweet Marjoram converts the
+            // healing trigger to removal, and a nearly empty Deck needs a draw.
+            if (own.deckCount <= 1 || bodies > 1 ||
+                own.mzone.Any(c => IsActive(c, 79656239)) && HasFieldCard(rival)) return true;
+            return !safeRevival || !Offered(WindsRevive);
+        }
+
+        internal static int? WindsCost(DuelSession duel, DuelPrompt prompt, uint effect)
+        {
+            if (effect != BlessedWinds || prompt.SelectionHint != SendToGrave || prompt.min != 1 || prompt.max != 1 ||
+                prompt.messageType != YgoConstants.MSG_SELECT_CARD) return null;
+            var own = duel.Players[prompt.playerId];
+            if (WindsStopsDirectLethal(duel, prompt.playerId))
+            {
+                int hand = prompt.candidates.FindIndex(c => c.controller == prompt.playerId && c.location == YgoConstants.LOCATION_HAND);
+                if (hand >= 0) return hand;
+            }
+            int index = prompt.candidates.FindIndex(c => c.controller == prompt.playerId &&
+                c.location == YgoConstants.LOCATION_MZONE && c.sequence < own.mzone.Length &&
+                own.mzone[c.sequence] is { IsFaceUp: true } body && body.code == c.code &&
+                !IsEstablishedFieldAce(body) && body.attack <= 1000);
+            return index >= 0 ? index : null;
+        }
+
         internal static bool CanActivate(DuelSession duel, DuelPrompt prompt, SelectableCardItem effect)
         {
             if (DddTurnPlan.ShouldAvoidContractPlacement(duel, prompt, effect) ||
                 DddTurnPlan.ShouldHoldLethalContractFlip(duel, prompt, effect)) return false;
+            if (effect.code == BlessedWinds && !CanUseBlessedWinds(duel, prompt, effect)) return false;
             if (HasLethalSpecialSummonBurn(duel, prompt.playerId) && SpecialSummonsOnResolution(effect)) return false;
             // Either player may pay for the ignition on a face-up Chicken Game before choosing its effect.
             if (effect.code == ChickenGame && effect.location == YgoConstants.LOCATION_SZONE &&
@@ -640,6 +719,7 @@ namespace YGOPortable.AI
 
         private static bool SpecialSummonsOnResolution(SelectableCardItem effect) => effect.code switch
         {
+            BlessedWinds => effect.description == WindsRevive,
             VisionIncrease => effect.location is YgoConstants.LOCATION_SZONE or YgoConstants.LOCATION_MZONE,
             MiracleExcluder => effect.location == YgoConstants.LOCATION_HAND,
             _ => ((CardDatabase.Get(effect.code)?.DeckEffectCategories ?? 0) & SummoningEffects) != 0,
