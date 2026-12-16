@@ -1,4 +1,42 @@
 {
+  "summonFollowup": {
+    "taskId": "summon-playback-20261216",
+    "stage": "Free Duel summon playback and Windows QA",
+    "status": "Windows x64 updated. Original install kept in Logs/SummonFollowup20261216/Windows-before.",
+    "codeRevisions": [
+      "b5a07ad",
+      "d3295f0",
+      "a6227e3"
+    ],
+    "lastPassedVerification": "6 Play Mode matches, zero native retries, four paired native Pendulum to Xyz fixtures. The same NPC summoned Junk Speeder twice in turn one, first in full then in brief. Settings and pause raycast checks, 3 aspect ratios, all 6 stages, duel, deck and menu checks passed. QA-profile Windows tour rendered six distinct frames with the same game DLL as the release.",
+    "nextCommand": "python -B -X utf8 Tools/check_free_duel_play.py --output Logs/SummonFirstNext --decks 50359 --check-summon-modes --capture-summons --summon-mode first",
+    "nextReview": "Measure safe areas, touch interaction, audio, frame time and heat on physical phones.",
+    "changedFiles": [
+      "Assets/Scripts/Editor/SummonStageCheck.cs",
+      "Assets/Scripts/Editor/TestCardPresentation.cs",
+      "Assets/Scripts/UI/CardAnimationManager.cs",
+      "Assets/Scripts/UI/DuelCutInCinematic.cs",
+      "Assets/Scripts/UI/DuelFieldUI.cs",
+      "Assets/Scripts/UI/GameAppController.cs",
+      "Assets/Scripts/UI/TitleAndMenuUI.cs",
+      "Tools/AiEvaluation/FreeDuelPlayCheck.cs",
+      "Tools/check_free_duel_play.py",
+      "Assets/StreamingAssets/story_5ds_rpg_decks.json.meta",
+      "AUTOMATION_STATE.json",
+      "PLAN.md",
+      "DESIGN_GUIDE.md",
+      "ISSUES.md",
+      "QA_REPORT.md"
+    ],
+    "evidence": [
+      "qa/metrics/summon-playback-20261216.json",
+      "qa/screenshots/summon-playback-20261216/",
+      "Logs/SummonFollowup20261216/"
+    ],
+    "blockers": [
+      "No physical iPhone or Android test. iOS was a C# compile only."
+    ]
+  },
   "summonPresentation": {
     "taskId": "summon-stage-20261215",
     "stage": "Unity Free Duel presentation",
