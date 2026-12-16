@@ -1259,7 +1259,8 @@ namespace YGOPortable.AI
         private bool CanActivate(DuelSession session, DuelPrompt prompt, SelectableCardItem item, bool projected = false) =>
             DuelAiPolicy.CanActivateRitual(session.Players[prompt.playerId], item) &&
             (!UsesTacticalRules ||
-                (Difficulty != AIDifficulty.Master || SignatureTurnPlan.CanUseBridgeSearch(session.Players[prompt.playerId], prompt, item)) &&
+                (Difficulty != AIDifficulty.Master || SignatureTurnPlan.CanSearchAdvancedDark(session, prompt, item) &&
+                    SignatureTurnPlan.CanUseBridgeSearch(session.Players[prompt.playerId], prompt, item)) &&
                 (!DuelAiPolicy.IsDrytronReleaseEffect(item.code) ||
                     DuelAiPolicy.CanSpendForDrytron(session.Players[prompt.playerId], item)) &&
                 (item.code != DuelTactics.Accesscode || item.description != (((ulong)DuelTactics.Accesscode << 20) | 1) ||

@@ -863,14 +863,27 @@ namespace YGOPortable.AI
         }
 
         private const uint BridgeOfTheHeart = 10938846;
-        private const uint AdvancedDark = 12644061, CrystalRainbow = 36795102;
+        private const uint AdvancedDark = 12644061, CrystalRainbow = 36795102, CobaltEagle = 45236142;
 
         internal static bool CanNormalSummonCrystal(DuelSession session, uint code) =>
-            code is not (45236142 or 71620241 or 83575471 or 18847598 or 72843899 or 19963185 or 46358784) ||
+            code is not (CobaltEagle or 71620241 or 83575471 or 18847598 or 72843899 or 19963185 or 46358784) ||
             HasAdvancedDark(session);
 
         private static bool HasAdvancedDark(DuelSession session) => session.Players.Any(p =>
             p.szone[YgoConstants.FIELD_ZONE_SEQUENCE] is { IsFaceUp: true, code: AdvancedDark });
+
+        internal static bool CanSearchAdvancedDark(DuelSession session, DuelPrompt prompt, SelectableCardItem item)
+        {
+            // Only the first effect spends Eagle. Its on-field recovery effect is independent.
+            if (item.code != CobaltEagle || item.description != (ulong)CobaltEagle << 20) return true;
+            var own = session.Players[prompt.playerId];
+            if (own.mzone.Any(c => c != null && (item.location != YgoConstants.LOCATION_MZONE ||
+                c.sequence != item.sequence))) return true;
+            if (prompt.summonable.Any(c => c.location == YgoConstants.LOCATION_HAND &&
+                (item.location != c.location || item.sequence != c.sequence))) return true;
+            return !HasAdvancedDark(session) && !prompt.activatable.Any(c => c.code == AdvancedDark &&
+                c.controller == prompt.playerId && c.location == YgoConstants.LOCATION_HAND);
+        }
 
         internal static bool CanUseBridgeSearch(PlayerFieldSnapshot own, DuelPrompt prompt, SelectableCardItem item)
         {
@@ -896,7 +909,7 @@ namespace YGOPortable.AI
         internal static int? ChooseCrystalSetup(DuelSession session, DuelPrompt prompt)
         {
             const uint awakening = 12877076, rainbowBridge = 63945693, bond = 9334391;
-            const uint eagle = 45236142, pegasus = 71620241;
+            const uint pegasus = 71620241;
             const uint ruby = 83575471;
             byte player = prompt.playerId;
             if (prompt.messageType != YgoConstants.MSG_SELECT_CARD || prompt.min != 1 || prompt.max != 1 ||
@@ -932,15 +945,15 @@ namespace YGOPortable.AI
             bool haveDark = Holds(AdvancedDark) || HasAdvancedDark(session);
             if (link.code == bond && prompt.SelectionHint == DuelTactics.AddToHand)
             {
-                if (!haveDark && !Holds(eagle) && session.CountOwnDeckCopies(player, AdvancedDark) > 0 &&
-                    Find(eagle) is int setup) return setup;
+                if (!haveDark && !Holds(CobaltEagle) && session.CountOwnDeckCopies(player, AdvancedDark) > 0 &&
+                    Find(CobaltEagle) is int setup) return setup;
                 return !Holds(pegasus) ? Find(pegasus) : null;
             }
             if (prompt.SelectionHint != 527) return null;
             // Ruby can bring back the other Advanced beasts only with their Field Spell.
             if (haveDark && (link.code == pegasus || Holds(pegasus)) && Find(ruby) is int swarm)
                 return swarm;
-            if (!Holds(eagle) && !haveDark && !Holds(pegasus)) return null;
+            if (!Holds(CobaltEagle) && !haveDark && !Holds(pegasus)) return null;
             return Find(CrystalRainbow) ?? (haveDark ? Find(ruby) : null);
         }
 

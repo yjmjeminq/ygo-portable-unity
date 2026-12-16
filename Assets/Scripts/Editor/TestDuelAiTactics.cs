@@ -1127,6 +1127,15 @@ namespace YGOPortable.Editor
             using var duel = new DuelSession();
             var own = duel.Players[0];
             var prompt = new DuelPrompt { messageType = YgoConstants.MSG_SELECT_IDLECMD, playerId = 0, canEp = true };
+            var eagle = new SelectableCardItem { code = 45236142, description = 45236142ul << 20, location = YgoConstants.LOCATION_HAND };
+            prompt.summonable.Add(eagle);
+            Require(SignatureTurnPlan.CanSearchAdvancedDark(duel, prompt, eagle), "A necessary Field Spell search was blocked.");
+            prompt.activatable.Add(new SelectableCardItem { code = 12644061, location = YgoConstants.LOCATION_HAND });
+            Require(!SignatureTurnPlan.CanSearchAdvancedDark(duel, prompt, eagle),
+                "Cobalt Eagle paid the last summonable body for a redundant Field Spell.");
+            eagle.description++;
+            Require(SignatureTurnPlan.CanSearchAdvancedDark(duel, prompt, eagle), "Eagle's recovery effect was blocked.");
+            prompt.activatable.Clear();
             var bridge = new SelectableCardItem { code = 10938846, description = (10938846ul << 20) | 1 };
             prompt.activatable.Add(new SelectableCardItem { code = 36795102, location = YgoConstants.LOCATION_SZONE });
             Require(!SignatureTurnPlan.CanUseBridgeSearch(own, prompt, bridge),
