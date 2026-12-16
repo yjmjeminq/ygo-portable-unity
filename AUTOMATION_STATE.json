@@ -1,4 +1,49 @@
 {
+  "phoneDeck": {
+    "taskId": "phone-deck-20261216",
+    "stage": "iPhone deck editing and related card lookup",
+    "status": "Installed Windows build and exported iOS Xcode project with validated companion ZIP. Device checks pending.",
+    "baseline": "858969d",
+    "codeRevisions": [
+      "3a8403d"
+    ],
+    "lastPassedVerification": "Play Mode editor flow including phone layout raycasts and quick edit. Duel 50359 finished in 3 turns, 73 prompts and no retries. Unity headless deck and shop checks, Windows player tour, iOS IL2CPP export and 28 required file hashes passed.",
+    "nextRun": "python -B -X utf8 Tools/check_free_duel_play.py --decks 50359 --check-deck-editor --summon-mode brief --output Logs/PhoneDeckNext",
+    "nextTask": "Build and sign in Xcode. Verify landscape safe areas, offline ZIP installation, Korean keyboard, swipe sensitivity, alternate artwork after filtering, cold lookup latency and memory on iPhone.",
+    "changedFiles": [
+      "Assets/Scripts/Core/CardDatabase.cs",
+      "Assets/Scripts/Core/DeckRepository.cs",
+      "Assets/Scripts/Core/CardRelations.cs",
+      "Assets/Scripts/Core/CardRelations.cs.meta",
+      "Assets/Scripts/Core/DeckPartners.cs",
+      "Assets/Scripts/Core/DeckPartners.cs.meta",
+      "Assets/Scripts/UI/DeckCardActions.cs",
+      "Assets/Scripts/UI/DeckCardSwipe.cs",
+      "Assets/Scripts/UI/DeckCardSwipe.cs.meta",
+      "Assets/Scripts/UI/DeckEditorInspection.cs",
+      "Assets/Scripts/UI/DeckEditorMobile.cs",
+      "Assets/Scripts/UI/DeckEditorPad.cs",
+      "Assets/Scripts/UI/DeckEditorQuickSearch.cs",
+      "Assets/Scripts/UI/DeckEditorRelated.cs",
+      "Assets/Scripts/UI/DeckEditorRelated.cs.meta",
+      "Assets/Scripts/UI/DeckEditorTouch.cs",
+      "Assets/Scripts/UI/DeckEditorTouch.cs.meta",
+      "Assets/Scripts/UI/DeckEditorUI.cs",
+      "Assets/Scripts/Editor/TestDeckEditorConvenience.cs",
+      "Assets/Scripts/Editor/DeckLayoutCheck.cs",
+      "Tools/AiEvaluation/FreeDuelPlayCheck.cs"
+    ],
+    "evidence": [
+      "qa/screenshots/phone-deck-20261216/",
+      "qa/metrics/phone-deck-20261216.json",
+      "Logs/PhoneDeck20261216/",
+      "Builds/iOS/PhoneDeck-20261216/",
+      "Builds/Windows/"
+    ],
+    "blockers": [
+      "macOS, Xcode, provisioning and physical iPhone unavailable here. Existing missing card artwork for 46985799."
+    ]
+  },
   "deckStudio": {
     "taskId": "deck-editor-20261216",
     "stage": "Deck selection and editing",
