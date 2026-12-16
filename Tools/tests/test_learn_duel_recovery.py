@@ -112,6 +112,49 @@ class RecoveryTrainingTests(unittest.TestCase):
             self.assertIn(learn.PILOTS[(left["Id"] - 76000) // 3], (first["charId"], second["charId"]))
             self.assertEqual(left["Era"] == "mixed", first["seriesIdx"] != second["seriesIdx"])
 
+    def test_paired_loss_resumes_the_acting_seat_after_identical_prefix(self):
+        source = self.root / "games"
+        source.mkdir()
+        self.args.source, self.args.recheck = source, True
+        learn.dump(source / "summary.json", dict(scheduled=2, finishedCleanly=2, invalidMatches=[]))
+        fixtures = [dict(Id=7, Seed=5, Era="GX", Method=0, Seat=i, Rival="previous",
+                         First=dict(id=1, main=[15]), Second=dict(id=2, main=[14])) for i in range(2)]
+        rows = []
+        prompt = dict(turn=2, phase=4, player=1, message=15, hint=4, answer="00")
+        for seat in (0, 1):
+            sides = [dict(deck=i, initial=[10 + i], retries=0) for i in (1, 2)]
+            rows.append(dict(sides=sides, seed=5, matchup=7, era="GX", method=0, nativeErrors=0, candidate=seat,
+                             winner=1 - seat, replay=[prompt, dict(prompt, answer=str(seat))]))
+
+        def run():
+            for label, data in (("fixtures", fixtures), ("matches", rows)):
+                (source / f"{label}-0.jsonl").write_text("".join(json.dumps(r) + "\n" for r in data), encoding="utf-8")
+            learn.compare(self.args)
+
+        fixtures[1]["Second"]["main"] = [7]
+        with self.assertRaisesRegex(ValueError, "opening hands"):
+            run()
+        fixtures[1]["Second"]["main"] = [14]
+        rows[0]["sides"][1]["initial"] = [999]
+        with self.assertRaisesRegex(ValueError, "opening hands"):
+            run()
+        rows[0]["sides"][1]["initial"] = [12]
+        run()
+        report = learn.load(self.args.output / "comparison.json")
+        self.assertEqual((report["stats"]["lost"], report["stats"]["recheckable"]), (1, 1))
+        branch, = learn.lines(self.args.output / "recheck.jsonl")
+        self.assertEqual((branch["Seat"], branch["InspectStep"]), (1, 1))
+        self.assertTrue(branch["ResumeAtInspection"])
+        self.assertEqual(learn.load(Path(branch["RecordedMatch"])), rows[1])
+
+    def test_skip_incomparable_or_identical_decisions(self):
+        base = dict(turn=1, phase=4, player=0, message=11, hint=0, answer="05")
+        for other in (base, dict(base, player=1), dict(base, hint=2, answer="07")):
+            pair = [dict(replay=[base]), dict(replay=[other])]
+            self.assertIsNone(learn.first_difference(pair))
+        pair = [dict(replay=[base, base]), dict(replay=[dict(base, phase=8), dict(base, answer="07")])]
+        self.assertIsNone(learn.first_difference(pair))
+
     def test_controller_already_recovered(self):
         self.branches(before="01-00-00-00")
         self.assertEqual(list(learn.paired(self.args)), [])

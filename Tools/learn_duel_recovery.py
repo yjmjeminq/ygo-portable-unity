@@ -426,6 +426,72 @@ def evaluate(args):
     print(result, "No installed policy was overwritten.")
 
 
+def first_difference(pair):
+    """Stop at the first different response. A later prompt is no longer a controlled comparison."""
+    for index, (a, b) in enumerate(zip(pair[0]["replay"], pair[1]["replay"])):
+        if a == b:
+            continue
+        if (any(a[k] != b[k] for k in ("turn", "phase", "player", "message", "hint")) or
+                a["player"] not in (0, 1) or a["answer"] == b["answer"]):
+            return None
+        return dict(step=index, turn=a["turn"], player=a["player"], message=a["message"])
+    return None
+
+
+def compare(args):
+    """Compare paired full games from one batch. Keep replay branches outside the training pool."""
+    fixtures = {}
+    for path in args.source.glob("fixtures-*.jsonl"):
+        for f in lines(path):
+            k = fixture_key(f)
+            if (k in fixtures or f["Seat"] not in (0, 1) or f.get("Rival") != "previous" or
+                    f.get("RecordedMatch") or f.get("ResumeAtInspection") or f.get("AlternateResponse")):
+                raise ValueError(f"Expected unique, unforced matches against the previous AI at {k}")
+            fixtures[k] = f
+    pairs = defaultdict(dict)
+    for row in records(args.source):
+        k = key(row)
+        f = fixtures.get(k)
+        if (not f or row.get("openingOnly") or not row.get("replay") or len(row["sides"]) != 2 or
+                row["era"] != f["Era"] or row["method"] != f["Method"] or
+                any(side["deck"] != f[name]["id"] or not side.get("initial")
+                    for side, name in zip(row["sides"], ("First", "Second")))):
+            raise ValueError(f"Expected a full game matching the assigned decks at {k}")
+        pairs[k[:2]][k[2]] = row
+    if not pairs or len(fixtures) != 2 * len(pairs):
+        raise ValueError("Missing games or unpaired fixtures")
+
+    changes, branches = [], []
+    for (matchup, seed), pair in sorted(pairs.items()):
+        left = fixtures.get((matchup, seed, 0))
+        if (set(pair) != {0, 1} or not left or dict(left, Seat=1) != fixtures.get((matchup, seed, 1)) or
+                any(a["initial"] != b["initial"] for a, b in zip(pair[0]["sides"], pair[1]["sides"]))):
+            raise ValueError(f"Different seats, decks or opening hands at {matchup}, {seed}")
+        change = sum(row["winner"] == seat for seat, row in pair.items()) - 1
+        diff = first_difference(pair)
+        changes.append(dict(matchup=matchup, seed=seed, change=change, firstDifference=diff))
+        # The native resume API accepts idle commands and card selections only.
+        if change < 0 and diff and diff["message"] in (11, 15):
+            seat = diff["player"]
+            branches.append((fixtures[matchup, seed, seat], pair[seat], diff["step"]))
+
+    stats = score(changes)
+    stats.update(games=2 * len(pairs), candidateWins=len(pairs) + stats["net"],
+                 split=len(pairs) - stats["gained"] - stats["lost"], recheckable=len(branches))
+    args.output.mkdir(parents=True, exist_ok=False)
+    dump(args.output / "comparison.json", dict(stats=stats, pairs=changes))
+    if args.recheck and branches:
+        tapes = args.output / "tapes"
+        tapes.mkdir()
+        with (args.output / "recheck.jsonl").open("x", encoding="utf-8") as out:
+            for fixture, row, step in branches:
+                tape = tapes / ("-".join(map(str, key(row))) + ".json")
+                dump(tape, row)
+                data = dict(fixture, RecordedMatch=str(tape.resolve()), InspectStep=step, ResumeAtInspection=True)
+                out.write(json.dumps(data, ensure_ascii=False) + "\n")
+    print(stats, "A first difference is a replay point, not proof of causation.")
+
+
 def changed_end(pair, rules):
     # A timing difference can change a winner without ever exercising the table.
     # Count only the first divergence after identical native inputs, at an actual End
@@ -505,6 +571,11 @@ def main():
     report.add_argument("--output", type=Path, required=True)
     report.add_argument("--both", action="store_true", help="Count both seats of a self-play collection.")
     report.set_defaults(run=review)
+    comparison = commands.add_parser("compare", help="Compare both seats and locate the first different choice.")
+    comparison.add_argument("source", type=Path, help="One clean previous-AI batch with swapped seats.")
+    comparison.add_argument("--output", type=Path, required=True)
+    comparison.add_argument("--recheck", action="store_true", help="Export supported lost pairs for native replay.")
+    comparison.set_defaults(run=compare)
     games = commands.add_parser("fixtures", help="Create reproducible Free Duel inputs for run_background_ai.py.")
     games.add_argument("--pool", choices=("train", "holdout", "all", "pilots"), required=True)
     games.add_argument("--seeds", type=int, nargs="+", required=True)
