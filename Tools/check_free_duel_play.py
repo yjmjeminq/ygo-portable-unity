@@ -63,7 +63,9 @@ def main():
             cmd = [str(unity), "-batchmode", "-force-d3d11", "-projectPath", str(worker),
                    "-executeMethod", "YGOPortable.Editor.FreeDuelPlayCheck.Run", "-logFile", str(log)]
             print(f"Checking {deck} in Play Mode. Log {log}", flush=True)
-            result = subprocess.run(cmd, cwd=worker, env=env, timeout=750, creationflags=subprocess.CREATE_NO_WINDOW)
+            # Unity helpers can outlive the editor on Windows and keep their inherited
+            # working directory open. The project itself is selected by -projectPath.
+            result = subprocess.run(cmd, cwd=logs, env=env, timeout=750, creationflags=subprocess.CREATE_NO_WINDOW)
             status = [line for line in log.read_text(encoding="utf-8-sig", errors="replace").splitlines()
                       if line.startswith("[FREE PLAY] completed")]
             expected = ["board.png", "result.png"]
