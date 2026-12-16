@@ -1,5 +1,13 @@
 # GX UI 검수
 
+## 2026-12-16 카드 문서와 개인 그림 검수
+
+- `1523c02`에서 일반 33개, 소환 토큰 65개, 이름 변경 2개, 미사용 1개를 구분했다. 게임 DB와 Lua 스크립트의 생성 카드와 이름 변경 코드, 대조표의 ID와 이름, 연결된 원문과 미러 URL 100쌍의 제목을 대조했다. 중복을 제외한 문서는 82개다. 미러 검색 결과에 나온 표기를 확인했고 나무위키 원문 응답과 그림은 미확인이다. 외부 그림 추가 수는 0개다.
+- `Docs/CardArticleIndex.html` 검색과 분류 조건 13개 및 초기화를 모의 DOM으로 검사했다. 브라우저별 화면·링크 전수 접속은 검증하지 않았다. 게임에서 이 표를 읽거나 인터넷을 사용하지 않는다.
+- `YgoProjectBuilder.VerifyDeckEditingHeadless`에서 테스트용 PNG와 JPEG, 기존 그림 우선, 숨김 카드, 다른 토큰, 파일 제거 후 복구, ZIP 설치 후 재로딩을 확인했다. `Tools/package_duel_visuals.py`에서 옵션 지정 시 시험용 그림 파일명 4개와 팩 1개를 포함하고 미사용 ID 등 부적합한 파일명·경로 10개를 제외했다. 기본값에서 개인 그림이 제외되고 명시적으로 선택하면 작업 폴더에 저장되는지 임시 폴더에서 확인했다. 팩 없이 개인 그림만 넣은 설치용 ZIP 생성을 막았다.
+- `DeckLayoutCheck.Run`은 사용자 경로를 격리했다. 개인 그림이 없는 조건에서 일반 카드 ID 33개에 32개 그림, 토큰으로 분류된 68개에 공통 그림을 확인했다. 같은 ID의 손상된 JPG를 건너뛰고 설치된 정상 JPEG를 읽었다. `Logs/FollowThrough20261216/personal-duplicate.log`, `personal-install.log`, `catalog-layout.log`, `catalog-layout/local-rose-1766.png`가 근거다.
+- `1523c02` 및 `68f1bde`에서 Windows x64 배포판과 검수판을 각각 빌드했다. 4회 모두 빌드 경고 0건이었다. 버전별로 실행 코드가 같은 격리된 프로필에서 서로 다른 화면 7장을 저장했다. 두 버전의 덱 목록과 편집 화면은 각각 바이트 단위로 일치했다. 입력 파일 185개와 이전 설치 파일 목록을 대조한 뒤 `68f1bde`를 설치했다. 기록은 `Logs/PersonalArt20261216/`과 `Logs/PersonalArtChecked20261216/` 안의 `release-input.json`, `windows-render.log`, `windows-render/`에 있다. iPhone 및 Android 기기는 미검증이다.
+
 ## 2026-12-16 프리 듀얼 후속 수정
 
 ### 엔진과 실제 실행본

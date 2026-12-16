@@ -1,4 +1,42 @@
 {
+  "personalIllustrations": {
+    "taskId": "card-articles-20261216",
+    "stage": "Offline card illustration lookup and article index",
+    "status": "Updated Windows x64 executable installed. The original installation is in Logs/PersonalArt20261216/Windows-before. The first revision is in Logs/PersonalArtChecked20261216/Windows-before.",
+    "baseline": "8acbd09",
+    "codeRevisions": [
+      "1523c02",
+      "68f1bde"
+    ],
+    "lastPassedVerification": "101 database IDs checked, including 33 cards, 65 token creation scripts, two name-change IDs and one unused ID. 100 IDs linked to 82 titles via mirror search. Personal PNG/JPEG, priority, ZIP install, recovery from damaged files, opt-in packaging and isolated Windows capture passed. No external images were added.",
+    "nextCommand": "python -B -m unittest discover -s Tools/tests -p test_package_duel_visuals.py",
+    "nextStep": "With user-provided images, verify replacement by ID and retention on update. On iPhone test the full opt-in DuelVisuals ZIP on a fresh native build.",
+    "changedFiles": [
+      "Assets/Scripts/Core/CardArtLoader.cs",
+      "Assets/Scripts/Core/DuelVisualsZipImport.cs",
+      "Assets/Scripts/Editor/DeckLayoutCheck.cs",
+      "Assets/Scripts/Editor/TestDeckEditing.cs",
+      "Tools/package_duel_visuals.py",
+      "Docs/CardArticleIndex.html",
+      "Docs/LocalCardIllustrations.md",
+      "Tools/tests/test_package_duel_visuals.py",
+      "PLAN.md",
+      "QA_REPORT.md",
+      "ISSUES.md",
+      "AUTOMATION_STATE.json"
+    ],
+    "evidence": [
+      "Docs/CardArticleIndex.html",
+      "Logs/FollowThrough20261216/personal-duplicate.log",
+      "Logs/FollowThrough20261216/catalog-layout/local-rose-1766.png",
+      "Logs/PersonalArtChecked20261216/release-input.json",
+      "Logs/PersonalArtChecked20261216/windows-render/"
+    ],
+    "blockers": [
+      "Direct Namu Wiki access unavailable. Mirror title matches do not establish whether articles contain images.",
+      "No replacement images supplied. iPhone and Android device tests pending."
+    ]
+  },
   "followThrough": {
     "taskId": "follow-through-20261216",
     "stage": "Free Duel turn endings, long-game searches, illustrations and field replacement",
