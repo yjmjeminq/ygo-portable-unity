@@ -158,6 +158,19 @@ namespace YGOPortable.Core
                         return Chance(seen, groups) - Chance(seen,
                             new[] { Hand(open.Id), Keep(63977008, Count(63977008)), (0u, others, 0, others) });
                     }
+                    if (open.Id == 57160136)
+                    {
+                        // Dotscaper pays the cost. Mining can fetch either half, but the
+                        // searched copy and a Guardian must still be in the Deck.
+                        var d = Hand(20455229);
+                        var s = Hand(63528891);
+                        var dot = Hand(18789533);
+                        var guardian = Keep(86605184);
+                        return Chance(seen, groups) +
+                            Chance(seen, new[] { Hand(open.Id), dot, d, Keep(s.Item1), guardian }) -
+                            Chance(seen, new[] { Hand(open.Id), dot, (d.Item1, d.Item2, 1, 1),
+                                (s.Item1, s.Item2, 1, 1), guardian });
+                    }
                     if (open.Id == 76103404)
                     {
                         // Petit searches whichever angel is missing. Either order works.
@@ -284,6 +297,11 @@ namespace YGOPortable.Core
                 (9334391, "사파이어 페가수스를 찾고 궁극보옥수 레인보우 드래곤을 마법과 함정 존에 놓습니다."),
                 (36795102, "자신을 제외해 루비를 효과 무효로 꺼내고 궁극보옥신 레인보우 드래곤을 찾습니다."),
                 (7093411, "일반 소환합니다. 다른 이름의 보옥수가 남아 있다면 놓고 필드와 묘지에 7종을 모으세요."), new[] { Keep(7093411), Keep(36795102), Keep(79856792), Keep(32710364) });
+            Suggest("네오템피스트로 돌파", "마이닝과 도트스케이퍼, 디펜서나 백업 세크레터리 · 덱에 나머지 한 장과 가디언 필요 · 사이버스족만 특수 소환",
+                (57160136, "도트스케이퍼를 보내고 부족한 쪽을 찾습니다. 도트스케이퍼를 되살립니다."),
+                (52698008, "디펜서를 일반 소환해 둘로 링크 소환합니다. 디펜서로 가디언을 불러냅니다."),
+                (64211118, "둘로 프로텍트코드 토커를 소환합니다. 되살린 가디언과 패에서 특수 소환한 세크레터리를 더해 링크 5로 잇습니다."),
+                new[] { Hand(18789533), Hand(63528891), Keep(20455229), Keep(86605184) }, 58036229);
             Suggest("코드 토커와 카운터 함정", "레이디 디버거 1장 · 덱에 마이크로 코더와 사이바넷 컨플릭트가 필요합니다.",
                 (16188701, "일반 소환해 마이크로 코더를 찾습니다."),
                 (2347477, "패에서 디버거와 함께 링크 소재로 사용합니다."),

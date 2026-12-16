@@ -16,6 +16,126 @@ namespace YGOPortable.AI
         private const uint Dotscaper = 18789533;
 
         private const uint Draconnet = 62706865;
+        private const uint Defenser = 20455229, Guardian = 86605184, Linguriboh = 24842059;
+        private const uint Wicckid = 52698008, Protectcode = 58036229;
+        internal const uint Darkfluid = 68934651, Singularity = 21637210, NeoTempest = 64211118;
+
+        internal static bool IsFirewallSource(LiveCardState card)
+        {
+            const uint types = YgoConstants.TYPE_SYNCHRO | YgoConstants.TYPE_XYZ |
+                YgoConstants.TYPE_FUSION | YgoConstants.TYPE_RITUAL;
+            uint type = card.type != 0 ? card.type : CardDatabase.Get(card.code)?.type ?? 0;
+            return (type & YgoConstants.TYPE_MONSTER) != 0 && (type & types) != 0;
+        }
+
+        internal static bool HasDarkfluidCounter(LiveCardState card) =>
+            Array.Exists(card.Counters, c => c.Type == 0x14c && c.Count > 0);
+
+        private static bool HasFirewallLinks(PlayerFieldSnapshot own) =>
+            own.extra.Any(c => c.code == Wicckid) && own.extra.Any(c => c.code == Protectcode) &&
+            own.extra.Any(c => c.code == NeoTempest);
+
+        private static bool HasMiningPair(DuelSession duel, byte player)
+        {
+            var hand = duel.Players[player].hand;
+            return hand.Any(c => c.code == BackupSecretary) && duel.CountOwnDeckCopies(player, Defenser) > 0 ||
+                hand.Any(c => c.code == Defenser) && duel.CountOwnDeckCopies(player, BackupSecretary) > 0;
+        }
+
+        private static bool FirewallOpening(DuelSession duel, byte player) =>
+            duel.OwnAce(player) is Darkfluid or 16926971 && duel.TurnNumber <= 2 &&
+            duel.TurnPlayer == player && duel.CurrentPhase == YgoConstants.PHASE_MAIN1 &&
+            duel.TurnInterruptions == 0 && !duel.HasResolvedDrollThisTurn;
+
+        internal static int? PrepareFirewall(DuelSession duel, DuelPrompt prompt,
+            Func<int, SelectableCardItem, bool> canUse)
+        {
+            byte player = prompt.playerId;
+            if (!FirewallOpening(duel, player)) return null;
+            var own = duel.Players[player];
+            bool Hand(uint code) => own.hand.Any(c => c.code == code);
+            int? Command(List<SelectableCardItem> actions, int command, uint code)
+            {
+                int index = actions.FindIndex(c => c.controller == player && c.code == code && canUse(command, c));
+                return index < 0 ? null : (index << 16) | command;
+            }
+
+            if (own.mzone.All(c => c == null) && duel.SummonedMonstersThisTurn(player) == 0)
+            {
+                // Let the planner compare the Invoked line before committing to a Cyberse-only turn.
+                if (own.hand.Any(c => CardDatabase.GetDeckPrintingKey(c.code) is 86120751 or 47679935)) return null;
+                // Sending Dotscaper for Mining produces a body without using the Normal Summon.
+                // Search whichever piece is missing, instead of spending Guardian or Secretary first.
+                if (Hand(CynetMining) && Hand(Dotscaper) && CanReviveDotscaper(duel, player) &&
+                    HasMiningPair(duel, player) && duel.CountOwnDeckCopies(player, Guardian) > 0 && HasFirewallLinks(own))
+                    return Command(prompt.activatable, 5, CynetMining);
+                if (Hand(BackupSecretary) && Hand(Defenser) &&
+                    own.extra.Any(c => c.code == Linguriboh) && duel.CountOwnDeckCopies(player, Guardian) > 0)
+                    return Command(prompt.summonable, 0, Defenser);
+                return null;
+            }
+            // Guardian can come back once as material. Spending it for Link-4 right
+            // away strands it next to a boss without a third body for a Link-5.
+            bool Active(uint code) => own.mzone.Any(c => c is { IsFaceUp: true, effectsDisabled: false } && c.code == code);
+            bool Extra(uint code) => own.extra.Any(c => c.code == code);
+            int? Special(uint code) => Command(prompt.spSummonable, 1, code);
+            if (Active(NeoTempest) && !duel.HasActivatedMonsterEffect(player, (ulong)NeoTempest << 20))
+                return Command(prompt.activatable, 5, NeoTempest);
+            if (Active(Guardian) && Extra(NeoTempest))
+            {
+                int count = own.mzone.Count(c => c != null);
+                if (count == 2 && Active(Wicckid) && Hand(BackupSecretary) &&
+                    duel.LastActivationTurn(player, Guardian, YgoConstants.LOCATION_GRAVE) != duel.TurnNumber &&
+                    Special(BackupSecretary).HasValue)
+                    return Special(Protectcode);
+                if (count == 2 && Active(Protectcode))
+                    return Special(BackupSecretary);
+                if (count == 3 && Active(Protectcode) && Active(BackupSecretary))
+                {
+                    bool powered = own.grave.Any(c => IsFirewallSource(c) &&
+                        ((CardDatabase.Get(c.code)?.race ?? 0) & YgoConstants.RACE_CYBERSE) != 0);
+                    return powered ? Special(Darkfluid) ?? Special(NeoTempest) : Special(NeoTempest);
+                }
+            }
+            if (duel.LastActivationTurn(player, Dotscaper, YgoConstants.LOCATION_GRAVE) != duel.TurnNumber ||
+                !own.mzone.Any(c => c is { code: Dotscaper, IsFaceUp: true }) ||
+                own.mzone.Any(c => c != null && c.code is not (Defenser or Dotscaper))) return null;
+            if (Hand(BackupSecretary) && duel.CountOwnDeckCopies(player, Guardian) > 0 && HasFirewallLinks(own))
+            {
+                if (Active(Defenser)) return Special(Wicckid);
+                if (own.mzone.All(c => c?.code != Defenser))
+                    return Command(prompt.summonable, 0, Defenser);
+            }
+            return null;
+        }
+
+        internal static int? FirewallSearch(DuelSession duel, DuelPrompt prompt, uint effect)
+        {
+            byte player = prompt.playerId;
+            if (effect != CynetMining || !FirewallOpening(duel, player) || prompt.min != 1 || prompt.max != 1 ||
+                prompt.messageType != YgoConstants.MSG_SELECT_CARD) return null;
+            var own = duel.Players[player];
+            if (own.mzone.Any(c => c != null) || duel.SummonedMonstersThisTurn(player) != 0 ||
+                !HasFirewallLinks(own) || duel.CountOwnDeckCopies(player, Guardian) == 0) return null;
+            int? Pick(uint code, uint zone)
+            {
+                int i = prompt.candidates.FindIndex(c => c.controller == player && c.location == zone && c.code == code);
+                return i >= 0 ? i : null;
+            }
+
+            bool secretary = own.hand.Any(c => c.code == BackupSecretary);
+            bool starter = own.hand.Any(c => c.code == Defenser);
+            if (!secretary && !starter) return null;
+            if (prompt.SelectionHint == DuelTactics.SendToGrave && CanReviveDotscaper(duel, player) && HasMiningPair(duel, player))
+                return Pick(Dotscaper, YgoConstants.LOCATION_HAND);
+            if (prompt.SelectionHint != DuelTactics.AddToHand) return null;
+            if (!starter) return Pick(Defenser, YgoConstants.LOCATION_DECK);
+            if (!secretary) return Pick(BackupSecretary, YgoConstants.LOCATION_DECK);
+            // Both were drawn. Taking the final Guardian here would strand Defenser.
+            return duel.CountOwnDeckCopies(player, Guardian) == 1
+                ? Pick(Defenser, YgoConstants.LOCATION_DECK) ?? Pick(BackupSecretary, YgoConstants.LOCATION_DECK)
+                : null;
+        }
 
         internal static int? MiningFromSpare(DuelSession duel, DuelPrompt prompt, Func<int, SelectableCardItem, bool> canUse)
         {
@@ -473,7 +593,7 @@ namespace YGOPortable.AI
                 (31443476 or 68464358, 509) => OnField(68464358) ? First(5969957, 26655293, 67127799) : First(68464358, 5969957),
                 (67748760, 506) => InHand(68464358) || OnField(68464358) ? First(67127799, 5969957) : First(68464358),
                 (11969228, 506) => First(62265044),
-                (20455229, 509) => First(86605184),
+                (Defenser, 509) => First(Guardian),
                 (16020923 or 74567889, 506) => InHand(59054773) ? First(30118811) : First(59054773),
                 (15808381, 506) => InHand(16020923) ? First(30118811, 41306080) : First(16020923, 30118811),
                 _ => null,

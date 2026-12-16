@@ -1279,6 +1279,7 @@ namespace YGOPortable.AI
                     ShootingMajestic => Unused(ShootingMajestic, 1),
                     BlueEyesUltimateSpirit => Unused(BlueEyesUltimateSpirit),
                     Savage => Unused(Savage, 1) && Array.Exists(card.Counters, counter => counter.Type == 0x147 && counter.Count > 0),
+                    LinkComboPolicy.Darkfluid => monsters && LinkComboPolicy.HasDarkfluidCounter(card),
                     Apollousa => monsters && card.attack >= 800,
                     CrystalWing => monsters && Unused(CrystalWing),
                     Rulkallos => monsters && Unused(Rulkallos),

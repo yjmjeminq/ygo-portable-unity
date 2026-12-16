@@ -38,6 +38,8 @@ namespace YGOPortable.Editor
             Add(51812, "코드 토커");
             Add(50013, "블랙 로즈 드래곤");
             Add(50359, "스타더스트 싱크론");
+            DeckRepository.ClonePresetToUserDeck(OpponentDeckLevels.GetFreeDuelDecks(143)
+                .First(recipe => recipe.id == 51431), "파이어월 · 프리 듀얼");
             DeckRepository.ClonePresetToUserDeck(OpponentDeckLevels.GetFreeDuelDecks(16)
                 .First(recipe => recipe.id == 50160), "레조네이터 · 프리 듀얼");
             try
@@ -236,6 +238,14 @@ namespace YGOPortable.Editor
                     edited.extra = full;
                     edited.side = side;
                 }
+                window.Find("Close/Button").GetComponent<Button>().onClick.Invoke();
+                editor.Close();
+
+                TestDeckEditing.OpenSavedDeck(editor, DeckRepository.UserDecks.FindIndex(d => d.name == "파이어월 · 프리 듀얼"));
+                advice.onClick.Invoke();
+                if (!window.Find("Combo/Text").GetComponent<Text>().text.Contains("네오템피스트"))
+                    throw new InvalidOperationException("Missing Firewall route in the saved deck.");
+                Draw("advice-firewall");
                 window.Find("Close/Button").GetComponent<Button>().onClick.Invoke();
                 editor.Close();
 

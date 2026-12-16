@@ -104,8 +104,8 @@ namespace YGOPortable.AI
             39765958, // 염마룡 레드 데몬
             90448279, // 네가로기어 아제우스
             93039339, // 로기어스텔라 티 폰
-            21637210, // 파이어월 드래곤 싱귤래리티
-            68934651, // 파이어월 드래곤 다크플루이드
+            LinkComboPolicy.Singularity,
+            LinkComboPolicy.Darkfluid,
         };
 
         // Graveyard floodgate / anti-GY bosses
@@ -307,6 +307,7 @@ namespace YGOPortable.AI
         // Material banishment and negating a monster revived on your own field do not interrupt the opponent.
         private static bool NeedsInteractionCost(uint code) => code is DuelAiPolicy.Vishnu or DuelAiPolicy.Mechaba or
             DuelAiPolicy.DawnDragster or DuelAiPolicy.Barkion or DuelAiPolicy.Chevalier or 84815190 or
+            LinkComboPolicy.Darkfluid or LinkComboPolicy.Singularity or
             10443957 or 48546368 or 44665365 or 27548199 or 37818794 or 79559912 or 4280258 or 33198837;
 
         private static bool HasFieldInteraction(CardInfo card) => LinkComboPolicy.IsInteractive(card) &&
@@ -765,6 +766,7 @@ namespace YGOPortable.AI
             int? masquerenaAceInvestment = null;
             bool canKeepSetup = false;
             HashSet<(uint Code, uint Sequence, ulong Description)> simulatedPublicResponses = null;
+            int publicResponseCount = 0;
             bool checkDraw = false, drawBoardChanged = false, opponentDrew = false;
             int drawn = 0, handBeforeDraw = 0, lifeBeforeDraw = 0, rivalLifeBeforeDraw = 0, phaseBeforeDraw = 0;
             trial.OnCardsDrawn += (recipient, cards) =>
@@ -846,7 +848,7 @@ namespace YGOPortable.AI
                 }
                 if (prompt.playerId != player)
                 {
-                    if (master && (simulatedPublicResponses?.Count ?? 0) < MaxProjectedPublicResponses &&
+                    if (master && publicResponseCount < MaxProjectedPublicResponses &&
                         DuelTactics.FindPublicPlanningNegate(trial, prompt, player, simulatedPublicResponses) is int negate && negate >= 0)
                     {
                         var answer = prompt.candidates[negate];
@@ -854,7 +856,11 @@ namespace YGOPortable.AI
                             line.assumesPhantomPass = true;
                         else
                         {
-                            (simulatedPublicResponses ??= new()).Add((answer.code, answer.sequence, answer.description));
+                            publicResponseCount++;
+                            // Darkfluid may pay another counter on a later chain. Bound the number
+                            // of projections even when both responses come from the same monster.
+                            if (answer.code != LinkComboPolicy.Darkfluid)
+                                (simulatedPublicResponses ??= new()).Add((answer.code, answer.sequence, answer.description));
                             foreach (bool paused in trial.SubmitVisiblePlanningReaction(negate, sliceDue)) yield return paused;
                             continue;
                         }
@@ -1257,7 +1263,8 @@ namespace YGOPortable.AI
             state = 0;
             alternatives = Array.Empty<int>();
             if (duel.SelectionChainLink is { } source && source.triggerPlayer == prompt.playerId &&
-                (DuelistPlan.InsightChoice(duel, prompt).HasValue ||
+                (LinkComboPolicy.FirewallSearch(duel, prompt, source.code).HasValue ||
+                 DuelistPlan.InsightChoice(duel, prompt).HasValue ||
                  SignatureTurnPlan.ChooseCrystalSetup(duel, prompt).HasValue ||
                  DuelTactics.IsGxFieldCost(source.code, prompt.SelectionHint) ||
                  prompt.SelectionHint is DuelTactics.Release or 509 && DuelAiPolicy.IsRitualSpell(source.code) &&
@@ -1570,7 +1577,8 @@ namespace YGOPortable.AI
                 if (!breakingBoard && HasPassiveProtection(card)) score += .36;
 
                 // Matchup / situation-adaptive bonus:
-                if (GoingSecondFinishers.Contains(monster.code))
+                if (GoingSecondFinishers.Contains(monster.code) &&
+                    (monster.code is not (LinkComboPolicy.Darkfluid or LinkComboPolicy.Singularity) || readyInteraction))
                     score += rivalHeavyBoard ? 1.35 : breakingBoard ? .45 : -.45;
                 if (rivalUsesGrave && GraveyardHateBosses.Contains(monster.code)) score += .90;
                 if (master && readyInteraction) score += matchup.CounterValue(duel, player, monster.code);

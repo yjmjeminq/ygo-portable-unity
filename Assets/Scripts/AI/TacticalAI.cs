@@ -977,6 +977,11 @@ namespace YGOPortable.AI
                 if (_baitAction is int bait) return bait;
             }
 
+            if (Difficulty == AIDifficulty.Master && planLinks && _comboSearch?.HasVerifiedWin != true &&
+                LinkComboPolicy.PrepareFirewall(session, prompt, (command, item) =>
+                    CanUseMainAction(session, prompt, planLinks, command, item, projected: _comboProjection)) is int firewall)
+                return firewall;
+
             if (Difficulty == AIDifficulty.Master && UsesTacticalRules && _comboSearch?.HasVerifiedWin != true &&
                 DuelistPlan.PrepareOpening(session, prompt, CanUse) is int preparation)
                 return preparation;
@@ -1728,7 +1733,8 @@ namespace YGOPortable.AI
                 return PackIndexList(new[] { combatTarget });
             uint effect = SelectionEffect(s, p);
             if (UsesTacticalRules && Difficulty == AIDifficulty.Master &&
-                (DuelistPlan.InsightChoice(s, p) ?? SignatureTurnPlan.ChooseCrystalMill(s, p, effect) ??
+                (LinkComboPolicy.FirewallSearch(s, p, effect) ?? DuelistPlan.InsightChoice(s, p) ??
+                 SignatureTurnPlan.ChooseCrystalMill(s, p, effect) ??
                  SignatureTurnPlan.ChooseCrystalSetup(s, p) ??
                  (_usedLearnedRecovery ? LinkComboPolicy.MiningChoice(s, p, effect) : null)) is int setup)
                 return PackIndexList(new[] { setup });

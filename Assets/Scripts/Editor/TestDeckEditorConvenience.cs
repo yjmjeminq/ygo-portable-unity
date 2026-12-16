@@ -408,6 +408,8 @@ namespace YGOPortable.Editor
             Expect(107, 51079, 3629090);
             Expect(109, 51099, 60461804);
             Expect(111, 51110, 30086349);
+            Expect(143, 51431, 64211118);
+            Expect(143, 51439, 64211118);
             Expect(181, 51812, 45462149);
             Expect(181, 51814, 1861629);
             Expect(181, 51811, 59054773);
@@ -481,6 +483,14 @@ namespace YGOPortable.Editor
                 (h.Contains(77235086) && h.Count(id => id == 3629090) < 2 ||
                  h.Contains(3629090) && h.Count(id => id == 77235086) < 2));
 
+            var firewall = new UserDeck { main = { 57160136, 18789533, 63528891, 63528891, 20455229, 20455229,
+                86605184, Pot, MirrorForce, Ash }, extra = { 52698008, 58036229, 64211118 } };
+            Exhaustive(firewall, 64211118, h => h.Contains(57160136) && h.Contains(18789533) &&
+                !h.Contains(86605184) && (h.Contains(63528891) && h.Count(id => id == 20455229) < 2 ||
+                 h.Contains(20455229) && h.Count(id => id == 63528891) < 2));
+            firewall.extra.Remove(58036229);
+            Require(!new DeckAdvice(firewall).Starters.Contains(57160136),
+                "The Firewall route counted an opening without its Link-3.");
             var reflector = new UserDeck { main = { 74644400, 3431737, 3431737, 80280737, 61257790,
                 Pot, MirrorForce, Ash, BlueEyes, 18144506 }, extra = { 44508094 } };
             Exhaustive(reflector, 61257790, h => h.Contains(74644400) &&

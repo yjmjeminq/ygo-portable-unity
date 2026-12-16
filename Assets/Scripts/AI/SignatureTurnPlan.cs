@@ -102,9 +102,9 @@ namespace YGOPortable.AI
         private const uint SplashMage = 59859086;
         private const uint TranscodeTalker = 46947713;
         private const uint DecodeTalkerHeatsoul = 61245672;
-        private const uint FirewallSingularity = 21637210;
-        private const uint FirewallNeoTempest = 64211118;
-        private const uint FirewallDarkfluid = 68934651;
+        private const uint FirewallSingularity = LinkComboPolicy.Singularity;
+        private const uint FirewallNeoTempest = LinkComboPolicy.NeoTempest;
+        private const uint FirewallDarkfluid = LinkComboPolicy.Darkfluid;
         private const uint FirewallDragon = 5043010;
         private const uint AccesscodeTalker = 86066372;
 

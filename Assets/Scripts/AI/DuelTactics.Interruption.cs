@@ -355,7 +355,14 @@ namespace YGOPortable.AI
                 if (effect.controller != rival || effect.location != YgoConstants.LOCATION_MZONE ||
                     effect.sequence >= field.mzone.Length ||
                     field.mzone[effect.sequence] is not { IsFaceUp: true, effectsDisabled: false } card ||
-                    card.code != effect.code || used?.Contains((effect.code, effect.sequence, effect.description)) == true) continue;
+                    card.code != effect.code) continue;
+                if (effect.code == LinkComboPolicy.Darkfluid)
+                {
+                    if (effect.description == ((ulong)effect.code << 20 | 1) && LinkComboPolicy.HasDarkfluidCounter(card))
+                        return i;
+                    continue;
+                }
+                if (used?.Contains((effect.code, effect.sequence, effect.description)) == true) continue;
                 if (effect.code == CyberInfinity)
                 {
                     if (effect.description == 0 && card.overlayCodes.Count > 0 && !trial.HasSpentInfinityNegate(card))

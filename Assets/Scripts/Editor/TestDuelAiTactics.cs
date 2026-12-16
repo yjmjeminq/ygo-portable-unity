@@ -203,6 +203,8 @@ namespace YGOPortable.Editor
             VerifyIncludedImsetyRecovery();
             VerifyDuelistPlans();
             VerifyPilotPreparations();
+            VerifyFirewallOpening();
+            VerifyFirewallInteractions();
             VerifyDuelRecap();
             VerifyNativeCharacterTie();
             Debug.Log("[VERIFY AI TACTICS] Ash conservation, Baronne bait, summon budget, revealed sweeper and chain ordering passed. Retry=0");
@@ -1030,6 +1032,108 @@ namespace YGOPortable.Editor
                 turn.Rival.Effect == 500 && review.Turns[1].Mine.Battle == 800 && review.Turns[1].MyTurn &&
                 review.Focus(false) == 1 && review.Focus(true) == 0, "Review confused costs, healing, damage or seats.");
             Debug.Log("[MATCHUP] Turn review keeps public aces, separates LP costs and selects the losing seat.");
+        }
+
+        private static void VerifyFirewallOpening()
+        {
+            var database = JsonUtility.FromJson<OpponentsDbWrapper>(File.ReadAllText(
+                Path.Combine(Application.streamingAssetsPath, "opponents_db.json")));
+            var preset = database.decks.Single(deck => deck.id == 51431);
+            VerifyFirewallHand(preset, 38, false, true);
+            VerifyFirewallHand(preset, 430, true, false);
+            VerifyFirewallHand(preset, 642, true, true);
+        }
+
+        private static void VerifyFirewallHand(PresetDeckInfo preset, ulong seed, bool hasDefenser, bool hasSecretary)
+        {
+            const uint mining = 57160136, dotscaper = 18789533, defender = 20455229, guardian = 86605184,
+                secretary = 63528891, tempest = LinkComboPolicy.NeoTempest;
+            using var duel = new DuelSession(recordPlanningReplay: true);
+            var main = preset.main.ToArray();
+            var extra = preset.extra;
+            bool tight = hasDefenser && hasSecretary;
+            if (tight)
+            {
+                // Stress the last Guardian with a single deck copy and no Linguriboh.
+                main[Array.IndexOf(main, guardian)] = GeminiElf;
+                extra = extra.Where(c => c != 24842059).ToArray();
+            }
+            bool Open(uint[] options) => duel.StartNewDuel(Deck(GeminiElf), Empty, main, options, p0GoesFirst: false,
+                seed: new[] { seed, 29UL, 71UL, 97UL });
+            if (tight)
+            {
+                Require(Open(extra.Where(c => c != 58036229).ToArray()), "Missing-Link fixture failed.");
+                duel.SetAiProfiles(null, preset);
+                Require(LinkComboPolicy.PrepareFirewall(duel, Drive(duel, IsIdle), (_, _) => true) == null,
+                    "Spent Mining for a route missing its Link-3.");
+            }
+            Require(Open(extra), "Cannot start Firewall opening.");
+            var own = duel.Players[0];
+            var prompt = Drive(duel, IsIdle);
+            Require(own.hand.Any(c => c.code == mining) && own.hand.Any(c => c.code == dotscaper) &&
+                own.hand.Any(c => c.code == defender) == hasDefenser && own.hand.Any(c => c.code == secretary) == hasSecretary &&
+                (!tight || duel.CountOwnDeckCopies(0, guardian) == 1), $"Firewall test hand changed at seed {seed}.");
+            Require(LinkComboPolicy.PrepareFirewall(duel, prompt, (_, _) => true) == null,
+                "A player with no Firewall plan was committed to Cyberse.");
+            duel.SetAiProfiles(null, preset);
+            Require(LinkComboPolicy.PrepareFirewall(duel, prompt, (_, c) => c.code != mining) == null,
+                "The opening bypassed a restricted activation.");
+            var ai = TacticalAI.CreateMasterOpponent(DuelAiPolicy.LoadIncluded(), LinkComboPolicy.LoadIncluded());
+            var route = new List<uint>();
+            bool done = false;
+            for (int step = 0; step < 140 && !duel.IsFinished && duel.TurnNumber <= 1 && duel.RetryCount == 0; step++)
+            {
+                var p = duel.ActivePrompt;
+                if (p == null) { duel.StepUntilPrompt(); continue; }
+                var response = ai.ComputeResponse(duel, p);
+                if (p.messageType == YgoConstants.MSG_SELECT_IDLECMD)
+                {
+                    int action = Read(response), index = action >> 16, cmd = action & 65535;
+                    if (cmd == 7) done = true;
+                    route.Add(cmd == 0 ? p.summonable[index].code : cmd == 1 ? p.spSummonable[index].code :
+                        cmd == 5 ? p.activatable[index].code : 0);
+                }
+                duel.SubmitResponse(response);
+            }
+            Require(done && duel.TurnNumber == 2 && duel.RetryCount == 0 && route.FirstOrDefault() == mining && route.Contains(defender) &&
+                route.Contains(58036229) && route.Contains(secretary) && own.mzone.Any(c => c is
+                    { code: tempest, IsFaceUp: true, attack: >= 5500 }),
+                $"Mining did not turn Dotscaper, Defenser, Guardian and Secretary into a live Neo Tempest. {string.Join(",", route)}");
+            Debug.Log($"[FIREWALL] Seed {seed} handed over to turn 2 with Neo Tempest at 5500 ATK. {string.Join(",", route)}");
+        }
+
+        private static void VerifyFirewallInteractions()
+        {
+            using var duel = new DuelSession();
+            var own = duel.Players[1];
+            var boss = own.mzone[0] = FieldMonster(LinkComboPolicy.Darkfluid);
+            bool Ready() => DuelAiPolicy.HasReadyMonsterInteraction(duel, 1, boss, CardDatabase.Get(boss.code), false);
+            var answer = new DuelPrompt { playerId = 1, messageType = YgoConstants.MSG_SELECT_CHAIN };
+            var negate = Effect(boss.code, 1, YgoConstants.LOCATION_MZONE);
+            negate.controller = 1;
+            answer.candidates.Add(negate);
+            duel.CurrentChain.Add(new ChainLinkInfo { code = Stratos, triggerPlayer = 0, triggerLoc = YgoConstants.LOCATION_MZONE });
+            boss.Counters = new (ushort, ushort)[] { (0x147, 1) };
+            Require(!Ready() && DuelTactics.FindPublicPlanningNegate(duel, answer, 0) < 0,
+                "An unrelated counter enabled Darkfluid.");
+            boss.Counters = new (ushort, ushort)[] { (0x14c, 1) };
+            Require(Ready() && DuelTactics.FindPublicPlanningNegate(duel, answer, 0) == 0, "Darkfluid could not negate.");
+            var used = new HashSet<(uint, uint, ulong)> { (boss.code, 0, negate.description) };
+            Require(DuelTactics.FindPublicPlanningNegate(duel, answer, 0, used) == 0, "Unused second counter was ignored.");
+            boss.Counters = Array.Empty<(ushort, ushort)>();
+            Require(DuelTactics.FindPublicPlanningNegate(duel, answer, 0, used) < 0, "Empty Darkfluid could negate twice.");
+            boss = own.mzone[0] = FieldMonster(LinkComboPolicy.Singularity);
+            own.mzone[1] = FieldMonster(16926971, 1);
+            own.mzone[1].position = YgoConstants.POS_FACEDOWN_DEFENSE;
+            own.grave.Add(FieldMonster(58036229));
+            own.grave.Add(FieldMonster(39996157));
+            Require(!Ready(), "Singularity counted a hidden Synchro, a Link or a Ritual Spell.");
+            own.mzone[1].position = YgoConstants.POS_FACEUP_ATTACK;
+            Require(Ready(), "Singularity ignored a public Synchro.");
+            own.mzone[1] = null;
+            own.grave.Add(FieldMonster(21065189));
+            Require(Ready(), "Singularity ignored an Xyz in the Graveyard.");
+            Debug.Log("[FIREWALL] Public counters, concealed Synchro, Ritual Spell and Xyz readiness passed.");
         }
 
         private static void VerifyPilotPreparations()
