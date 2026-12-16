@@ -139,7 +139,8 @@ def review(args):
                 raise ValueError(f"Missing or repeated fixture {k}")
             seen.add(k)
             f = fixtures[k]
-            if f.get("ResumeAtInspection") or f.get("AlternateResponse"):
+            if (f.get("ResumeAtInspection") or f.get("AlternateResponse") or f.get("RecordedMatch") or
+                    row.get("openingOnly") or not row.get("replay")):
                 raise ValueError("Review complete, unforced games only")
             for seat in (0, 1) if args.both else (row["candidate"],):
                 games += 1

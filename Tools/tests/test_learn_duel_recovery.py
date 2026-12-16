@@ -79,6 +79,22 @@ class RecoveryTrainingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Missing"):
             learn.loss_summary(row, fixture, 0)
 
+    def test_review_excludes_playback_partial_and_unrecorded_matches(self):
+        source = self.root / "source"
+        source.mkdir()
+        self.args.source = [source]
+        for origin, result in [({"RecordedMatch": "tape"}, {}), ({"ResumeAtInspection": True}, {}),
+                               ({"AlternateResponse": "01"}, {}), ({}, {"openingOnly": True}),
+                               ({}, {"replay": []}), ({}, {"replay": None})]:
+            with self.subTest(origin=origin, result=result):
+                fixture = dict(Id=6, Seed=12, Seat=0, **origin)
+                (source / "fixtures-0.jsonl").write_text(json.dumps(fixture), encoding="utf-8")
+                row = dict(matchup=6, seed=12, candidate=0, replay=[{}])
+                row.update(result)
+                with patch.object(learn, "records", return_value=[row]), self.assertRaisesRegex(ValueError, "unforced"):
+                    learn.review(self.args)
+                self.assertFalse(self.args.output.exists())
+
     def test_controller_already_recovered(self):
         self.branches(before="01-00-00-00")
         self.assertEqual(list(learn.paired(self.args)), [])

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
@@ -37,6 +38,8 @@ namespace YGOPortable.Editor
                 TestChainChooser.Run();
                 Run();
                 AiBattleProbe.VerifyFixtures();
+                string replayOutput = Environment.GetEnvironmentVariable("YGO_TEST_REPLAY_OUTPUT");
+                if (!string.IsNullOrEmpty(replayOutput)) VerifyPersonalReplay(streaming, replayOutput);
                 Require(scriptErrors == 0, $"Native AI test script errors: {scriptErrors}");
                 exit = 0;
             }
@@ -46,6 +49,42 @@ namespace YGOPortable.Editor
                 YgoNativeBridge.Shutdown();
                 if (Application.isBatchMode) EditorApplication.Exit(exit);
             }
+        }
+
+        // Exercise the actual opt-in format in an isolated directory. The scripted seat
+        // deliberately passes with legal summons so the review tool has known test cases.
+        private static void VerifyPersonalReplay(string streaming, string output)
+        {
+            string profile = Path.Combine(output, "profile");
+            string directory = Path.Combine(profile, "PersonalReplays");
+            Require(!Directory.Exists(directory), "Choose an empty personal-replay test directory.");
+            DeckRepository.Load(streaming, profile, seedDefaultDecks: false);
+            var deck = OpponentDeckLevels.GetFreeDuelDecks(16).First(d => d.id == 50160);
+            foreach (bool first in new[] { false, true })
+            {
+                using var tape = new LocalDuelReplayRecorder(profile, "scripted-test", deck.charId,
+                    deck.id, "Scripted", "Auto");
+                using var duel = new DuelSession(false, tape);
+                uint[] attackers = Enumerable.Repeat(GeminiElf, 40).ToArray();
+                Require(duel.StartNewDuel(attackers, Empty, deck.main, deck.extra, first,
+                    seed: new ulong[] { first ? 889UL : 887UL, 17, 121, 89 }), "Recorder test did not start.");
+                var basic = new TacticalAI();
+                duel.SetAiProfiles(null, deck);
+                for (int i = 0; i < 1000 && !duel.IsFinished && duel.RetryCount == 0; i++)
+                {
+                    var prompt = duel.ActivePrompt;
+                    if (prompt == null) { duel.StepUntilPrompt(); continue; }
+                    if (prompt.playerId == duel.AiPlayerIndex && prompt.messageType == YgoConstants.MSG_SELECT_IDLECMD &&
+                        prompt.canEp) duel.SubmitResponseInt(7);
+                    else if (prompt.messageType == YgoConstants.MSG_SELECT_CHAIN && !prompt.forced) duel.SubmitResponseInt(-1);
+                    else duel.SubmitResponse(basic.ComputeResponse(duel, prompt));
+                }
+                Require(duel.IsFinished && duel.Winner == duel.HumanPlayerIndex && duel.RetryCount == 0,
+                    "Recorder fixture did not finish with a clean scripted loss.");
+            }
+            Require(Directory.GetFiles(directory, "*.jsonl").Length == 2 &&
+                Directory.GetFiles(directory, "*.partial.jsonl").Length == 0, "Recorder did not finalize two test files.");
+            Debug.Log("[LOCAL REVIEW] Completed two scripted native losses, one on each seat.");
         }
 
         internal static void Run()
