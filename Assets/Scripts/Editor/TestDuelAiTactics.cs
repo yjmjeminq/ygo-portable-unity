@@ -202,6 +202,7 @@ namespace YGOPortable.Editor
             VerifyRecoveryPolicyBoundary();
             VerifyIncludedImsetyRecovery();
             VerifyDuelistPlans();
+            VerifyPilotPreparations();
             VerifyDuelRecap();
             VerifyNativeCharacterTie();
             Debug.Log("[VERIFY AI TACTICS] Ash conservation, Baronne bait, summon budget, revealed sweeper and chain ordering passed. Retry=0");
@@ -1029,6 +1030,76 @@ namespace YGOPortable.Editor
                 turn.Rival.Effect == 500 && review.Turns[1].Mine.Battle == 800 && review.Turns[1].MyTurn &&
                 review.Focus(false) == 1 && review.Focus(true) == 0, "Review confused costs, healing, damage or seats.");
             Debug.Log("[MATCHUP] Turn review keeps public aces, separates LP costs and selects the losing seat.");
+        }
+
+        private static void VerifyPilotPreparations()
+        {
+            void Check(int pilot, uint setup, uint other, uint[] cards, uint[] extra)
+            {
+                using var duel = new DuelSession(recordPlanningReplay: true);
+                OpenGxAiFixture(duel, Deck(cards), extra, 8000, 0,
+                    f => f.hand.Any(c => c.code == setup) && f.hand.Any(c => c.code == other) &&
+                        (pilot != 111 || f.hand.All(c => c.code != 6172122)));
+                Drive(duel, IsIdle);
+                var prompt = duel.ActivePrompt;
+                int index = prompt.activatable.FindIndex(item => item.code == setup);
+                Require(index >= 0 && prompt.activatable.Any(item => item.code == other),
+                    $"Missing native opening choices for pilot {pilot}.");
+                Require(DuelistPlan.PrepareOpening(duel, prompt, (_, _) => true) == null, "Unrelated pilot inherited a route.");
+                duel.SetAiProfiles(null, new PresetDeckInfo { charId = pilot, sigCard = extra[0] });
+                Require(DuelistPlan.PrepareOpening(duel, prompt, (_, _) => true) == (index << 16 | 5) &&
+                    DuelistPlan.PrepareOpening(duel, prompt, (_, c) => c.code != setup) == null &&
+                    DuelistPlan.PrepareOpening(duel, prompt, (_, c) => c.code != other) == null,
+                    $"Wrong order or skipped a safety guard for pilot {pilot}.");
+                SubmitIdle(duel, 5, setup);
+                Require(duel.RetryCount == 0, "Native opening rejected.");
+                if (pilot != 111) return;
+                foreach (uint expected in new uint[] { 27657173, 6172122 })
+                {
+                    var choice = Drive(duel, p => p.messageType == YgoConstants.MSG_SELECT_CARD);
+                    int selection = DuelistPlan.InsightChoice(duel, choice) ?? -1;
+                    Require(selection >= 0 && choice.candidates[selection].code == expected,
+                        $"Insight did not preserve fusion materials for {expected}, hint={choice.SelectionHint}.");
+                    if (expected == 27657173)
+                        Require(choice.candidates[selection].location == YgoConstants.LOCATION_DECK,
+                            "Spent a Black Meteor in hand despite an equivalent copy in the deck.");
+                    duel.SubmitResponse(DuelSession.PackCardSelection(selection));
+                }
+                var ready = Drive(duel, IsIdle);
+                Require(duel.RetryCount == 0 && ready.activatable.Any(item => item.code == 6172122),
+                    "The Red-Eyes line committed an incompatible summon before the fusion spell.");
+            }
+
+            Check(3, 54573517, 28189908, new uint[] { 54573517, 28189908, 77392987, 11234702, 1315120 },
+                new uint[] { 97836203 });
+            Check(111, 92353449, 27657173, new uint[] { 92353449, 27657173, 74677422, 64271667, 6556909, 6172122 },
+                new uint[] { 30086349 });
+            // Each normal summon is still legal when the only available Insight cost would
+            // break the fusion. A second Black Meteor, by contrast, can pay and leave a material.
+            foreach (int copies in new[] { 1, 2 })
+            {
+                using var duel = new DuelSession(recordPlanningReplay: true);
+                var sample = Deck(92353449, GeminiElf, GeminiElf, GeminiElf);
+                sample[1] = 74677422;
+                sample[2] = 6172122;
+                sample[3] = 27657173;
+                if (copies > 1) sample[5] = 27657173;
+                OpenGxAiFixture(duel, sample, new uint[] { 30086349 }, 8000, 0,
+                    f => f.hand.Count(c => c.code == 27657173) == 1 && f.hand.Any(c => c.code == 92353449) &&
+                        !f.hand.Any(c => c.code == 6172122));
+                duel.SetAiProfiles(null, new PresetDeckInfo { charId = 111, sigCard = 30086349 });
+                var prompt = Drive(duel, IsIdle);
+                Require(prompt.activatable.Any(c => c.code == 27657173) && prompt.activatable.Any(c => c.code == 92353449) &&
+                    DuelistPlan.PrepareOpening(duel, prompt, (_, _) => true).HasValue == (copies > 1),
+                    $"Insight spent its sole material or ignored an extra one, copies={copies}.");
+                if (copies == 1) continue;
+                SubmitIdle(duel, 5, 92353449);
+                var cost = Drive(duel, p => p.messageType == YgoConstants.MSG_SELECT_CARD);
+                int slot = DuelistPlan.InsightChoice(duel, cost) ?? -1;
+                Require(slot >= 0 && cost.candidates[slot].code == 27657173 &&
+                    cost.candidates[slot].location == YgoConstants.LOCATION_DECK, "Did not preserve one Meteor for fusion.");
+            }
+            Debug.Log("[MATCHUP] Native All Clear before Limiter and Insight before Meteor passed.");
         }
 
         private static void VerifyDuelistPlans()

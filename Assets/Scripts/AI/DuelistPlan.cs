@@ -1,15 +1,20 @@
+using System;
 using System.Linq;
 using YGOPortable.Core;
 
 namespace YGOPortable.AI
 {
-    // Tie-breaks for a duelist's own legal options. Never infer a rival's plan from their character or deck ID.
+    // Character preferences and sequencing of the pilot's own legal options.
+    // Never infer a rival's plan from their character or deck ID.
     internal static class DuelistPlan
     {
         private const int Judai = 119, Ryo = 137, Asuka = 107, Yubel = 136;
         private const int Yusei = 35, Jack = 16, Aki = 1, Crow = 10, Kiryu = 19, DarkSignerKiryu = 3200;
         private const int Johann = 120, Edo = 109, Fubuki = 111, Antinomy = 3, Sherry = 32;
         private const int Playmaker = 143, BlueMaiden = 181;
+        private const uint Insight = 92353449, BlackMeteor = 27657173, RedEyesFusion = 6172122;
+        private const uint MeteorBlack = 30086349, BlackDragon = 74677422, MeteorDragon = 64271667;
+        private const uint RedEyesSoul = 6556909, RedEyesMeteor = 17871506;
         private const ushort Hero = 0x8, Blackwing = 0x33, Infernity = 0xb, TechGenus = 0x27;
         private const ushort CrystalBeast = 0x1034, Marincess = 0x12b, CodeTalker = 0x101;
 
@@ -32,7 +37,7 @@ namespace YGOPortable.AI
                 case Edo:
                     return code is 52947044 or 60461804 || code == 9411399 && own.deckCount > 0;
                 case Fubuki:
-                    return code is 92353449 or 6172122 or 30086349;
+                    return code is Insight or RedEyesFusion or MeteorBlack;
                 case Antinomy:
                     return code is 77392987 or 28189908 or 68989420 ||
                         code == 11234702 && own.grave.Any(card => BelongsTo(card, TechGenus) &&
@@ -75,6 +80,89 @@ namespace YGOPortable.AI
             }
         }
 
+        // Search costs and summon restrictions can close a line before the planner has
+        // seen its payoff. Give the setup spell priority only while both plays are legal.
+        internal static int? PrepareOpening(DuelSession duel, DuelPrompt prompt, Func<int, SelectableCardItem, bool> canUse)
+        {
+            const uint allClear = 54573517, limiter = 28189908;
+            byte player = prompt.playerId;
+            int pilot = duel.OwnCharacter(player);
+            if (pilot is not (Antinomy or Fubuki) || duel.TurnPlayer != player || duel.TurnNumber > 2 ||
+                duel.CurrentPhase != YgoConstants.PHASE_MAIN1 || duel.TurnInterruptions != 0 ||
+                duel.HasResolvedDrollThisTurn || duel.SummonedMonstersThisTurn(player) != 0) return null;
+            var own = duel.Players[player];
+            if (own.mzone.Any(card => card != null)) return null;
+            int HandAction(uint code) => prompt.activatable.FindIndex(item => item.controller == player &&
+                item.code == code && item.location == YgoConstants.LOCATION_HAND && canUse(5, item));
+            if (pilot == Antinomy)
+            {
+                // Protect the extra Normal Summon from Limiter's discard, leaving room
+                // for the search spell and a real discard even after All Clear is placed.
+                int index = HandAction(allClear);
+                if (index < 0 || own.hand.Count < 3 || own.szone.Take(5).Count(c => c == null) < 2 ||
+                    own.szone.Any(c => c is { code: allClear, IsFaceUp: true }) || HandAction(limiter) < 0) return null;
+                return index << 16 | 5;
+            }
+
+            // Black Meteor's Special Summon locks Red-Eyes Fusion for the rest of the turn.
+            // Keep both options open, then let the next native prompt choose the payoff.
+            int search = HandAction(Insight);
+            if (search < 0 || HandAction(BlackMeteor) < 0 || !own.extra.Any(c => c.code == MeteorBlack) ||
+                own.hand.Any(c => c.code == RedEyesFusion) || duel.CountOwnDeckCopies(player, RedEyesFusion) == 0) return null;
+            // Insight itself is legal even if paying for it removes the last material.
+            // Black Meteor is in hand here, so only count an additional level 6 or
+            // a separate cost in the deck. Otherwise leave the order to the planner.
+            bool reserve = HasMaterial(duel, player, code => code is MeteorDragon or RedEyesMeteor) ||
+                duel.HasCardInDeck(player, info => info.code is BlackMeteor or RedEyesSoul) ||
+                own.hand.Count(c => c.code == BlackMeteor) > 1;
+            if (!reserve || !HasMaterial(duel, player, code => code == BlackDragon)) return null;
+            return search << 16 | 5;
+        }
+
+        private static bool HasMaterial(DuelSession duel, byte player, Func<uint, bool> matches) =>
+            duel.Players[player].hand.Any(card => matches(CardDatabase.GetDeckPrintingKey(card.code))) ||
+            duel.HasCardInDeck(player, info => matches(CardDatabase.GetDeckPrintingKey(info.code)));
+
+        internal static int? InsightChoice(DuelSession duel, DuelPrompt prompt)
+        {
+            const ulong send = 504, add = 506;
+            byte player = prompt.playerId;
+            if (prompt.messageType != YgoConstants.MSG_SELECT_CARD || prompt.min != 1 || prompt.max != 1 ||
+                prompt.SelectionHint is not (send or add) || duel.OwnCharacter(player) != Fubuki ||
+                duel.SelectionChainLink is not { code: Insight, negated: false } link || link.triggerPlayer != player ||
+                duel.TurnPlayer != player || duel.CurrentPhase != YgoConstants.PHASE_MAIN1 ||
+                duel.HasResolvedDrollThisTurn || duel.SummonedMonstersThisTurn(player) != 0) return null;
+
+            var own = duel.Players[player];
+            if (!own.extra.Any(c => c.code == MeteorBlack) || own.hand.Any(c => c.code == RedEyesFusion) ||
+                own.mzone.Any(c => c != null)) return null;
+            if (!HasMaterial(duel, player, code => code == BlackDragon)) return null;
+            int Find(uint id, uint location) => prompt.candidates.FindIndex(item => item.controller == player &&
+                item.code == id && item.location == location);
+
+            // The search and its cost are two separate engine prompts. Save one level 6
+            // Dragon and the Black Dragon for the Fusion, even if both are in hand.
+            bool spare = HasMaterial(duel, player, code => code is MeteorDragon or RedEyesMeteor);
+            if (prompt.SelectionHint == send)
+            {
+                if (duel.CountOwnDeckCopies(player, RedEyesFusion) == 0) return null;
+                // Preserve the hand where an equivalent deck copy is also offered.
+                int deck = Find(BlackMeteor, YgoConstants.LOCATION_DECK);
+                int hand = Find(BlackMeteor, YgoConstants.LOCATION_HAND);
+                int meteors = prompt.candidates.Count(item => item.controller == player && item.code == BlackMeteor &&
+                    item.location is YgoConstants.LOCATION_DECK or YgoConstants.LOCATION_HAND);
+                if (spare || meteors >= 2)
+                {
+                    if (deck >= 0) return deck;
+                    if (hand >= 0) return hand;
+                }
+                int soul = Find(RedEyesSoul, YgoConstants.LOCATION_DECK);
+                return soul >= 0 && (spare || meteors > 0) ? soul : null;
+            }
+            int search = Find(RedEyesFusion, YgoConstants.LOCATION_DECK);
+            return search >= 0 && (spare || HasMaterial(duel, player, code => code == BlackMeteor)) ? search : null;
+        }
+
         private static bool HasAdvancedDark(DuelSession duel) => duel.Players.Any(side =>
             side.szone[YgoConstants.FIELD_ZONE_SEQUENCE] is { code: 12644061, IsFaceUp: true, effectsDisabled: false });
 
@@ -105,7 +193,7 @@ namespace YGOPortable.AI
                     return own.mzone.Any(c => Active(c) && c.code == 60461804) &&
                         own.grave.Any(c => c.code is 9411399 or 16605586);
                 case Fubuki:
-                    return own.mzone.Any(c => Active(c) && c.code is 30086349 or 45349196 or 21140872) &&
+                    return own.mzone.Any(c => Active(c) && c.code is MeteorBlack or 45349196 or 21140872) &&
                         own.grave.Any(c => CardDatabase.GetDeckPrintingKey(c.code) == 74677422);
                 case Antinomy:
                     return own.mzone.Any(c => Active(c) && c.code == 97836203) ||

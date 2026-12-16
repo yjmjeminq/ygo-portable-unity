@@ -977,6 +977,10 @@ namespace YGOPortable.AI
                 if (_baitAction is int bait) return bait;
             }
 
+            if (Difficulty == AIDifficulty.Master && UsesTacticalRules && _comboSearch?.HasVerifiedWin != true &&
+                DuelistPlan.PrepareOpening(session, prompt, CanUse) is int preparation)
+                return preparation;
+
             if (Difficulty == AIDifficulty.Master && _comboSearch?.HasVerifiedWin != true &&
                 SignatureTurnPlan.ChooseReadyOpening(session, prompt, (command, item) =>
                     CanUseMainAction(session, prompt, planLinks, command, item, projected: _comboProjection)) is int opening)
@@ -1724,7 +1728,8 @@ namespace YGOPortable.AI
                 return PackIndexList(new[] { combatTarget });
             uint effect = SelectionEffect(s, p);
             if (UsesTacticalRules && Difficulty == AIDifficulty.Master &&
-                (SignatureTurnPlan.ChooseCrystalMill(s, p, effect) ?? SignatureTurnPlan.ChooseCrystalSetup(s, p) ??
+                (DuelistPlan.InsightChoice(s, p) ?? SignatureTurnPlan.ChooseCrystalMill(s, p, effect) ??
+                 SignatureTurnPlan.ChooseCrystalSetup(s, p) ??
                  (_usedLearnedRecovery ? LinkComboPolicy.MiningChoice(s, p, effect) : null)) is int setup)
                 return PackIndexList(new[] { setup });
             if (UsesTacticalRules && ChooseCyberDragonDuplicationCopies(s, p) is int[] duplicated)

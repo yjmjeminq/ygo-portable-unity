@@ -1257,7 +1257,8 @@ namespace YGOPortable.AI
             state = 0;
             alternatives = Array.Empty<int>();
             if (duel.SelectionChainLink is { } source && source.triggerPlayer == prompt.playerId &&
-                (SignatureTurnPlan.ChooseCrystalSetup(duel, prompt).HasValue ||
+                (DuelistPlan.InsightChoice(duel, prompt).HasValue ||
+                 SignatureTurnPlan.ChooseCrystalSetup(duel, prompt).HasValue ||
                  DuelTactics.IsGxFieldCost(source.code, prompt.SelectionHint) ||
                  prompt.SelectionHint is DuelTactics.Release or 509 && DuelAiPolicy.IsRitualSpell(source.code) &&
                     duel.Players[prompt.playerId].mzone.Any(DuelAiPolicy.IsEstablishedRitualAce))) return false;
