@@ -1,4 +1,51 @@
 {
+  "typeAndButtons": {
+    "taskId": "type-and-buttons-20261216",
+    "stage": "Korean menu, deck and duel controls",
+    "status": "Installed Windows x64. Prior player backed up under Logs/TypeAndButtons20261216/Final/Windows-before. Xcode source export with a Mac rebuild script. No mobile installation.",
+    "codeRevisions": [
+      "07e0664",
+      "81efdd3"
+    ],
+    "baseline": "c8be11f",
+    "lastPassedVerification": "Four layouts and eight states, 1339 characters across 14887 cards plus test symbols at two weights. Duel, opponent and deck checks on 07e0664. Four Play Mode games across revisions, final 50162 had 107 requests and zero retries. Final Windows tour captured seven scenes with identical QA and release gameplay DLLs. Xcode, 190 common inputs and 28 required ZIP files checked.",
+    "nextRun": "python -B -X utf8 Tools/check_free_duel_play.py --decks 50011 50162 --player-first --check-deck-editor --check-summon-modes --output ('Logs/MenuPlay-' + (Get-Date -Format yyyyMMdd-HHmmss))",
+    "evidence": [
+      "qa/screenshots/type-and-buttons-20261216/",
+      "qa/metrics/type-and-buttons-20261216/",
+      "qa/recordings/type-and-buttons-20261216/",
+      "Logs/TypeAndButtons20261216/Final/",
+      "Builds/iOS/TypeAndButtons-20261216/README.txt"
+    ],
+    "blockers": [
+      "Bundled iOS library lacks 4 of 26 native symbols. Run bash RebuildEngine.command on Mac before linking. iPhone and Android hardware checks remain open.",
+      "Automatic review blocked removal of the two intermediate previews. Only these disposable outputs were compressed in place."
+    ],
+    "changedFiles": [
+      "AUTOMATION_STATE.json",
+      "Assets/Fonts/Resources/StoryFonts/Pretendard-Medium.ttf.meta",
+      "Assets/Fonts/Resources/StoryFonts/Pretendard-SemiBold.ttf.meta",
+      "Assets/Scripts/Editor/MenuStyleCheck.cs",
+      "Assets/Scripts/Editor/MenuStyleCheck.cs.meta",
+      "Assets/Scripts/UI/DeckEditorStyle.cs",
+      "Assets/Scripts/UI/DeckEditorWorkspace.cs",
+      "Assets/Scripts/UI/DuelFieldUI.cs",
+      "Assets/Scripts/UI/DuelMenuArt.cs",
+      "Assets/Scripts/UI/DuelMenuArt.cs.meta",
+      "Assets/Scripts/UI/DuelPromptModals.cs",
+      "Assets/Scripts/UI/DuelStyle.cs",
+      "Assets/Scripts/UI/DuelUiChrome.cs",
+      "Assets/Scripts/UI/DuelUiKit.cs",
+      "Assets/Scripts/UI/GameAppController.cs",
+      "Assets/Scripts/UI/OpponentSelectUI.cs",
+      "Assets/Scripts/UI/TitleAndMenuUI.cs",
+      "Assets/Scripts/UI/UiEntranceMotion.cs",
+      "DESIGN_GUIDE.md",
+      "ISSUES.md",
+      "PLAN.md",
+      "QA_REPORT.md"
+    ]
+  },
   "duelLab": {
     "taskId": "duel-lab-20261216",
     "stage": "Free Duel strategy, loss analysis, deck editor and duelist effects",

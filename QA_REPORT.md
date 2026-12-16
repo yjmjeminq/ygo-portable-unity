@@ -1,5 +1,24 @@
 # GX UI 검수
 
+## 2026-12-16 글꼴과 버튼
+
+Unity 6000.3.27f1과 Windows x64 D3D11에서 검수했다. 로컬 근거는 `Logs/TypeAndButtons20261216/`과 `qa` 아래의 `type-and-buttons-20261216` 폴더에 있다. 원격 저장소에는 소스와 재현 절차를 남겼다.
+
+### 글자와 입력
+
+- `MenuStyleCheck.Run`은 1600×900, 1766×815, 1200×900, 1280×720에서 타이틀, 메뉴, 누름, 포커스, 설정, 상대 목록, 대전 준비, 선후공 결정 8개 상태를 각각 그렸다. 검색 취소 시점, 43% 음량의 음소거 및 복원, 설정 종료 후 원래 선택으로 돌아가기, 코인 취소를 검사했다.
+- 모바일 화면은 1766×815 안에 좌우 110px와 하단 41px를 두고 실제 안전 영역 처리 코드에 주입했다. 스크롤 내부와 비활성 버튼을 제외한 최소 높이는 타이틀 98.3px, 메인 93.4px, 설정 88.0px, 상대 89.9px, 대전 준비 89.8px, 코인 취소 95.6px였다. [측정값](qa/metrics/type-and-buttons-20261216/controls.json)은 물리적인 iPhone 터치 크기를 보장하지 않는다.
+- 14,887개 카드의 이름·설명과 시범 기호를 합쳐 공백·제어 문자 제외 1,339종을 두 굵기에서 각각 20px로 요청했다. Noto Sans KR 대체 글꼴을 포함해 문자 정보 조회 실패는 0건이었다. 카드별 모든 줄바꿈과 플랫폼별 출력은 전수 검수하지 않았다.
+- [수정 전](qa/screenshots/type-and-buttons-20261216/before-text-scale-1600.png)에는 포커스가 1.035배 확대되면서 글자가 흐려졌다. [수정 후](qa/screenshots/type-and-buttons-20261216/win-02_main_menu.png)에는 바탕만 확대한다. 눌림과 포커스 모두 글자의 로컬 배율이 1인지 검사했다. 상태 비교용 이미지는 `qa/recordings/type-and-buttons-20261216/fixed-*`에 있다.
+
+### 동작과 실행본
+
+- `07e0664`에서 듀얼 입력 전체 검사(ScriptErrors=0), 상대 선택과 선후공 결정, 덱 편집 검사가 통과했다. [상세 로그 발췌](qa/metrics/type-and-buttons-20261216/unity-regression.json)에 결과를 구분했다. 최종 `81efdd3`은 버튼과 동작 코드 두 파일 및 검사를 수정했고 4개 해상도, Play Mode, Windows 플레이어에서 다시 확인했다.
+- [Play Mode 기록](qa/metrics/type-and-buttons-20261216/release.json)은 격리 프로필에서 수정 중 두 판, `07e0664` 한 판, 최종판 한 판이다. 각 대전은 플레이어 선공으로 4턴에 끝났다. 재시도는 모두 0건이다. 최종판 50162에서 요청 107개를 처리했다. 덱 목록·연관 카드·저장과 재개·진단·테스트 드로우·소환 방식·일시 정지·결과와 턴 복기를 함께 확인했다. 승률 평가에는 사용하지 않는다.
+- Windows 배포본과 격리 검사용 실행본은 모두 빌드 경고 0건이며 게임 로직 DLL의 SHA-256이 같다. 별도 저장 프로필에서 타이틀부터 [설정](qa/screenshots/type-and-buttons-20261216/win-02_settings.png), 상대 선택, [덱 편집](qa/screenshots/type-and-buttons-20261216/win-04b_deck_workspace.png), 듀얼까지 7장면을 실행했다. 이전 설치본에만 있는 파일은 0개였다. 검증한 빌드를 `Builds/Windows`에 적용했고 이전 실행본은 `Logs/TypeAndButtons20261216/Final/Windows-before`에 보관했다. 작업 중 생성된 `Logs/TypeAndButtons20261216/Windows-release`와 `Xcode-preview`는 자동 승인 검토에서 삭제가 차단되어 NTFS로 압축했다. 두 임시 폴더는 총 약 1.79GiB를 사용한다.
+- `Builds/iOS/TypeAndButtons-20261216/Xcode`를 내보냈다. [iOS 대조](qa/metrics/type-and-buttons-20261216/ios-checked.json)에서 공통 입력 190개와 기존 `Builds/iOS/DuelLab-20261216/CardData.zip`의 필수 데이터 28개 해시가 일치했다. 가로 양방향, 파일 공유 설정과 IL2CPP 포함을 확인했다.
+- [iOS 엔진 확인](qa/metrics/type-and-buttons-20261216/abi-ios.json)에서 동봉된 정적 라이브러리에 필요한 함수 26개 중 4개가 빠졌다. 현재 소스는 모두 제공한다. 재빌드 스크립트 구문과 고정 리비전에 적용할 패치 11개를 확인했다. Mac에서 엔진을 다시 빌드하고 Xcode 링크, 서명, 설치와 iPhone 실기기 성능을 검증해야 한다. Android 실기기도 미검증이다.
+
 ## 2026-12-16 상대 전략, 덱 진단, 듀얼 복기와 에이스 연출
 
 ### 실제 플레이와 기능 검사

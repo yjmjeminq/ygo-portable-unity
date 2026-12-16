@@ -1,5 +1,16 @@
 # 프리 듀얼과 상대 AI 작업 계획
 
+## 2026-12-16 글꼴과 버튼
+
+- 공용 글자와 버튼, 타이틀, 메인 메뉴, 설정, 상대 목록, 대전 준비, 선후공 결정, 덱 편집, 듀얼 설명창을 정리했다. 주요 변경은 `07e0664`, 선택 상태의 글자 선명도 수정은 `81efdd3`이다. [디자인 원칙](DESIGN_GUIDE.md)과 [검증 기록](QA_REPORT.md)을 참고한다.
+- Windows 실행본과 iOS Xcode 프로젝트를 갱신했다. iOS 카드 팩은 기존 검증본을 공유한다. Mac에서 `Builds/iOS/TypeAndButtons-20261216/RebuildEngine.command`를 실행해 네이티브 엔진을 빌드한 뒤 실기기에서 노치, 소프트 키보드, 설정 가져오기, 덱 편집과 긴 효과문을 확인한다.
+- 같은 화면을 재검사하려면 Unity 편집기에서 프로젝트를 닫은 뒤 프로젝트 루트의 PowerShell에서 다음 명령을 사용한다. 검사용 프로필은 출력 폴더 아래 새로 만든다.
+
+```powershell
+$env:YGO_MENU_SHOTS = Join-Path (Get-Location).Path "Logs/MenuCheck-$(Get-Date -Format yyyyMMdd-HHmmss)"
+& 'C:/Program Files/Unity/Hub/Editor/6000.3.27f1/Editor/Unity.exe' -batchmode -quit -force-d3d11 -projectPath (Get-Location).Path -executeMethod YGOPortable.Editor.MenuStyleCheck.Run -logFile "$env:YGO_MENU_SHOTS.log"
+```
+
 ## 2026-12-16 프리 듀얼 AI와 덱 연습
 
 - 상대의 공개 카드와 아직 유효한 공개 패 정보로 전개를 추정한다. [17명 전술표](NPC_DECKS.md)에 캐릭터별 선호와 에이스 연출의 적용 범위를 기록했다. GX·5D’s 시대 제한과 플레이어 덱은 변경하지 않았다.
