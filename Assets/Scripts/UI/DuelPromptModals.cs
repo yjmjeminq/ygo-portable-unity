@@ -126,6 +126,7 @@ namespace YGOPortable.UI
         private Image _resTitleRule;
         private Text _resHeadline;
         private Text _resStats;
+        private DuelRecapPanel _review;
         private Button _rematchButton;
         private Action _resRematch;
         private Action _resOppSel;
@@ -357,7 +358,7 @@ namespace YGOPortable.UI
             else if (IsZoneViewerOpen)
                 HandleZonePad(frame);
             else if (ResultRoot.activeSelf)
-                HandlePadScope(ResultRoot.transform, frame, _rematchButton, TriggerMenu);
+                HandlePadScope(ResultRoot.transform, frame, _review.Showing ? _review.Toggle : _rematchButton, TriggerMenu);
             else if (IsPromptOpen && !IsShowingField && !IsFieldCardSelection)
                 HandlePadScope(ModalRoot.transform, frame, PreferredPromptControl(), OnModalCloseClicked,
                     _chainPrompt ? _chainEffectScroll : _modalBody.GetComponentInChildren<ScrollRect>());
@@ -473,6 +474,7 @@ namespace YGOPortable.UI
             if (ResultRoot == null) return;
             bool restoreFocus = FocusIsInside(ResultRoot);
             ResultRoot.SetActive(false);
+            _review.Bind(null, null, false);
             if (restoreFocus) SetFocus(null);
         }
 
@@ -766,6 +768,11 @@ namespace YGOPortable.UI
         public void TriggerRematch()
         {
             if (ResultRoot == null || !ResultRoot.activeSelf) return;
+            if (_review.Showing)
+            {
+                SetFocus(_review.Toggle.gameObject);
+                return;
+            }
             DuelAudio.PlayClick();
             HideResult();
             _resRematch?.Invoke();
@@ -775,6 +782,12 @@ namespace YGOPortable.UI
         {
             if (ResultRoot == null || !ResultRoot.activeSelf) return;
             DuelAudio.PlayClick();
+            if (_review.Showing)
+            {
+                _review.Switch();
+                SetFocus(_review.Toggle.gameObject);
+                return;
+            }
             HideResult();
             _resMenu?.Invoke();
         }
@@ -2604,22 +2617,24 @@ namespace YGOPortable.UI
             RpgUiStyle.Panel(DuelUiKit.CreateRect("ResultFrame", dim, new Vector2(.165f, .135f), new Vector2(.835f, .842f),
                 Vector2.zero, Vector2.zero), gold: true);
 
-            var crown = DuelUiKit.CreateRect("WinnerCrown", dim, new Vector2(.448f, .685f), new Vector2(.552f, .825f),
+            var summary = DuelUiKit.FillRect("ResultSummary", dim);
+            var crown = DuelUiKit.CreateRect("WinnerCrown", summary, new Vector2(.448f, .685f), new Vector2(.552f, .825f),
                 Vector2.zero, Vector2.zero);
             _resCrown = DuelUiKit.AddImage(crown.gameObject, DuelVisualAssets.WinnerCrown, Color.white, true, false);
-            var hero = DuelUiKit.CreateRect("ResultTitle", dim, new Vector2(.17f, .485f), new Vector2(.83f, .698f),
+            var hero = DuelUiKit.CreateRect("ResultTitle", summary, new Vector2(.17f, .485f), new Vector2(.83f, .698f),
                 Vector2.zero, Vector2.zero);
             _resTitleArt = DuelUiKit.AddImage(hero.gameObject, null, Color.white, true, false);
             _resHeadline = DuelUiKit.AddFittedText(DuelUiKit.FillRect("Headline", hero), "Value", "", 87, 29,
                 TextAnchor.MiddleCenter, Color.white, FontStyle.Bold);
             DuelStyle.Shadow(_resHeadline, 2f);
-            var rule = DuelUiKit.CreateRect("TitleRule", dim, new Vector2(.25f, .477f), new Vector2(.75f, .477f),
+            var rule = DuelUiKit.CreateRect("TitleRule", summary, new Vector2(.25f, .477f), new Vector2(.75f, .477f),
                 Vector2.zero, new Vector2(0f, 1f));
             _resTitleRule = DuelUiKit.AddImage(rule.gameObject, DuelUiKit.WhiteSprite, DuelStyle.Gold, false, false);
-            _resStats = DuelUiKit.AddFittedText(DuelUiKit.CreateRect("Summary", dim, new Vector2(.19f, .34f),
+            _resStats = DuelUiKit.AddFittedText(DuelUiKit.CreateRect("Summary", summary, new Vector2(.19f, .34f),
                 new Vector2(.81f, .469f), Vector2.zero, Vector2.zero), "Value", "", 18, 11,
                 TextAnchor.MiddleCenter, DuelUiKit.TextPrimary, FontStyle.Bold);
             DuelStyle.Shadow(_resStats);
+            _review = new DuelRecapPanel(dim, summary.gameObject);
             var r1 = DuelUiKit.CreateRect("Rematch", dim, new Vector2(.22f, .169f), new Vector2(.397f, .234f), Vector2.zero, Vector2.zero);
             _rematchButton = DuelUiKit.CreateRpgButton(r1, "B", "재대결", () => { HideResult(); _resRematch?.Invoke(); }, 20, primary: true);
 
@@ -2631,6 +2646,8 @@ namespace YGOPortable.UI
 
             ResultRoot.SetActive(false);
         }
+
+        internal void PrepareReview(DuelRecap recap, DuelSession duel, bool won) => _review.Bind(recap, duel, won);
 
         public void ShowResult(bool playerWon, bool isDraw, OpponentCharacter opp, int turns, int myLp, int oppLp,
             Action onRematch, Action onOppSelect, Action onMenu, string rewardText = "")
@@ -2659,7 +2676,7 @@ namespace YGOPortable.UI
             ResultRoot.transform.SetAsLastSibling();
             ResultRoot.SetActive(true);
             CardAnimationManager.Instance?.BringToFront();
-            PrepareFocusControls(ResultRoot.transform, TriggerMenu);
+            PrepareFocusControls(ResultRoot.transform, TriggerMenu, includeInactive: true);
             SetFocus(_rematchButton.gameObject);
             UiEntranceMotion.Play(ResultRoot, duration: .22f);
         }
@@ -2734,9 +2751,9 @@ namespace YGOPortable.UI
         private static DuelPromptSelection SelectionHandler(Selectable control) =>
             control.GetComponent<DuelPromptSelection>() ?? control.gameObject.AddComponent<DuelPromptSelection>();
 
-        private static void PrepareFocusControls(Transform parent, Action onCancel)
+        private static void PrepareFocusControls(Transform parent, Action onCancel, bool includeInactive = false)
         {
-            foreach (var control in parent.GetComponentsInChildren<Selectable>())
+            foreach (var control in parent.GetComponentsInChildren<Selectable>(includeInactive))
             {
                 var palette = control.colors;
                 palette.selectedColor = palette.highlightedColor;

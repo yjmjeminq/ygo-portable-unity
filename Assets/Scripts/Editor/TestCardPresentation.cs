@@ -605,6 +605,54 @@ namespace YGOPortable.Editor
             while (fallback.MoveNext()) { }
             Require(landings == 2, "The summon without artwork did not complete.");
             animator.Clear();
+
+            // A teammate's cinematic must not use up this separate ace's first-only cue.
+            animator.SummonMode = SummonPlayback.First;
+            animator.OpponentSignature = DuelistSignature.Bind(new OpponentCharacter { id = 16, name = "Test" },
+                new PresetDeckInfo { charId = 16, sigCard = withoutPortrait }, 0);
+            var readout = new CardMoveReadoutSnapshot(withoutPortrait, null, () => (from.Size, to.Size, true, true))
+            {
+                DestinationCard = new LiveCardState { controller = 0, code = withoutPortrait, position = YgoConstants.POS_FACEUP_ATTACK }
+            };
+            for (int pass = 0; pass < 2; pass++)
+            {
+                animator.StageFieldArrival(new CardFlight(Masquerena, from, to, true, false, new DeckCardAppearance()),
+                    CardMotion.SpecialSummon, 0, YgoConstants.LOCATION_MZONE, 0, null, null, () => landings++,
+                    () => { }, wideCutIn: true);
+                animator.StageFieldArrival(new CardFlight(withoutPortrait, from, to, true, false),
+                    CardMotion.SpecialSummon, 0, YgoConstants.LOCATION_MZONE, 1, readout, null, () => landings++,
+                    () => { }, wideCutIn: true);
+                animator.CompleteFieldArrivals();
+                bool sawCue = false, sawPortrait = false;
+                void Finish(IEnumerator part)
+                {
+                    if (part.GetType().GetField("apply", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public) != null)
+                    {
+                        TestCardPresentation.SampleAnimation(part)(1);
+                        return;
+                    }
+                    while (part.MoveNext())
+                    {
+                        var art = animator.GetComponentInChildren<DuelCutInCinematic>();
+                        sawCue |= animator.GetComponentInChildren<DuelistEntrance>() != null;
+                        if (part.Current is IEnumerator nested) Finish(nested);
+                        else if (art != null && !sawPortrait)
+                        {
+                            sawPortrait = true;
+                            ExecuteEvents.Execute(art.gameObject, new PointerEventData(EventSystem.current)
+                                { button = PointerEventData.InputButton.Left }, ExecuteEvents.pointerDownHandler);
+                        }
+                        else throw new InvalidOperationException("Unexpected group summon segment " + part.GetType());
+                    }
+                }
+                while (queue.Count != 0) Finish(queue.Dequeue());
+                Require(sawCue == (pass == 0) && sawPortrait == (pass == 0) && landings == 4 + 2 * pass &&
+                    animator.GetComponentInChildren<DuelistEntrance>() == null,
+                    $"Grouped signature mismatch on pass {pass}: cue={sawCue}, portrait={sawPortrait}, landed={landings}.");
+            }
+            animator.Clear();
+            animator.SummonMode = SummonPlayback.Full;
+            Debug.Log("[VERIFY GROUP ACE] Separate portrait, ace cue, repeat and landing passed.");
             Debug.Log("[VERIFY WIDE CUT-IN] Queued Masquerena, 16:9 portrait, Link stats, click skip, landing and no-art fallback passed.");
         }
 

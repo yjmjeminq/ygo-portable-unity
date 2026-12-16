@@ -26,6 +26,10 @@ namespace YGOPortable.UI
         private bool _skip;
         private bool _paused;
         private SummonStage _gate;
+        private DuelistEntrance _entrance;
+
+        internal void SetDuelist(DuelistSignature signature) =>
+            _entrance = DuelistEntrance.Create(_stage, signature, portrait: true);
 
         internal void SetSummonStage(DuelEffectKind kind, int units, uint markers)
         {
@@ -133,6 +137,7 @@ namespace YGOPortable.UI
             float reveal = Mathf.InverseLerp(SlideStart, LandingStart, elapsed);
             float enter = 1f - Mathf.Pow(1f - reveal, 3f);
             float leave = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(LandingStart, Duration, elapsed));
+            if (_entrance != null) _entrance.Pose(elapsed / Duration);
             _dim.color = new Color(0f, 0f, 0f, .75f * fadeIn * (1f - leave));
             _letterbox.alpha = fadeIn * (1f - leave);
             _picture.alpha = enter * (1f - leave);

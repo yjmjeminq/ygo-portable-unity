@@ -40,6 +40,7 @@ namespace YGOPortable.UI
         private const string PersonalReplayPreference = "ygo.personal-duel-recording.v1";
         internal bool PersonalReplayEnabled { get; private set; }
         private LocalDuelReplayRecorder _personalReplay;
+        private DuelRecap _duelRecap;
 
         private TitleAndMenuUI _titleAndMenu;
         private OpponentSelectUI _oppSelect;
@@ -480,6 +481,7 @@ namespace YGOPortable.UI
                     CancelAiPlanning();
                     _session.Dispose();
                     _session = null;
+                    _duelRecap = null;
                     _shownHumanPrompt = null;
                 }
             }
@@ -722,6 +724,7 @@ namespace YGOPortable.UI
 
             ShowScreen(AppScreen.Duel);
             _session.PreparePlayerIndices(playerGoesFirst);
+            _duelRecap = isCampaignMatch ? null : new DuelRecap(_session, oppDeck.sigCard);
             _session.OnCardsShuffled += DuelAudio.PlayShuffle;
             _duelField.BindSession(_session, oppChar, oppDeck);
             if (isStoryDuel && _storyMode.IsGxRpg)
@@ -973,6 +976,7 @@ namespace YGOPortable.UI
                             ? $"듀얼 보상 +{reward:N0} DP  ·  보유 {CollectionProgress.Balance:N0} DP"
                             : error;
                     }
+                    _modals.PrepareReview(_duelRecap, _session, won);
                     _modals.ShowResult(
                         won, draw, _activeOppChar, _session.TurnNumber,
                         Mathf.Max(0, _session.Players[_session.HumanPlayerIndex].lp),

@@ -202,6 +202,7 @@ namespace YGOPortable.Editor
             VerifyRecoveryPolicyBoundary();
             VerifyIncludedImsetyRecovery();
             VerifyDuelistPlans();
+            VerifyDuelRecap();
             VerifyNativeCharacterTie();
             Debug.Log("[VERIFY AI TACTICS] Ash conservation, Baronne bait, summon budget, revealed sweeper and chain ordering passed. Retry=0");
         }
@@ -989,6 +990,47 @@ namespace YGOPortable.Editor
                 "Judai's chosen opening did not resolve as a valid HERO search.");
         }
 
+        private static void VerifyDuelRecap()
+        {
+            using var duel = new DuelSession();
+            duel.PreparePlayerIndices(false);
+            var review = new UI.DuelRecap(duel, 79856792);
+            Require(review.Focus(false) == -1, "An empty duel has no review turn.");
+            review.Begin(1, 0);
+            var turn = review.Turns.Single();
+            var move = new CardMoveEvent { code = 79856792, fromLoc = YgoConstants.LOCATION_HAND,
+                toCon = 0, toLoc = YgoConstants.LOCATION_MZONE, toPos = YgoConstants.POS_FACEDOWN_DEFENSE };
+            review.Move(move);
+            Require(!turn.MyTurn && turn.Rival.Highlight == 0, "A hidden ace leaked into the recap.");
+            move.fromLoc = YgoConstants.LOCATION_MZONE;
+            move.fromPos = move.toPos;
+            move.toPos = YgoConstants.POS_FACEUP_ATTACK;
+            review.Move(move);
+            move.fromPos = move.toPos;
+            move.toPos = YgoConstants.POS_FACEUP_DEFENSE;
+            review.Move(move);
+            move.fromCon = 1;
+            move.fromPos = YgoConstants.POS_FACEDOWN_DEFENSE;
+            review.Move(move);
+            Require(turn.Rival.Arrivals == 1 && turn.Rival.Ace, "Face-up attack changes or transfers counted as new arrivals.");
+            move.fromLoc = YgoConstants.LOCATION_HAND;
+            move.fromCon = 0;
+            move.code = GeminiElf;
+            review.Move(move);
+            Require(turn.Rival.Ace && turn.Rival.Highlight == 79856792 && turn.Rival.Arrivals == 2,
+                "Public ace was displaced or assigned to the wrong side.");
+            turn.Mine.Life(-2000, LifePointChangeKind.Payment);
+            turn.Mine.Life(-4000, LifePointChangeKind.Adjustment);
+            turn.Mine.Life(500, LifePointChangeKind.Recovery);
+            turn.Rival.Life(-500, LifePointChangeKind.EffectDamage);
+            review.Begin(2, 1);
+            review.Turns[1].Mine.Life(-800, LifePointChangeKind.BattleDamage);
+            Require(turn.Mine.Damage == 0 && turn.Mine.Cost == 2000 && turn.Mine.Heal == 500 &&
+                turn.Rival.Effect == 500 && review.Turns[1].Mine.Battle == 800 && review.Turns[1].MyTurn &&
+                review.Focus(false) == 1 && review.Focus(true) == 0, "Review confused costs, healing, damage or seats.");
+            Debug.Log("[MATCHUP] Turn review keeps public aces, separates LP costs and selects the losing seat.");
+        }
+
         private static void VerifyDuelistPlans()
         {
             using var duel = new DuelSession();
@@ -1071,6 +1113,10 @@ namespace YGOPortable.Editor
             Require(Established() && DuelistPlan.Prefers(duel, 0, 71620241), "Johann did not recognize a supported swarm.");
             own.szone[0] = FieldMonster(71620241);
             Require(!Established(), "Repeated Beast names were counted twice.");
+            own.mzone[2] = FieldMonster(79856792, 2);
+            Require(!Established(), "Ultimate Crystal counted as a third Crystal Beast name.");
+            own.mzone[2] = FieldMonster(69937550, 2);
+            Require(Established(), "A regular Crystal Beast did not complete the three-name follow-up.");
             Assign(143);
             own.mzone[0] = FieldMonster(1861629);
             Require(!Established(), "A lone Code Talker with no follow-up earned a preference.");

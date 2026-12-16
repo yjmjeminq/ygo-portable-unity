@@ -11,7 +11,7 @@ namespace YGOPortable.AI
         private const int Johann = 120, Edo = 109, Fubuki = 111, Antinomy = 3, Sherry = 32;
         private const int Playmaker = 143, BlueMaiden = 181;
         private const ushort Hero = 0x8, Blackwing = 0x33, Infernity = 0xb, TechGenus = 0x27;
-        private const ushort Crystal = 0x34, Marincess = 0x12b, CodeTalker = 0x101;
+        private const ushort CrystalBeast = 0x1034, Marincess = 0x12b, CodeTalker = 0x101;
 
         private static bool BelongsTo(LiveCardState card, ushort set) =>
             CardDatabase.Get(card.code) is CardInfo info && DuelDeckStrategy.IsArchetype(info, set);
@@ -97,7 +97,7 @@ namespace YGOPortable.AI
                     // Advanced Beasts that are about to be lost with their field spell.
                     bool supportedBeasts = HasAdvancedDark(end);
                     bool Beast(LiveCardState c) => c?.IsFaceUp == true && CardDatabase.Get(c.code) is { IsMonster: true } info &&
-                        DuelDeckStrategy.IsArchetype(info, Crystal) && (supportedBeasts || !DuelDeckStrategy.IsArchetype(info, 0x5034));
+                        DuelDeckStrategy.IsArchetype(info, CrystalBeast) && (supportedBeasts || !DuelDeckStrategy.IsArchetype(info, 0x5034));
                     return own.mzone.Any(c => Active(c) && Beast(c)) &&
                         own.mzone.Concat(own.szone).Where(Beast).Select(c => CardDatabase.GetDeckPrintingKey(c.code))
                             .Distinct().Take(3).Count() == 3;

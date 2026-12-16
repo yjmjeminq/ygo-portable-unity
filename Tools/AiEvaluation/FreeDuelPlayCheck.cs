@@ -137,7 +137,8 @@ namespace YGOPortable.Editor
                     var animator = CardAnimationManager.Instance;
                     if (_app.SummonMode == SummonPlayback.Brief &&
                         (animator.GetComponentInChildren<SummonStage>() != null ||
-                         animator.GetComponentInChildren<DuelCutInCinematic>() != null))
+                         animator.GetComponentInChildren<DuelCutInCinematic>() != null ||
+                         animator.GetComponentInChildren<DuelistEntrance>() != null))
                         throw new InvalidOperationException("Unexpected full-screen summon in brief mode.");
                     if (CaptureSummons) CheckSummon(_match);
                     return;
@@ -149,6 +150,7 @@ namespace YGOPortable.Editor
                     if (_captureResultAt == 0) _captureResultAt = now + 1;
                     if (now < _captureResultAt) return;
                     Capture("result");
+                    CheckTurnReview();
                     Debug.Log($"[FREE PLAY] completed turns={_match.TurnNumber} winner={_match.Winner} " +
                         $"npc={_match.AiPlayerIndex} prompts={_npcPrompts} playerInputs={_playerInputs} " +
                         $"peakBoard={_peakBoard} retries={_match.RetryCount}.");
@@ -195,6 +197,66 @@ namespace YGOPortable.Editor
             catch (Exception error) { Debug.LogException(error); Finish(1); }
         }
 
+        private static void Press(Button button)
+        {
+            if (button == null || !button.isActiveAndEnabled || !button.IsInteractable())
+                throw new InvalidOperationException("Missing or disabled button " + button?.transform.parent.name);
+            Canvas.ForceUpdateCanvases();
+            var rect = (RectTransform)button.transform;
+            var pointer = new PointerEventData(EventSystem.current)
+                { position = RectTransformUtility.WorldToScreenPoint(null, rect.TransformPoint(rect.rect.center)) };
+            var hits = new System.Collections.Generic.List<RaycastResult>();
+            EventSystem.current.RaycastAll(pointer, hits);
+            if (hits.Count == 0 || hits[0].gameObject.GetComponentInParent<Button>() != button)
+                throw new InvalidOperationException("Covered " + button.transform.parent.name +
+                    " at " + pointer.position + " hits=" + string.Join(",", hits.Select(h => h.gameObject.name)));
+            ExecuteEvents.Execute(button.gameObject, pointer, ExecuteEvents.pointerClickHandler);
+        }
+
+        private static void CheckTurnReview()
+        {
+            var root = Field<DuelPromptModals>("_modals").ResultRoot.transform;
+            Button At(string path) => root.Find(path + "/B").GetComponent<Button>();
+            var summary = root.Find("ResultSummary").gameObject;
+            var review = root.Find("TurnReview").gameObject;
+            if (!summary.activeSelf || review.activeSelf) throw new InvalidOperationException("Wrong default result view.");
+            Press(At("Review"));
+            if (!review.activeInHierarchy || summary.activeSelf) throw new InvalidOperationException("Missing turn recap.");
+            Text Label(string key) => root.Find("TurnReview/" + key + "/Text").GetComponent<Text>();
+            string title = Label("Turn").text;
+            if (!title.Contains("/ " + _match.TurnNumber + "턴") || Label("Advice").text.Length < 5)
+                throw new InvalidOperationException("Missing turn or public advice.");
+            Capture("turn-review");
+            Capture("turn-review-phone", 1766, 815);
+            if (_match.TurnNumber > 1)
+            {
+                var previous = At("TurnReview/Previous");
+                var next = At("TurnReview/Next");
+                bool back = previous.IsInteractable();
+                var input = EventSystem.current;
+                input.SetSelectedGameObject((back ? previous : next).gameObject);
+                Press(back ? previous : next);
+                if (Label("Turn").text == title) throw new InvalidOperationException("Did not change the review turn.");
+                Capture("turn-review-other");
+                input.SetSelectedGameObject((back ? next : previous).gameObject);
+                Press(back ? next : previous);
+                if (!previous.IsInteractable() && input.currentSelectedGameObject != next.gameObject ||
+                    !next.IsInteractable() && input.currentSelectedGameObject != previous.gameObject)
+                    throw new InvalidOperationException("Review lost focus at a turn boundary.");
+                if (Label("Turn").text != title) throw new InvalidOperationException("Did not return to the highlight.");
+            }
+            EventSystem.current.SetSelectedGameObject(null);
+            Field<DuelPromptModals>("_modals").TriggerRematch();
+            if (!review.activeInHierarchy || EventSystem.current.currentSelectedGameObject != At("Review").gameObject)
+                throw new InvalidOperationException("Unfocused submit restarted the duel.");
+            Press(At("Review"));
+            if (!summary.activeInHierarchy || review.activeSelf) throw new InvalidOperationException("Result not restored.");
+            Press(At("Review"));
+            Field<DuelPromptModals>("_modals").TriggerMenu();
+            if (!summary.activeInHierarchy || review.activeSelf) throw new InvalidOperationException("Back left the duel.");
+            Debug.Log("[FREE PLAY] Turn review, adjacent turns and return passed.");
+        }
+
         // This prelude runs only under an isolated QA profile. Both runs have the same native
         // opening, choices and placements. The normal Free Duel below still uses its real decks.
         private static System.Collections.IEnumerator VerifyDeckEditor()
@@ -204,21 +266,6 @@ namespace YGOPortable.Editor
             var root = editor.Root.transform;
             T Member<T>(string key) => (T)typeof(DeckEditorUI).GetField(key, Private).GetValue(editor);
             Button At(string path) => root.Find("Editor/" + path + "/Button").GetComponent<Button>();
-            void Press(Button button)
-            {
-                if (button == null || !button.isActiveAndEnabled || !button.IsInteractable())
-                    throw new InvalidOperationException("Missing or disabled button " + button?.transform.parent.name);
-                Canvas.ForceUpdateCanvases();
-                var rect = (RectTransform)button.transform;
-                var pointer = new PointerEventData(EventSystem.current)
-                    { position = RectTransformUtility.WorldToScreenPoint(null, rect.TransformPoint(rect.rect.center)) };
-                var hits = new System.Collections.Generic.List<RaycastResult>();
-                EventSystem.current.RaycastAll(pointer, hits);
-                if (hits.Count == 0 || hits[0].gameObject.GetComponentInParent<Button>() != button)
-                    throw new InvalidOperationException("Covered " + button.transform.parent.name +
-                        " at " + pointer.position + " hits=" + string.Join(",", hits.Select(h => h.gameObject.name)));
-                ExecuteEvents.Execute(button.gameObject, pointer, ExecuteEvents.pointerClickHandler);
-            }
             _app.ShowScreen(AppScreen.MainMenu);
             _next += .65;
             yield return null;
@@ -542,6 +589,16 @@ namespace YGOPortable.Editor
 
         private static void CheckSummon(DuelSession match, string prefix = "")
         {
+            var entrance = CardAnimationManager.Instance.GetComponentInChildren<DuelistEntrance>();
+            if (entrance != null && entrance.Progress is > .24f and < .82f)
+            {
+                string pilotFrame = $"pilot-{entrance.Character}-" + (entrance.Progress < .56f ? "charge" : "reveal");
+                if (CapturedSummons.Add(pilotFrame))
+                {
+                    Capture(pilotFrame);
+                    Debug.Log($"[SUMMON LIVE] {pilotFrame} turn={match.TurnNumber} player={match.TurnPlayer}.");
+                }
+            }
             var stage = UnityEngine.Object.FindFirstObjectByType<SummonStage>();
             if (stage == null)
             {

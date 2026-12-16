@@ -147,6 +147,7 @@ namespace YGOPortable.UI
         private readonly HashSet<(bool Opponent, uint Code)> _featuredSummons = new();
         private readonly HashSet<(bool Opponent, uint Code)> _shownSummons = new();
         internal SummonPlayback SummonMode { get; set; }
+        internal DuelistSignature OpponentSignature { get; set; }
         private RectTransform _layer;
         private uint _previousChainCode;
         private int _previousChainNumber;
@@ -265,6 +266,7 @@ namespace YGOPortable.UI
             _refreshAfterFieldArrivals = null;
             _cards.Clear();
             _featuredSummons.Clear();
+            OpponentSignature = default;
             _shownSummons.Clear();
             _previousChainCode = 0;
             _previousChainNumber = 0;
@@ -737,7 +739,7 @@ namespace YGOPortable.UI
                 if (returning || move.Flight.EndsFaceDown || !IsSummonMotion(move.Motion)) continue;
                 bool portrait = (!move.WideCutIn || SupportsWideCutIn(move.Motion)) && HasSummonPortrait(move.Flight);
                 // Register every member even if one shared Pendulum cut-in is already playing.
-                if (portrait || IsSpecialEditionLanding(move.Flight) ||
+                if (portrait || IsSpecialEditionLanding(move.Flight) || OpponentSignature.Matches(move.Flight, move.Readout?.DestinationCard) ||
                     move.Motion is CardMotion.PendulumSummon or CardMotion.ExtraDeckSummon)
                     move.Brief = UseBriefSummon(move.Flight);
                 if (move.Brief || !move.WideCutIn || !portrait) continue;
@@ -810,8 +812,18 @@ namespace YGOPortable.UI
             bool revealedReturn = false;
             bool burst = false;
             float duration = gate != null ? SummonStage.ChargeSeconds / SummonStage.Burst : travel;
+            DuelistEntrance groupEntrance = null;
+            if (!returning)
+                foreach (var move in moves)
+                    if (!move.Brief && IsSummonMotion(move.Motion) && !cinematicArrivals.Contains(move) &&
+                        OpponentSignature.Matches(move.Flight, move.Readout?.DestinationCard))
+                    {
+                        groupEntrance = DuelistEntrance.Create(_layer, OpponentSignature);
+                        break;
+                    }
             yield return Animate(duration, progress =>
             {
+                if (groupEntrance != null) groupEntrance.Pose(progress);
                 if (gate != null)
                 {
                     gate.Pose(progress, Paused);
@@ -850,6 +862,7 @@ namespace YGOPortable.UI
                 refresh();
             }, gate);
             if (gate != null) RemoveTransient(gate.gameObject);
+            if (groupEntrance != null) RemoveTransient(groupEntrance.gameObject);
 
             for (int i = 0; i < moves.Count; i++)
             {
@@ -1311,7 +1324,8 @@ namespace YGOPortable.UI
             bool summons = IsSummonMotion(motion);
             bool hasPortrait = summons && (!wideCutIn || SupportsWideCutIn(motion)) && HasSummonPortrait(flight);
             bool overframe = !wideCutIn && summons && (IsSpecialEditionLanding(flight) || (hasPortrait && flight.Appearance?.overframe != false));
-            bool featured = hasPortrait || !wideCutIn && summons && TakeFeaturedSummon(flight);
+            bool featured = hasPortrait || summons && (OpponentSignature.Matches(flight, readout?.DestinationCard) ||
+                !wideCutIn && TakeFeaturedSummon(flight));
             bool showcase = !flight.EndsFaceDown && (extraSummon || featured || overframe);
             bool brief = (showcase || summons && IsSpecialEditionLanding(flight)) && UseBriefSummon(flight);
             bool reveal = showcase && !brief;
@@ -1419,7 +1433,9 @@ namespace YGOPortable.UI
             if (portrait == null) return null;
             var card = new DuelCardReadout(CardDatabase.Get(flight.Code), live);
             var (_, accent, method) = SummonEffect(flight.Code, motion);
-            return DuelCutInCinematic.Create(_layer, flight.Code, portrait, card, method, accent, flight.To.Angle > 45f);
+            var cinematic = DuelCutInCinematic.Create(_layer, flight.Code, portrait, card, method, accent, flight.To.Angle > 45f);
+            if (OpponentSignature.Matches(flight, live)) cinematic.SetDuelist(OpponentSignature);
+            return cinematic;
         }
 
         private IEnumerator PlayWideCutIn(DuelCutInCinematic cinematic, CompositeCardView proxy, CardFlight flight, CardMotion motion, LiveCardState live, int signatureUnits)
@@ -1629,6 +1645,7 @@ namespace YGOPortable.UI
             var nameCenter = center - new Vector2(portrait != null ? view.x * .083f : 0f,
                 view.y * (portrait != null || gateMethod ? .31f : .24f));
             var (name, stats) = SummonPlate(flight, title, nameCenter, live, gateMethod ? accent : null);
+            var entrance = OpponentSignature.Matches(flight, live) ? DuelistEntrance.Create(_layer, OpponentSignature, portrait != null) : null;
             var nameRect = (RectTransform)name.transform;
             var statsRect = (RectTransform)stats.transform;
             Vector2 statsCenter = statsRect.anchoredPosition;
@@ -1648,6 +1665,7 @@ namespace YGOPortable.UI
             float entry = stage != null ? .39f : compact ? .26f : signature ? .36f : .28f;
             yield return Animate(rise + entry, progress =>
             {
+                if (entrance != null) entrance.Pose(.56f * progress);
                 float elapsed = progress * (rise + entry);
                 float t = Mathf.InverseLerp(rise, rise + entry, elapsed);
                 if (stage != null)
@@ -1685,6 +1703,7 @@ namespace YGOPortable.UI
             }, stage);
             yield return Animate(stage != null ? .45f : !compact && (featured || overframe) ? .29f : .18f, t =>
             {
+                if (entrance != null) entrance.Pose(.56f + t * .25f);
                 if (stage != null) stage.Pose(.78f + t * .10f, Paused);
                 effect.Seek(.54f + t * .22f);
                 stats.alpha = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.04f, .67f, t));
@@ -1707,6 +1726,7 @@ namespace YGOPortable.UI
             var last = new CardFlight(flight.Code, reveal, flight.To, false, flight.EndsFaceDown, flight.Appearance);
             yield return Animate(.22f, t =>
             {
+                if (entrance != null) entrance.Pose(.81f + t * .19f);
                 if (stage != null) stage.Pose(.88f + t * .12f, Paused);
                 ApplyFlight(proxy, last, t, compact ? 10f : 23f, live, layoutHeight: layoutHeight);
                 proxy.SetRarityHighlight(.25f * (1f - t));
@@ -1728,6 +1748,7 @@ namespace YGOPortable.UI
                 }
             }, stage);
             if (stage != null) RemoveTransient(stage.gameObject);
+            if (entrance != null) RemoveTransient(entrance.gameObject);
             RemoveTransient(background.gameObject);
             RemoveTransient(effect.gameObject);
             RemoveTransient(name.gameObject);

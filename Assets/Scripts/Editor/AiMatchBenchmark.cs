@@ -232,6 +232,8 @@ namespace YGOPortable.Editor
             public int slowestOrdinaryTurn, slowestOrdinaryMessage, slowestOrdinaryPhase, slowestOrdinaryStep;
             public bool reachedMain, methodAvailable, methodReached, aceReached;
             public bool signatureMonsterReached;
+            // Per match, not prompt counts. A direct opportunity can be declined for a better line.
+            public bool aceSummonOffered, aceSummonChosen, endedWithAceAvailable;
             public bool planTimingAvailable;
             public bool ordinaryTimingSeparated;
             public uint method;
@@ -1425,6 +1427,10 @@ namespace YGOPortable.Editor
             using var duel = new DuelSession(recordPlanningReplay: true);
             AttachDevelopmentAudit(duel, result.sides, developmentTargets);
             StartFixture(duel, matchup, seed, first, second);
+            var signatures = new[] { CardDatabase.GetDeckPrintingKey(presets[0].sigCard),
+                                     CardDatabase.GetDeckPrintingKey(presets[1].sigCard) };
+            bool IsSignature(int seat, uint code) => code != 0 && signatures[seat] != 0 &&
+                (code == presets[seat].sigCard || CardDatabase.GetDeckPrintingKey(code) == signatures[seat]);
             for (int player = 0; player < 2; player++)
             {
                 result.sides[player].initial = duel.Players[player].hand.Select(card => card.code).ToArray();
@@ -1452,7 +1458,7 @@ namespace YGOPortable.Editor
                 if (auditFieldCosts) TrackFieldCost(move);
                 if (move.toCon < 2 && move.toLoc == YgoConstants.LOCATION_MZONE &&
                     move.fromLoc != YgoConstants.LOCATION_MZONE && (move.toPos & YgoConstants.POS_FACEUP) != 0 &&
-                    move.code == presets[move.toCon].sigCard)
+                    IsSignature(move.toCon, move.code))
                     result.sides[move.toCon].signatureMonsterReached = true;
                 if (lastAttack is { } attack && move.fromCon != attack.Player && move.fromLoc == YgoConstants.LOCATION_MZONE &&
                     move.toLoc != YgoConstants.LOCATION_MZONE && (move.reason & YgoConstants.REASON_BATTLE) != 0)
@@ -1689,6 +1695,14 @@ namespace YGOPortable.Editor
 
                 if (prompt.messageType == YgoConstants.MSG_SELECT_IDLECMD)
                 {
+                    if (player == turnPlayer)
+                    {
+                        bool Ace(SelectableCardItem item) => item.controller == player && IsSignature(player, item.code);
+                        bool offered = prompt.summonable.Any(Ace) || prompt.spSummonable.Any(Ace);
+                        side.aceSummonOffered |= offered;
+                        side.aceSummonChosen |= (command & 0xffff) is 0 or 1 && card != null && Ace(card);
+                        side.endedWithAceAvailable |= offered && command == 7 && prompt.canEp;
+                    }
                     if (player == turnPlayer && command == 7 && prompt.canEp)
                     {
                         var options = NativeDevelopmentOptions(prompt);
@@ -2088,7 +2102,7 @@ namespace YGOPortable.Editor
             {
                 var side = result.sides[move.toCon];
                 side.methodReached |= side.method != 0 && (move.summonType & YgoConstants.SUMMON_METHOD_MASK) == side.method;
-                side.aceReached |= move.code == presets[move.toCon].sigCard;
+                side.aceReached |= IsSignature(move.toCon, move.code);
             }
 
             void Failure(int player, string kind, string detail, int? turn = null)

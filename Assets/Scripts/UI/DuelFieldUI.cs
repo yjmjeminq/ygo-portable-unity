@@ -373,6 +373,8 @@ namespace YGOPortable.UI
             Canvas.ForceUpdateCanvases();
             Refresh();
             var animator = CardAnimationManager.Instance;
+            if (animator != null)
+                animator.OpponentSignature = DuelistSignature.Bind(opponent, opponentDeck, session.AiPlayerIndex);
             if (session.NativePtr == IntPtr.Zero && animator != null)
                 animator.QueueDuelStart(animator.GetPoint(_boardRect, new Vector2(0.5f, 0.53f)));
         }
