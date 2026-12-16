@@ -155,6 +155,7 @@ namespace YGOPortable.Editor
             VerifyInterruptedRestart();
             VerifyEndAgainstMultipleAttackers();
             VerifyAdvancedCrystalBeasts();
+            VerifyEmptyFieldSpells();
             VerifyRecoveryPolicyBoundary();
             VerifyIncludedImsetyRecovery();
             VerifyDuelistPlans();
@@ -1156,6 +1157,9 @@ namespace YGOPortable.Editor
             prompt.activatable.Add(new SelectableCardItem { code = 12644061, location = YgoConstants.LOCATION_HAND });
             Require(!SignatureTurnPlan.CanSearchAdvancedDark(duel, prompt, eagle),
                 "Cobalt Eagle paid the last summonable body for a redundant Field Spell.");
+            prompt.summonable.Add(new SelectableCardItem { code = 71620241, location = YgoConstants.LOCATION_HAND, sequence = 1 });
+            Require(!SignatureTurnPlan.CanSearchAdvancedDark(duel, prompt, eagle),
+                "Having a second summonable monster made Eagle waste itself on a duplicate Field Spell.");
             eagle.description++;
             Require(SignatureTurnPlan.CanSearchAdvancedDark(duel, prompt, eagle), "Eagle's recovery effect was blocked.");
             prompt.activatable.Clear();
@@ -1166,6 +1170,35 @@ namespace YGOPortable.Editor
             Require(!SignatureTurnPlan.CanNormalSummonCrystal(duel, 71620241) &&
                 SignatureTurnPlan.CanNormalSummonCrystal(duel, GeminiElf),
                 "The missing Field Spell check did not distinguish Advanced Crystal Beasts.");
+            duel.CurrentChain.Add(new ChainLinkInfo { code = 79571449, triggerPlayer = 0 });
+            var discard = new DuelPrompt { messageType = YgoConstants.MSG_SELECT_CARD,
+                SelectionHint = DuelTactics.Discard, min = 2, max = 2 };
+            foreach (uint id in new uint[] { 79407975, 72843899, 72843899, 79856792, 87259933 })
+                discard.candidates.Add(new SelectableCardItem { code = id, location = YgoConstants.LOCATION_HAND });
+            Require(SignatureTurnPlan.ChooseCrystalDiscards(duel, discard)?.SequenceEqual(new[] { 0, 1 }) == true,
+                "Charity failed to keep a live trap and one Ultimate Crystal.");
+            discard.candidates.RemoveAt(3);
+            Require(SignatureTurnPlan.ChooseCrystalDiscards(duel, discard) == null,
+                "The last Ultimate Crystal was treated as a spare.");
+            discard.candidates.Add(new SelectableCardItem { code = 5611760, location = YgoConstants.LOCATION_HAND });
+            Require(SignatureTurnPlan.ChooseCrystalDiscards(duel, discard)?.SequenceEqual(new[] { 4, 1 }) == true,
+                "Charity missed the graveyard search.");
+            duel.CurrentChain.Clear();
+
+            duel.CurrentChain.Add(new ChainLinkInfo { code = 9334391, triggerPlayer = 0 });
+            own.hand.Add(new LiveCardState { code = 45236142 });
+            own.hand.Add(new LiveCardState { code = 71620241 });
+            var setup = new DuelPrompt { messageType = YgoConstants.MSG_SELECT_CARD, SelectionHint = 527, min = 1, max = 1 };
+            setup.candidates.Add(new SelectableCardItem { code = 83575471, location = YgoConstants.LOCATION_DECK });
+            setup.candidates.Add(new SelectableCardItem { code = 36795102, location = YgoConstants.LOCATION_DECK });
+            Require(SignatureTurnPlan.ChooseCrystalSetup(duel, setup) == 0, "Bond failed to prepare Ruby for Pegasus.");
+            duel.Players[1].szone[1] = new LiveCardState { position = YgoConstants.POS_FACEDOWN_DEFENSE };
+            Require(SignatureTurnPlan.ChooseCrystalSetup(duel, setup) == 1, "Bond left no backup if Eagle gets stopped.");
+            own.hand.Add(new LiveCardState { code = 12644061 });
+            Require(SignatureTurnPlan.ChooseCrystalSetup(duel, setup) == 0, "The backup displaced Ruby with the field already in hand.");
+            duel.Players[1].szone[1] = null;
+            own.hand.Clear();
+            duel.CurrentChain.Clear();
             var dark = new LiveCardState { code = 12644061, position = YgoConstants.POS_FACEDOWN_DEFENSE };
             duel.Players[1].szone[YgoConstants.FIELD_ZONE_SEQUENCE] = dark;
             Require(!SignatureTurnPlan.CanNormalSummonCrystal(duel, 71620241), "A hidden Field Spell enabled Pegasus.");
@@ -1178,6 +1211,88 @@ namespace YGOPortable.Editor
             own.hand.Add(new LiveCardState { code = 71620241 });
             Require(SignatureTurnPlan.CanUseBridgeSearch(own, prompt, bridge),
                 "The Bridge search was blocked despite a spare Advanced Crystal Beast.");
+
+            prompt.activatable.Clear();
+            prompt.activatable.Add(new SelectableCardItem { code = 83575471, location = YgoConstants.LOCATION_SZONE });
+            own.szone[0] = new LiveCardState { code = 83575471, position = YgoConstants.POS_FACEUP_ATTACK };
+            Require(SignatureTurnPlan.ChooseCrystalAction(duel, prompt, (_, _) => true) == (1 << 16),
+                "Ruby was spent before Pegasus could load another beast.");
+            own.szone[1] = new LiveCardState { code = 72843899, position = YgoConstants.POS_FACEUP_ATTACK };
+            prompt.activatable.Add(new SelectableCardItem { code = 95326659, location = YgoConstants.LOCATION_HAND });
+            Require(SignatureTurnPlan.ChooseCrystalAction(duel, prompt, (_, _) => true) == ((1 << 16) | 5) &&
+                SignatureTurnPlan.ChooseCrystalAction(duel, prompt, (_, _) => false) == null,
+                "The Crystal Beacon window or a tactical restriction was ignored.");
+            prompt.activatable.RemoveAt(1);
+            prompt.summonable.Clear();
+            Require(SignatureTurnPlan.ChooseCrystalAction(duel, prompt, (_, _) => true) == 5,
+                "Ruby did not summon the prepared board.");
+
+            duel.CurrentChain.Add(new ChainLinkInfo { code = 71620241, triggerPlayer = 0 });
+            var placement = new DuelPrompt { messageType = YgoConstants.MSG_SELECT_CARD, SelectionHint = 527, min = 1, max = 1 };
+            placement.candidates.Add(new SelectableCardItem { code = 71620241, location = YgoConstants.LOCATION_DECK });
+            placement.candidates.Add(new SelectableCardItem { code = 72843899, location = YgoConstants.LOCATION_DECK });
+            var enemy = duel.Players[1].mzone[0] = new LiveCardState { attack = 3000, position = YgoConstants.POS_FACEDOWN_DEFENSE };
+            Require(SignatureTurnPlan.ChooseCrystalSetup(duel, placement) == null, "A hidden attacker influenced the choice of a second Tiger.");
+            enemy.position = YgoConstants.POS_FACEUP_ATTACK;
+            Require(SignatureTurnPlan.ChooseCrystalSetup(duel, placement) == 1, "A public 3000 ATK threat did not change the choice.");
+            duel.CurrentChain.Clear();
+            var reveal = new DuelPrompt { messageType = YgoConstants.MSG_SELECT_YESNO,
+                promptDesc = (ulong)SignatureTurnPlan.Awakening << 20 };
+            var master = TacticalAI.CreateMasterOpponent(null, null);
+            Require(Read(master.ComputeResponse(duel, reveal)) == 0, "Awakening unnecessarily revealed a card and locked out the combined effect.");
+            var modes = new DuelPrompt { messageType = YgoConstants.MSG_SELECT_OPTION };
+            modes.options.Add((12877076UL << 20) | 1);
+            modes.options.Add((12877076UL << 20) | 2);
+            own.hand.Add(new LiveCardState { code = 9334391 });
+            Require(SignatureTurnPlan.ChooseAwakeningMode(duel, modes) == 1, "Awakening searched for an existing Bond.");
+            modes.options.Insert(0, (12877076UL << 20) | 3);
+            Require(SignatureTurnPlan.ChooseAwakeningMode(duel, modes) == 0, "Awakening missed the combined option.");
+            var extra = new DuelPrompt { messageType = YgoConstants.MSG_SELECT_YESNO,
+                promptDesc = (83575471UL << 20) | 1 };
+            enemy.code = DuelTactics.VolcanicEmperor;
+            own.lp = 400;
+            Require(Read(master.ComputeResponse(duel, extra)) == 0,
+                "Ruby agreed to a second summon with lethal burn pending.");
+            enemy.effectsDisabled = true;
+            Require(Read(master.ComputeResponse(duel, extra)) == 1, "A disabled Emperor stopped a safe swarm.");
+        }
+
+        private static void VerifyEmptyFieldSpells()
+        {
+            using var duel = new DuelSession();
+            typeof(DuelSession).GetProperty(nameof(DuelSession.CurrentPhase)).SetValue(duel, YgoConstants.PHASE_MAIN2);
+            typeof(DuelSession).GetProperty(nameof(DuelSession.TurnPlayer)).SetValue(duel, 0);
+            var own = duel.Players[0];
+            own.lp = 900;
+            own.deckCount = 19;
+            own.hand.Add(new LiveCardState { code = 45906428 });
+            own.grave.Add(new LiveCardState { code = 89943723 });
+            own.grave.Add(new LiveCardState { code = 40044918 });
+            duel.Players[1].mzone[0] = new LiveCardState { code = 80666118, controller = 1, attack = 3000,
+                position = YgoConstants.POS_FACEUP_ATTACK };
+            var prompt = new DuelPrompt { messageType = YgoConstants.MSG_SELECT_IDLECMD, canEp = true };
+            prompt.activatable.Add(new SelectableCardItem { code = 16169772, location = YgoConstants.LOCATION_HAND });
+            Require(DuelTactics.ChooseEmptyFieldPlay(duel, prompt, (_, _) => true) == null,
+                "An unaffordable Instant Contact was selected.");
+            prompt.activatable.Add(new SelectableCardItem { code = 45906428, location = YgoConstants.LOCATION_HAND });
+            Require(DuelTactics.ChooseEmptyFieldPlay(duel, prompt, (_, _) => false) == null &&
+                DuelTactics.ChooseEmptyFieldPlay(duel, prompt, (_, _) => true) == ((1 << 16) | 5),
+                "The empty-field rescue missed a Fusion or bypassed a tactical veto.");
+            var master = TacticalAI.CreateMasterOpponent(null, null);
+            Require(Read(master.ComputeComboResponse(duel, prompt, 7)) == ((1 << 16) | 5) &&
+                Read(master.ComputeComboResponse(duel, prompt, 7)) == 7,
+                "The end command skipped a graveyard Fusion or retried the same rescue.");
+
+            prompt.activatable.Clear();
+            prompt.activatable.Add(new SelectableCardItem { code = 34010534, location = YgoConstants.LOCATION_HAND });
+            Require(DuelTactics.ChooseEmptyFieldPlay(duel, prompt, (_, _) => true) == null,
+                "Optimization was spent without a Cyberse normal summon.");
+            own.hand.Add(new LiveCardState { code = 36211150 });
+            Require(DuelTactics.ChooseEmptyFieldPlay(duel, prompt, (_, _) => true) == 5,
+                "Optimization was not used to recover a Cyberse normal summon.");
+            own.mzone[0] = FieldMonster(GeminiElf);
+            Require(DuelTactics.ChooseEmptyFieldPlay(duel, prompt, (_, _) => true) == null,
+                "The empty-field recovery fired on an occupied field.");
         }
 
         private static void VerifyInterruptedRestart()

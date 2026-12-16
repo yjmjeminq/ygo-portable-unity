@@ -246,6 +246,11 @@ namespace YGOPortable.AI
                     return BitConverter.GetBytes(accept);
 
                 case YgoConstants.MSG_SELECT_YESNO:
+                    // Awakening asks whether to reveal a hand card only when a public Ultimate
+                    // Crystal already covers its cost. Decline to retain the combined option.
+                    if (UsesTacticalRules && Difficulty == AIDifficulty.Master && session.RetryCount == 0 &&
+                        prompt.promptDesc == (ulong)SignatureTurnPlan.Awakening << 20)
+                        return BitConverter.GetBytes(0);
                     if (IsBrandedInRedFusion(prompt) && session.SelectionChainLink is { code: DuelCombat.BrandedInRed } branded &&
                         branded.triggerPlayer == prompt.playerId && !CanApproveFieldInvestment(session, prompt, 1, DuelCombat.BrandedInRed))
                         return BitConverter.GetBytes(0);
@@ -264,7 +269,9 @@ namespace YGOPortable.AI
                     return BitConverter.GetBytes(prompt.IsDirectAttackChoice && _plannedAttackTargetSequence != uint.MaxValue ? 0 : 1);
 
                 case YgoConstants.MSG_SELECT_OPTION:
-                    return BitConverter.GetBytes(DddTurnPlan.ChooseOption(session, prompt) ??
+                    return BitConverter.GetBytes((UsesTacticalRules && Difficulty == AIDifficulty.Master && session.RetryCount == 0
+                        ? SignatureTurnPlan.ChooseAwakeningMode(session, prompt) : null) ??
+                        DddTurnPlan.ChooseOption(session, prompt) ??
                         (UsesTacticalRules ? DuelTactics.ChooseOption(session, prompt) : null) ?? 0);
 
                 case YgoConstants.MSG_ANNOUNCE_NUMBER:
@@ -975,6 +982,10 @@ namespace YGOPortable.AI
                     CanUseMainAction(session, prompt, planLinks, command, item, projected: _comboProjection)) is int opening)
                 return opening;
 
+            if (Difficulty == AIDifficulty.Master && UsesTacticalRules &&
+                SignatureTurnPlan.ChooseCrystalAction(session, prompt, CanUse) is int crystalSetup)
+                return crystalSetup;
+
             if (SignatureTurnPlan.ChooseMonarchOpening(session, prompt, CanUse) is int tributeSetup)
                 return tributeSetup;
 
@@ -1138,6 +1149,16 @@ namespace YGOPortable.AI
             {
                 _comboSearch?.ClearPreparedLine();
                 return EncodeIdleAction(session, prompt, 1, machinex);
+            }
+            if (allowStabilization && !_comboProjection && UsesTacticalRules && Difficulty == AIDifficulty.Master &&
+                _actionsThisTurn < 48 && DuelTactics.ChooseEmptyFieldPlay(session, prompt,
+                    (command, item) => CanUseMainAction(session, prompt, PlanLinks(session, prompt), command, item),
+                    continuousOnly: _usedLearnedRecovery) is int comeback)
+            {
+                // A continuous spell first enters the field, then issues a separate once-per-turn command.
+                _usedLearnedRecovery = true;
+                _comboSearch?.ClearPreparedLine();
+                return EncodeIdleAction(session, prompt, 5, comeback >> 16);
             }
             if (allowStabilization && !_comboProjection && UsesTacticalRules && Difficulty == AIDifficulty.Master &&
                 _actionsThisTurn < 48 && DuelTactics.ChooseEmergencySet(session, prompt,
@@ -1775,6 +1796,9 @@ namespace YGOPortable.AI
             if (UsesTacticalRules && DuelTactics.ChooseResourceCard(s, p) is int resource)
                 return PackIndexList(new[] { resource });
 
+            if (UsesTacticalRules && Difficulty == AIDifficulty.Master &&
+                SignatureTurnPlan.ChooseCrystalDiscards(s, p) is int[] crystalDiscards)
+                return PackIndexList(crystalDiscards);
             if (UsesTacticalRules && SignatureTurnPlan.ChooseMonarchSetupCards(s, p) is int[] tributeSetup)
                 return PackIndexList(tributeSetup);
 

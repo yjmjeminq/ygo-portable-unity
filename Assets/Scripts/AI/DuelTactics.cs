@@ -1090,6 +1090,9 @@ namespace YGOPortable.AI
 
         internal static int? ChooseResolutionYesNo(DuelSession duel, DuelPrompt prompt)
         {
+            // Ruby already triggered a burn event. Its optional group summon is a second one.
+            if (prompt.promptDesc == ((83575471UL << 20) | 1) &&
+                HasLethalSpecialSummonBurn(duel, prompt.playerId)) return 0;
             if (duel.SelectionChainLink is not { } source || source.triggerPlayer != prompt.playerId)
                 return null;
             if (source.code == GraveSquirmer && prompt.promptDesc == (((ulong)GraveSquirmer << 20) | 2))
@@ -1834,6 +1837,45 @@ namespace YGOPortable.AI
                 best = i;
             }
             return best < 0 ? null : best;
+        }
+
+        // Before passing an empty field, use a legal recovery with no field material cost.
+        // Droll stops a search, but it does not stop a Fusion using the graveyard.
+        internal static int? ChooseEmptyFieldPlay(DuelSession duel, DuelPrompt prompt,
+            Func<int, SelectableCardItem, bool> canUse, bool continuousOnly = false)
+        {
+            const uint optimization = 34010534, contact = 16169772, neos = 89943723;
+            byte player = prompt.playerId;
+            var own = duel.Players[player];
+            if (!prompt.canEp || prompt.activatable.Count == 0 || duel.TurnPlayer != player ||
+                duel.CurrentChain.Count != 0 || own.mzone.Any(c => c != null) ||
+                DuelDeckStrategy.ShouldKeepMainMonsterZoneOpen(duel, player)) return null;
+
+            int selected = -1, best = 0;
+            for (int i = 0; i < prompt.activatable.Count; i++)
+            {
+                var effect = prompt.activatable[i];
+                if (effect.controller != player ||
+                    effect.location is not (YgoConstants.LOCATION_HAND or YgoConstants.LOCATION_SZONE)) continue;
+                bool live = effect.location == YgoConstants.LOCATION_SZONE && effect.sequence < own.szone.Length &&
+                    own.szone[effect.sequence] is { IsFaceUp: true, effectsDisabled: false };
+                if (continuousOnly && !live) continue;
+                int value = effect.code switch
+                {
+                    MiracleFusion when !continuousOnly && own.grave.Count >= 2 && !HasLethalSpecialSummonBurn(duel, player) => 5,
+                    contact when !continuousOnly && own.grave.Any(c => c.code == neos) &&
+                        own.lp > 1000 + duel.Players[1 - player].mzone.Count(c => IsActive(c, VolcanicEmperor)) * 500 => 4,
+                    optimization when prompt.summonable.Count == 0 && own.hand.Any(c =>
+                        CardDatabase.Get(c.code) is { IsMonster: true, level: > 0 and <= 4, race: YgoConstants.RACE_CYBERSE } &&
+                        !ShouldKeepDefenderInHand(c.code)) => 3,
+                    CrimsonGaia when !duel.HasResolvedDrollThisTurn && own.deckCount > 1 => 2,
+                    _ => 0
+                };
+                if (value <= best || !canUse(5, effect)) continue;
+                best = value;
+                selected = i;
+            }
+            return selected >= 0 ? selected << 16 | 5 : null;
         }
 
         // A search that stops before seeing a hidden draw may leave a whole opening hand unused.

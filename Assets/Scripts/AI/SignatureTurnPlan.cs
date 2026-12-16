@@ -614,6 +614,19 @@ namespace YGOPortable.AI
             if (ace == ShiningNeos)
             {
                 var field = duel.Players[player];
+                // Using Miracle Fusion on the live Wingman loses Sunrise. The native tribute
+                // places both materials in the grave while bringing out the searcher first.
+                if (field.mzone.Any(c => c is { code: FlameShoot, IsFaceUp: true, effectsDisabled: false }) &&
+                    field.grave.Any(c => c.code == Neos) && field.extra.Any(c => c.code == Sunrise) &&
+                    field.extra.Any(c => c.code == ShiningNeos) &&
+                    (field.hand.Any(c => c.code == MiracleFusion) ||
+                     !duel.HasResolvedDrollThisTurn && duel.CountOwnDeckCopies(player, MiracleFusion) > 0))
+                {
+                    int tribute = prompt.activatable.FindIndex(c => c.code == FlameShoot && c.controller == player &&
+                        c.location == YgoConstants.LOCATION_MZONE && c.description == (((ulong)FlameShoot << 20) | 1) &&
+                        canUse(Activate, c));
+                    if (tribute >= 0) return tribute << 16 | Activate;
+                }
                 if (!field.mzone.Any(c => c is { code: Stratos, IsFaceUp: true }) ||
                     field.mzone.Any(DuelTactics.IsEstablishedFieldAce) ||
                     !field.hand.Any(c => c.code == Neos) || !field.hand.Any(c => c.code == LiquidSoldier) ||
@@ -865,9 +878,11 @@ namespace YGOPortable.AI
         private const uint BridgeOfTheHeart = 10938846;
         private const uint AdvancedDark = 12644061, CrystalRainbow = 36795102, CobaltEagle = 45236142;
 
+        private static bool IsAdvancedBeast(uint code) =>
+            code is CobaltEagle or AdvancedPegasus or Ruby or 18847598 or Topaz or 19963185 or 46358784;
+
         internal static bool CanNormalSummonCrystal(DuelSession session, uint code) =>
-            code is not (CobaltEagle or 71620241 or 83575471 or 18847598 or 72843899 or 19963185 or 46358784) ||
-            HasAdvancedDark(session);
+            !IsAdvancedBeast(code) || HasAdvancedDark(session);
 
         private static bool HasAdvancedDark(DuelSession session) => session.Players.Any(p =>
             p.szone[YgoConstants.FIELD_ZONE_SEQUENCE] is { IsFaceUp: true, code: AdvancedDark });
@@ -876,13 +891,94 @@ namespace YGOPortable.AI
         {
             // Only the first effect spends Eagle. Its on-field recovery effect is independent.
             if (item.code != CobaltEagle || item.description != (ulong)CobaltEagle << 20) return true;
-            var own = session.Players[prompt.playerId];
-            if (own.mzone.Any(c => c != null && (item.location != YgoConstants.LOCATION_MZONE ||
-                c.sequence != item.sequence))) return true;
-            if (prompt.summonable.Any(c => c.location == YgoConstants.LOCATION_HAND &&
-                (item.location != c.location || item.sequence != c.sequence))) return true;
+            // Having a second summonable beast does not make a second copy of the field live.
             return !HasAdvancedDark(session) && !prompt.activatable.Any(c => c.code == AdvancedDark &&
-                c.controller == prompt.playerId && c.location == YgoConstants.LOCATION_HAND);
+                c.controller == prompt.playerId && c.location is YgoConstants.LOCATION_HAND or YgoConstants.LOCATION_SZONE);
+        }
+
+        internal const uint Awakening = 12877076;
+        private const uint CrystalBond = 9334391, AdvancedPegasus = 71620241;
+        private const uint Ruby = 83575471, Topaz = 72843899, RainbowDragon = 79856792;
+
+        // Early on, keep one Ultimate Crystal for Awakening and leave the traps available.
+        // A duplicate beast is also useful back in the grave for Pegasus to place.
+        internal static int[] ChooseCrystalDiscards(DuelSession session, DuelPrompt prompt)
+        {
+            const uint rainbowDark = 79407975, salvation = 5611760;
+            if (prompt.SelectionHint != DuelTactics.Discard || prompt.min != 2 || prompt.max != 2 ||
+                session.SelectionChainLink is not { negated: false, code: GracefulCharity } source ||
+                source.triggerPlayer != prompt.playerId ||
+                !prompt.candidates.Any(c => IsAdvancedBeast(c.code)) ||
+                prompt.candidates.Any(c => c.controller != prompt.playerId || c.location != YgoConstants.LOCATION_HAND))
+                return null;
+            var own = session.Players[prompt.playerId];
+            if (own.grave.Count + own.szone.Count(c => c != null) + own.mzone.Count(c => c != null) >= 7)
+                return null;
+            var choices = prompt.candidates;
+            int spare = choices.FindIndex(c => c.code == salvation);
+            if (spare < 0 && choices.Count(c => c.code is RainbowDragon or rainbowDark) > 1)
+                spare = choices.FindIndex(c => c.code == rainbowDark);
+            if (spare < 0) return null;
+            int duplicate = choices.FindIndex(c => IsAdvancedBeast(c.code) &&
+                choices.Count(other => other.code == c.code) > 1);
+            return duplicate >= 0 ? new[] { spare, duplicate } : null;
+        }
+
+        // The native option IDs are stable even when an unavailable mode is omitted.
+        internal static int? ChooseAwakeningMode(DuelSession session, DuelPrompt prompt)
+        {
+            if (prompt.options.Count < 2) return null;
+            int Mode(int option) => prompt.options.IndexOf(((ulong)Awakening << 20) | (uint)option);
+            int summon = Mode(2);
+            if (summon < 0 || DuelTactics.HasLethalSpecialSummonBurn(session, prompt.playerId)) return null;
+            int both = Mode(3);
+            if (both >= 0) return both;
+            var own = session.Players[prompt.playerId];
+            bool hasSearch = own.hand.Any(c => c.code is CrystalBond or 63945693);
+            bool incomingAttack = session.TurnPlayer != prompt.playerId &&
+                DuelCombat.VisibleAttackTotal(session.Players[1 - prompt.playerId]) > 0 &&
+                own.mzone.All(c => c == null);
+            // Avoid summoning an Advanced beast before the Field Spell can sustain it.
+            if ((incomingAttack || hasSearch || session.HasResolvedDrollThisTurn) &&
+                (HasAdvancedDark(session) || session.CountOwnDeckCopies(prompt.playerId, CrystalRainbow) > 0))
+                return summon;
+            return null;
+        }
+
+        internal static int? ChooseCrystalAction(DuelSession session, DuelPrompt prompt,
+            Func<int, SelectableCardItem, bool> canUse)
+        {
+            // Pegasus can load a second beast for Ruby. Don't cash Ruby in before that summon.
+            if (!prompt.activatable.Any(c => c.code is Ruby or CrystalBond or CrystalRainbow or AdvancedDark))
+                return null;
+            int ActivateIndex(uint code) => prompt.activatable.FindIndex(c => c.controller == prompt.playerId &&
+                c.code == code && canUse(Activate, c));
+            if (!HasAdvancedDark(session))
+            {
+                int field = ActivateIndex(AdvancedDark);
+                if (field >= 0 &&
+                    (prompt.summonable.Any(c => !CanNormalSummonCrystal(session, c.code)) ||
+                     prompt.activatable.Any(c => c.code is CrystalBond or CrystalRainbow or Ruby)))
+                    return field << 16 | Activate;
+                return null;
+            }
+            int bond = ActivateIndex(CrystalBond);
+            if (bond >= 0) return bond << 16 | Activate;
+            if (!prompt.activatable.Any(c => c.code == Ruby && c.location == YgoConstants.LOCATION_SZONE)) return null;
+            // Beacon requires two beasts in the back row. Ruby would consume that window.
+            int beacon = ActivateIndex(95326659);
+            if (beacon >= 0) return beacon << 16 | Activate;
+            int summon = prompt.summonable.FindIndex(c => c.code == AdvancedPegasus &&
+                c.controller == prompt.playerId && canUse(NormalSummon, c));
+            if (summon >= 0) return summon << 16 | NormalSummon;
+            var own = session.Players[prompt.playerId];
+            if (own.szone.Any(c => c is { IsFaceUp: true, code: Topaz or AdvancedPegasus }) &&
+                own.mzone.Take(5).Count(c => c == null) >= 2)
+            {
+                int ruby = ActivateIndex(Ruby);
+                if (ruby >= 0) return ruby << 16 | Activate;
+            }
+            return null;
         }
 
         internal static bool CanUseBridgeSearch(PlayerFieldSnapshot own, DuelPrompt prompt, SelectableCardItem item)
@@ -908,12 +1004,10 @@ namespace YGOPortable.AI
         // Preserve Crystal Bond's two different names for the hand and the back row.
         internal static int? ChooseCrystalSetup(DuelSession session, DuelPrompt prompt)
         {
-            const uint awakening = 12877076, rainbowBridge = 63945693, bond = 9334391;
-            const uint pegasus = 71620241;
-            const uint ruby = 83575471;
+            const uint rainbowBridge = 63945693, miracle = 11155484, formation = 36328300, beacon = 95326659;
             byte player = prompt.playerId;
             if (prompt.messageType != YgoConstants.MSG_SELECT_CARD || prompt.min != 1 || prompt.max != 1 ||
-                session.SelectionChainLink is not { negated: false, code: awakening or rainbowBridge or bond or pegasus or BridgeOfTheHeart } link ||
+                session.SelectionChainLink is not { negated: false, code: Awakening or rainbowBridge or CrystalBond or AdvancedPegasus or BridgeOfTheHeart or CrystalRainbow or beacon } link ||
                 link.triggerPlayer != player) return null;
 
             var own = session.Players[player];
@@ -922,39 +1016,72 @@ namespace YGOPortable.AI
             {
                 int i = prompt.candidates.FindIndex(c => c.controller == player && c.code == code &&
                     (c.location == YgoConstants.LOCATION_DECK ||
-                     link.code == pegasus && c.location is YgoConstants.LOCATION_GRAVE or YgoConstants.LOCATION_REMOVED));
+                     link.code == AdvancedPegasus && c.location is YgoConstants.LOCATION_GRAVE or YgoConstants.LOCATION_REMOVED));
                 return i >= 0 ? i : null;
             }
+            bool FieldHas(uint code) => own.szone.Any(c => c is { IsFaceUp: true } && c.code == code);
+            bool canBond = !Holds(CrystalBond) &&
+                session.LastActivationTurn(player, CrystalBond, YgoConstants.LOCATION_SZONE) != session.TurnNumber;
             if (link.code == BridgeOfTheHeart)
             {
+                if (prompt.SelectionHint == DuelTactics.AddToHand)
+                {
+                    if (canBond && Find(CrystalBond) is int starter) return starter;
+                    if (!Holds(miracle) && !FieldHas(miracle) && Find(miracle) is int counter) return counter;
+                    return !Holds(formation) ? Find(formation) : null;
+                }
                 if (prompt.SelectionHint != DuelTactics.Destroy || own.mzone.Count(c => c != null) != 1) return null;
                 int spare = prompt.candidates.FindIndex(c => c.controller == player &&
                     c.location is YgoConstants.LOCATION_SZONE or YgoConstants.LOCATION_HAND);
                 return spare >= 0 ? spare : null;
             }
-            if (link.code is awakening or rainbowBridge)
+            if ((link.code is Awakening or rainbowBridge) && prompt.SelectionHint != 509)
             {
-                if (Holds(bond) || session.LastActivationTurn(player, bond, YgoConstants.LOCATION_SZONE) == session.TurnNumber)
-                    return null;
-                if (link.code == awakening && prompt.SelectionHint == ((ulong)awakening << 20 | 4) &&
-                    !Holds(rainbowBridge) && session.CountOwnDeckCopies(player, bond) > 0)
-                    return Find(rainbowBridge);
-                return link.code == rainbowBridge && prompt.SelectionHint == DuelTactics.AddToHand ? Find(bond) : null;
+                if (link.code == Awakening && prompt.SelectionHint == ((ulong)Awakening << 20 | 4))
+                {
+                    if (canBond && !Holds(rainbowBridge) && session.CountOwnDeckCopies(player, CrystalBond) > 0 &&
+                        Find(rainbowBridge) is int bridge) return bridge;
+                    if (!Holds(BridgeOfTheHeart) && !FieldHas(BridgeOfTheHeart)) return Find(BridgeOfTheHeart);
+                }
+                return link.code == rainbowBridge && canBond && prompt.SelectionHint == DuelTactics.AddToHand
+                    ? Find(CrystalBond) : null;
             }
 
-            bool haveDark = Holds(AdvancedDark) || HasAdvancedDark(session);
-            if (link.code == bond && prompt.SelectionHint == DuelTactics.AddToHand)
+            bool active = HasAdvancedDark(session);
+            bool haveDark = active || Holds(AdvancedDark);
+            if (link.code == CrystalRainbow)
+            {
+                if (prompt.SelectionHint == DuelTactics.AddToHand && !Holds(RainbowDragon)) return Find(RainbowDragon);
+                return null; // The beast summoned by this effect has its abilities negated.
+            }
+            if ((link.code is Awakening or beacon) && prompt.SelectionHint == 509)
+            {
+                if (active && (FieldHas(Ruby) || own.mzone.All(c => c == null)) &&
+                    Find(AdvancedPegasus) is int extend) return extend;
+                return Find(CrystalRainbow) ?? (active ? Find(Topaz) : null);
+            }
+            if (link.code == CrystalBond && prompt.SelectionHint == DuelTactics.AddToHand)
             {
                 if (!haveDark && !Holds(CobaltEagle) && session.CountOwnDeckCopies(player, AdvancedDark) > 0 &&
                     Find(CobaltEagle) is int setup) return setup;
-                return !Holds(pegasus) ? Find(pegasus) : null;
+                return !Holds(AdvancedPegasus) ? Find(AdvancedPegasus) : Find(CrystalRainbow);
             }
-            if (prompt.SelectionHint != 527) return null;
-            // Ruby can bring back the other Advanced beasts only with their Field Spell.
-            if (haveDark && (link.code == pegasus || Holds(pegasus)) && Find(ruby) is int swarm)
-                return swarm;
-            if (!Holds(CobaltEagle) && !haveDark && !Holds(pegasus)) return null;
-            return Find(CrystalRainbow) ?? (haveDark ? Find(ruby) : null);
+            if (prompt.SelectionHint != 527 || link.code is not (AdvancedPegasus or CrystalBond)) return null;
+            // An opposing set card may stop Eagle's search. Leave a summon that still works
+            // without a Field Spell, without identifying any of the facedown cards.
+            if (link.code == CrystalBond && !haveDark && Holds(CobaltEagle) &&
+                session.Players[1 - player].szone.Take(5).Any(c => c is { IsFaceUp: false }) &&
+                !FieldHas(CrystalRainbow) && Find(CrystalRainbow) is int insurance) return insurance;
+            if ((haveDark || Holds(CobaltEagle)) && (link.code == AdvancedPegasus || Holds(AdvancedPegasus)))
+            {
+                if (!FieldHas(Ruby) && Find(Ruby) is int swarm) return swarm;
+                // Face-up Ruby brings the chosen beast out with its effects intact. Tiger supplies
+                // an 800-point combat swing against an opposing monster, unlike another Pegasus.
+                if (FieldHas(Ruby) && (!FieldHas(Topaz) || session.Players[1 - player].mzone.Any(c =>
+                    c is { IsFaceUp: true, attack: >= 2600 })) && Find(Topaz) is int boost) return boost;
+            }
+            if (!Holds(CobaltEagle) && !haveDark && !Holds(AdvancedPegasus)) return null;
+            return Find(CrystalRainbow) ?? (haveDark ? Find(Ruby) : null);
         }
 
         internal static int? ChooseCard(DuelSession session, DuelPrompt prompt)

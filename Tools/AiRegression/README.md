@@ -1,5 +1,7 @@
 # Fixed native AI regressions
 
+The Windows engine at `5e02db5` adds the self-destruction substitute fix. Its exact DLL hash is an additional compatible pin. On 2026-12-16 the previous compatible DLL (`416120e5…`) and this DLL (`1919bb4a…`) each passed the same eight cases with equal observations, final states and live response counts. The four independent checks in `python -B NativeEngine/test_field_substitution.py` passed on the new DLL. No deck, script or prefix pin changed.
+
 Run the fixed scenarios through the hidden Unity batch launcher.
 
 ```text
