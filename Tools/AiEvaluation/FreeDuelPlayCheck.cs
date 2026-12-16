@@ -101,12 +101,18 @@ namespace YGOPortable.Editor
                     }
                     if (_playbackTests != null && _playbackTests.MoveNext()) return;
                     var player = _player;
+                    var playback = Environment.GetEnvironmentVariable("YGO_PLAYCHECK_PLAYBACK");
+                    if (Enum.TryParse<SummonPlayback>(playback, true, out var mode) && mode != _app.SummonMode)
+                        _app.SetSummonMode(mode);
                     int id = int.Parse(Environment.GetEnvironmentVariable("YGO_PLAYCHECK_DECK"));
                     var deck = OpponentDeckLevels.FreeDuelRoster.First(d => d.id == id);
                     _app.ShowScreen(AppScreen.MainMenu);
                     bool first = Environment.GetEnvironmentVariable("YGO_PLAYCHECK_FIRST") == "1";
                     _app.StartDuelMatch(DeckRepository.GetCharacter(deck.charId), deck, player, playerGoesFirst: first);
                     _match = Field<DuelSession>("_session");
+                    if (_app.SummonMode != CardAnimationManager.Instance.SummonMode)
+                        throw new InvalidOperationException("Playback setting lost on match launch.");
+                    Debug.Log($"[PLAYBACK] Match {_app.SummonMode}");
                     var ai = Field<TacticalAI>("_ai");
                     if (_match == null || ai?.Difficulty != AIDifficulty.Master || !ai.UsesTrainedPolicy ||
                         _match.AiPlayerIndex != (first ? 1 : 0) ||
@@ -125,6 +131,11 @@ namespace YGOPortable.Editor
                 var field = Field<DuelFieldUI>("_duelField");
                 if (field.IsPresenting)
                 {
+                    var animator = CardAnimationManager.Instance;
+                    if (_app.SummonMode == SummonPlayback.Brief &&
+                        (animator.GetComponentInChildren<SummonStage>() != null ||
+                         animator.GetComponentInChildren<DuelCutInCinematic>() != null))
+                        throw new InvalidOperationException("Unexpected full-screen summon in brief mode.");
                     if (CaptureSummons) CheckSummon(_match);
                     return;
                 }
@@ -353,7 +364,17 @@ namespace YGOPortable.Editor
         private static void CheckSummon(DuelSession match, string prefix = "")
         {
             var stage = UnityEngine.Object.FindFirstObjectByType<SummonStage>();
-            if (stage == null) return;
+            if (stage == null)
+            {
+                if (prefix.Length == 0 && _app.SummonMode != SummonPlayback.Full &&
+                    CardAnimationManager.Instance.GetComponentInChildren<SummonBanner>() is { } plate &&
+                    plate.GetComponentInParent<CanvasGroup>().alpha > .95f && CapturedSummons.Add("brief"))
+                {
+                    Capture("brief", check: plate.rectTransform);
+                    Debug.Log($"[SUMMON LIVE] brief turn={match.TurnNumber} player={match.TurnPlayer}");
+                }
+                return;
+            }
             string frame = stage.Progress switch
             {
                 >= .30f and < .53f => "gate",
@@ -378,44 +399,15 @@ namespace YGOPortable.Editor
 
         private static void Capture(string name, int width = 1600, int height = 900, RectTransform check = null)
         {
-            var canvas = UnityEngine.Object.FindObjectsByType<Canvas>(FindObjectsSortMode.None).First(item => item.isRootCanvas);
-            var camera = new GameObject("QA camera", typeof(Camera)).GetComponent<Camera>();
-            var target = RenderTexture.GetTemporary(width, height, 24);
-            var pixels = new Texture2D(target.width, target.height, TextureFormat.RGB24, false);
-            var previous = RenderTexture.active;
-            var oldCamera = canvas.worldCamera;
-            var mode = canvas.renderMode;
-            try
+            GameAppController.CaptureUiFrame(Path.Combine(Output, name + ".png"), width, height, camera =>
             {
-                camera.targetTexture = target;
-                camera.clearFlags = CameraClearFlags.SolidColor;
-                camera.backgroundColor = Color.black;
-                canvas.worldCamera = camera;
-                canvas.renderMode = RenderMode.ScreenSpaceCamera;
-                Canvas.ForceUpdateCanvases();
-                camera.Render();
-                if (check != null)
-                {
-                    var corners = new Vector3[4];
-                    check.GetWorldCorners(corners);
-                    if (corners.Select(camera.WorldToViewportPoint).Any(p =>
-                            p.x < .01f || p.x > .99f || p.y < .01f || p.y > .99f))
-                        throw new InvalidOperationException("Clipped heading in " + name);
-                }
-                RenderTexture.active = target;
-                pixels.ReadPixels(new Rect(0, 0, target.width, target.height), 0, 0);
-                File.WriteAllBytes(Path.Combine(Output, name + ".png"), pixels.EncodeToPNG());
-            }
-            finally
-            {
-                canvas.renderMode = mode;
-                canvas.worldCamera = oldCamera;
-                RenderTexture.active = previous;
-                camera.targetTexture = null;
-                RenderTexture.ReleaseTemporary(target);
-                UnityEngine.Object.DestroyImmediate(pixels);
-                UnityEngine.Object.DestroyImmediate(camera.gameObject);
-            }
+                if (check == null) return;
+                var corners = new Vector3[4];
+                check.GetWorldCorners(corners);
+                if (corners.Select(camera.WorldToViewportPoint).Any(p =>
+                        p.x < .01f || p.x > .99f || p.y < .01f || p.y > .99f))
+                    throw new InvalidOperationException("Clipped heading in " + name);
+            });
         }
     }
 }

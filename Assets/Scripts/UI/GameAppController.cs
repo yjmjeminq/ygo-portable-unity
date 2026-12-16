@@ -1301,36 +1301,77 @@ namespace YGOPortable.UI
             }
         }
 
+        // Explicitly render the UI when running the QA tour. Reading the desktop backbuffer
+        // can yield the same black image for every screen on a hidden Windows player.
+        internal static void CaptureUiFrame(string path, int width, int height, Action<Camera> inspect = null)
+        {
+            var canvas = FindObjectsByType<Canvas>(FindObjectsSortMode.None).First(item => item.isRootCanvas);
+            var previous = RenderTexture.active;
+            var oldCamera = canvas.worldCamera;
+            var mode = canvas.renderMode;
+            var camera = new GameObject("QA camera", typeof(Camera)).GetComponent<Camera>();
+            camera.enabled = false;
+            var target = RenderTexture.GetTemporary(width, height, 24);
+            Texture2D pixels = null;
+            try
+            {
+                camera.targetTexture = target;
+                camera.clearFlags = CameraClearFlags.SolidColor;
+                camera.backgroundColor = Color.black;
+                canvas.worldCamera = camera;
+                canvas.renderMode = RenderMode.ScreenSpaceCamera;
+                Canvas.ForceUpdateCanvases();
+                camera.Render();
+                inspect?.Invoke(camera);
+                RenderTexture.active = target;
+                pixels = new Texture2D(width, height, TextureFormat.RGB24, false);
+                pixels.ReadPixels(new Rect(0, 0, width, height), 0, 0, false);
+                File.WriteAllBytes(path, pixels.EncodeToPNG());
+            }
+            finally
+            {
+                canvas.renderMode = mode;
+                canvas.worldCamera = oldCamera;
+                RenderTexture.active = previous;
+                camera.targetTexture = null;
+                RenderTexture.ReleaseTemporary(target);
+                if (pixels != null) Destroy(pixels);
+                Destroy(camera.gameObject);
+            }
+        }
+
         private IEnumerator RunUiTourCapture(string outDir)
         {
             Directory.CreateDirectory(outDir);
+            void Capture(string name) => CaptureUiFrame(Path.Combine(outDir, name), Screen.width, Screen.height);
             yield return new WaitForSeconds(0.5f);
-            ScreenCapture.CaptureScreenshot(Path.Combine(outDir, "01_title.png"));
+            Capture("01_title.png");
             yield return new WaitForSeconds(0.3f);
 
             ShowScreen(AppScreen.MainMenu);
             yield return new WaitForSeconds(0.4f);
             if (_screen == AppScreen.StarterSelection)
             {
-                ScreenCapture.CaptureScreenshot(Path.Combine(outDir, "02_starter.png"));
+                Capture("02_starter.png");
+                Application.Quit();
                 yield break;
             }
-            ScreenCapture.CaptureScreenshot(Path.Combine(outDir, "02_main_menu.png"));
+            Capture("02_main_menu.png");
             yield return new WaitForSeconds(0.3f);
             _titleAndMenu.OpenSettings();
             yield return new WaitForSeconds(0.6f);
-            ScreenCapture.CaptureScreenshot(Path.Combine(outDir, "02_settings.png"));
+            Capture("02_settings.png");
             yield return new WaitForSeconds(0.3f);
             _titleAndMenu.CloseSettings();
 
             ShowScreen(AppScreen.OpponentSelect);
             yield return new WaitForSeconds(0.4f);
-            ScreenCapture.CaptureScreenshot(Path.Combine(outDir, "03_opponents.png"));
+            Capture("03_opponents.png");
             yield return new WaitForSeconds(0.3f);
 
             ShowScreen(AppScreen.DeckEditor);
             yield return new WaitForSeconds(0.4f);
-            ScreenCapture.CaptureScreenshot(Path.Combine(outDir, "04_deck_editor.png"));
+            Capture("04_deck_editor.png");
             yield return new WaitForSeconds(0.3f);
 
             var oppChar = CollectionProgress.AvailableOpponents.FirstOrDefault();
@@ -1352,7 +1393,7 @@ namespace YGOPortable.UI
                 if (myHand != null && myHand.Count > 0)
                     _duelField?.InspectCard(myHand[0].code);
                 yield return new WaitForSeconds(0.25f);
-                ScreenCapture.CaptureScreenshot(Path.Combine(outDir, "05_duel_field.png"));
+                Capture("05_duel_field.png");
                 yield return new WaitForSeconds(0.35f);
             }
 
