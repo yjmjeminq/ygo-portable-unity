@@ -14,7 +14,7 @@ namespace YGOPortable.UI
         internal static readonly Color Accent = new Color32(143, 230, 214, 255);
         internal static readonly Color FocusTrack = new Color32(112, 194, 188, 164);
         internal static readonly Color Scrim = new Color32(9, 14, 21, 221);
-        private static Sprite _panel, _normal, _primary, _focused, _disabled;
+        private static Sprite _panel;
 
         internal static void Backdrop(Transform parent) =>
             DuelUiKit.AddImage(DuelUiKit.FillRect("Backdrop", parent).gameObject,
@@ -26,7 +26,7 @@ namespace YGOPortable.UI
         internal static readonly Color Slate = new Color32(21, 37, 57, 255);
         internal static readonly Color Violet = new Color32(187, 167, 255, 255);
         internal static readonly Color Amber = new Color32(255, 199, 108, 255);
-        private static Sprite _studioPanel, _studioButton, _studioAction, _studioHover, _studioActive, _studioDisabled;
+        private static Sprite _studioPanel;
 
         internal static void StudioPanel(RectTransform area)
         {
@@ -37,15 +37,8 @@ namespace YGOPortable.UI
 
         internal static void StudioButton(Button button, bool action = false)
         {
-            _studioButton ??= DuelUiChrome.DrawPlate("Deck key", new Color32(34, 56, 80, 255), Slate, new Color32(57, 84, 110, 255));
-            _studioHover ??= DuelUiChrome.DrawPlate("Deck hover", new Color32(32, 86, 103, 255), new Color32(12, 55, 74, 255), Cyan);
-            _studioAction ??= DuelUiChrome.DrawPlate("Deck action", Cyan, new Color32(40, 211, 189, 255), new Color32(143, 255, 233, 255));
-            _studioActive ??= DuelUiChrome.DrawPlate("Deck active", Color.white, Cyan, Color.white);
-            _studioDisabled ??= DuelUiChrome.DrawPlate("Deck unavailable", Slate, Ink, new Color32(37, 55, 73, 255));
-            button.image.sprite = action ? _studioAction : _studioButton;
-            var focus = action ? _studioActive : _studioHover;
-            button.spriteState = new SpriteState { selectedSprite = focus, highlightedSprite = focus,
-                pressedSprite = focus, disabledSprite = _studioDisabled };
+            if (action) DuelUiChrome.ApplyConfirm(button);
+            else DuelUiChrome.ApplyControl(button, button.image);
             if (action) button.GetComponentInChildren<Text>(true).color = Ink;
         }
 
@@ -62,6 +55,7 @@ namespace YGOPortable.UI
             }
             var text = DuelUiKit.AddFittedText(heading, "Heading", title, 31, 16, TextAnchor.MiddleLeft,
                 DuelUiKit.TextPrimary, FontStyle.Bold);
+            RpgUiStyle.Display(text);
             text.rectTransform.offsetMin = new Vector2(47f, 0f);
         }
 
@@ -83,8 +77,9 @@ namespace YGOPortable.UI
             var image = DuelUiKit.AddImage(rect.gameObject, DuelUiKit.WhiteSprite, Color.white);
             var button = rect.gameObject.AddComponent<Button>();
             button.targetGraphic = image;
-            ApplyControl(button, image, primary);
-            DuelUiKit.AddFittedText(rect, "Label", label, fontSize, Mathf.Min(10, fontSize),
+            DuelUiChrome.ApplyControl(button, image, primary);
+            int preferred = fontSize is >= 13 and <= 18 ? fontSize + 1 : fontSize;
+            DuelUiKit.AddFittedText(rect, "Label", label, preferred, Mathf.Min(12, fontSize),
                 TextAnchor.MiddleCenter, DuelUiKit.TextPrimary, FontStyle.Bold);
             button.onClick.AddListener(() =>
             {
@@ -112,7 +107,7 @@ namespace YGOPortable.UI
             Action<int> changed)
         {
             var dropdown = DuelUiKit.CreateDropdown(parent, name, choices, changed);
-            ApplyControl(dropdown, dropdown.image);
+            DuelUiChrome.ApplyControl(dropdown, dropdown.image);
             dropdown.transform.Find("Arrow").GetComponent<Text>().color = Accent;
             var list = dropdown.template;
             list.GetComponent<Image>().color = Inset;
@@ -133,23 +128,6 @@ namespace YGOPortable.UI
             var thumb = (Image)scrollbar.targetGraphic;
             thumb.sprite = DuelUiKit.WhiteSprite;
             thumb.color = new Color32(104, 142, 156, 255);
-        }
-
-        private static void ApplyControl(Selectable control, Image image, bool primary = false)
-        {
-            _normal ??= DuelUiChrome.DrawPlate("Deck control", Header, Surface, Edge);
-            _primary ??= DuelUiChrome.DrawPlate("Deck primary control", new Color32(38, 79, 78, 255),
-                new Color32(26, 52, 56, 255), new Color32(91, 168, 157, 255));
-            _focused ??= DuelUiChrome.DrawPlate("Focused deck control", new Color32(61, 102, 102, 255),
-                new Color32(32, 61, 71, 255), Accent);
-            _disabled ??= DuelUiChrome.DrawPlate("Disabled deck control", Surface, Inset, new Color32(47, 58, 69, 255));
-            image.sprite = primary ? _primary : _normal;
-            image.type = Image.Type.Sliced;
-            control.transition = Selectable.Transition.SpriteSwap;
-            control.spriteState = new SpriteState
-            {
-                selectedSprite = _focused, highlightedSprite = _focused, pressedSprite = _focused, disabledSprite = _disabled,
-            };
         }
 
     }

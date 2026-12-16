@@ -146,7 +146,7 @@ namespace YGOPortable.UI
                 detail.Find("Name").GetComponent<Image>().color = Color.clear;
                 _previewName.color = DeckEditorStyle.Amber;
                 _deckHeaderText.color = DeckEditorStyle.Cyan;
-                _deckNameInput.textComponent.fontStyle = FontStyle.Bold;
+                RpgUiStyle.Type(_deckNameInput.textComponent, true);
                 _deckNameInput.textComponent.fontSize = 18;
                 _deckNameInput.GetComponent<Image>().color = DeckEditorStyle.Ink;
             }

@@ -962,7 +962,7 @@ namespace YGOPortable.UI
                 Vector2.zero, Vector2.zero);
             content.pivot = new Vector2(0.5f, 1f);
             _inspDesc = content.gameObject.AddComponent<Text>();
-            _inspDesc.font = DuelUiKit.FontKR;
+            RpgUiStyle.Type(_inspDesc);
             _inspDesc.fontSize = _mobileLayout ? 18 : 15;
             _inspDesc.verticalOverflow = VerticalWrapMode.Overflow;
             _inspDesc.lineSpacing = 1.12f;

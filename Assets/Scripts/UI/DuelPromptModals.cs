@@ -2223,7 +2223,7 @@ namespace YGOPortable.UI
                 DuelStyle.Gold, FontStyle.Bold);
 
             var closeRt = DuelUiKit.CreateRect("Close", hdr, new Vector2(0.82f, 0.15f), new Vector2(0.98f, 0.85f), Vector2.zero, Vector2.zero);
-            _zoneClose = DuelStyle.Button(closeRt, "B", "✕ 닫기", CloseZoneViewer, 16);
+            _zoneClose = DuelStyle.Button(closeRt, "B", "× 닫기", CloseZoneViewer, 16);
 
             BuildPileTabs(win);
             var body = _zoneBody = DuelUiKit.CreateRect("Body", win, Vector2.zero, Vector2.one,
@@ -2441,7 +2441,7 @@ namespace YGOPortable.UI
 
             var close = (RectTransform)_zoneClose.transform.parent;
             close.anchorMin = new Vector2(sidePanel ? .77f : .82f, .15f);
-            _zoneClose.GetComponentInChildren<Text>().text = sidePanel ? "✕" : "✕ 닫기";
+            _zoneClose.GetComponentInChildren<Text>().text = sidePanel ? "×" : "× 닫기";
             var grid = _zoneGrid.GetComponent<GridLayoutGroup>();
             grid.constraint = sidePanel ? GridLayoutGroup.Constraint.FixedColumnCount : GridLayoutGroup.Constraint.Flexible;
             grid.constraintCount = 1;

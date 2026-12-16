@@ -22,8 +22,9 @@ namespace YGOPortable.UI
         private const int GridColumns = 8;
         private const int GridRows = 3;
         private const int PageSize = GridColumns * GridRows;
-        private const float MyDeckRowHeight = 52f;
-        private const float MyDeckRowStep = 58f;
+        private readonly bool _mobile;
+        private float MyDeckRowHeight => _mobile ? 94f : 60f;
+        private float MyDeckRowStep => MyDeckRowHeight + 6f;
         private const uint NumeronNetwork = 41418852;
         private const uint CyberDragonCore = 23893227;
         private const uint CyberTwinDragon = 74157028;
@@ -69,6 +70,7 @@ namespace YGOPortable.UI
         private ScrollRect _myDeckList;
         private Text _emptyMyDecks;
         private InputField _searchInput;
+        private int _searchCancelFrame = -1;
         private CanvasGroup _opponentControls;
         private CompositeCardView _sigCardPreview;
         private Text _pageLabel;
@@ -93,8 +95,9 @@ namespace YGOPortable.UI
         }
 
         internal OpponentSelectUI(Transform canvasParent, Action returnToMenu,
-            Action<OpponentCharacter, PresetDeckInfo, UserDeck, bool> startMatch)
+            Action<OpponentCharacter, PresetDeckInfo, UserDeck, bool> startMatch, bool? mobile = null)
         {
+            _mobile = mobile ?? Application.isMobilePlatform;
             _returnToMenu = returnToMenu;
             _startMatch = startMatch;
             BuildOpponentScreen(canvasParent);
@@ -115,6 +118,15 @@ namespace YGOPortable.UI
         }
 
         internal InputField SearchInput => _searchInput;
+        internal bool CancelSearch()
+        {
+            // The EventSystem can finish editing earlier in the same frame as the menu update.
+            if (_searchCancelFrame == Time.frameCount) return true;
+            if (!_searchInput.isFocused) return false;
+            _searchInput.DeactivateInputField();
+            return true;
+        }
+
         internal bool IsDeckSetupOpen => _deckSetupRoot.activeSelf;
 
         internal void CloseDeckSetup()
@@ -142,34 +154,41 @@ namespace YGOPortable.UI
             DuelUiKit.AddImage(bg.gameObject, DuelUiChrome.Backdrop, Color.white, false, false);
             var browser = DuelUiKit.FillRect("OpponentBrowser", root);
             _browserRoot = browser.gameObject;
+            if (_mobile) MobileSafeArea.Attach(browser);
             DuelUiKit.AddMenuHeader(browser, "상대 선택");
-            var count = DuelUiKit.CreateBorderedPanel(browser, "OpponentCount",
-                new Vector2(.02f, .918f), new Vector2(.235f, .98f), Vector2.zero, Vector2.zero);
-            _browserStatus = DuelUiKit.AddFittedText(count, "Value", "", 17, 12,
-                TextAnchor.MiddleCenter, DuelUiKit.TextPrimary, FontStyle.Bold);
-            var back = DuelUiKit.CreateRect("Back", browser, new Vector2(.858f, .922f), new Vector2(.981f, .977f),
+            var count = DuelUiKit.CreateMenuPanel(browser, "OpponentCount",
+                new Vector2(.02f, .91f), new Vector2(.235f, .986f));
+            _browserStatus = DuelUiKit.AddFittedText(count, "Value", "", 20, 13,
+                TextAnchor.MiddleCenter, DeckEditorStyle.Cyan, FontStyle.Bold);
+            var back = DuelUiKit.CreateRect("Back", browser, new Vector2(.827f, _mobile ? .875f : .905f), new Vector2(.98f, .992f),
                 Vector2.zero, Vector2.zero);
-            DuelUiKit.CreateButton(back, "B", "메인 메뉴", _returnToMenu, 16);
+            DuelUiKit.CreateButton(back, "B", "메인 메뉴", _returnToMenu, 19);
 
-            var tabs = DuelUiKit.CreateMenuPanel(browser, "SeriesTabs", new Vector2(.02f, .825f), new Vector2(.67f, .895f));
+            float tabBottom = _mobile ? .733f : .807f;
+            float tabTop = _mobile ? .865f : .893f;
+            var tabs = DuelUiKit.CreateMenuPanel(browser, "SeriesTabs", new Vector2(.02f, tabBottom), new Vector2(.67f, tabTop));
             var series = CollectionProgress.FreeDuelSeries.Prepend((Id: -1, Label: "전체")).ToArray();
             float width = 1f / series.Length;
             for (int i = 0; i < series.Length; i++)
             {
                 int id = series[i].Id;
                 var slot = DuelUiKit.CreateRect($"Tab_{id}", tabs,
-                    new Vector2(i * width + .004f, .10f), new Vector2((i + 1) * width - .004f, .9f), Vector2.zero, Vector2.zero);
+                    new Vector2(i * width + .004f, .06f), new Vector2((i + 1) * width - .004f, .94f), Vector2.zero, Vector2.zero);
                 _tabButtons[id] = DuelUiKit.CreateButton(slot, "B", series[i].Label, () =>
                 {
                     _seriesFilter = id;
                     _page = 0;
                     ApplyFilter();
-                }, 15);
+                }, 19);
             }
 
-            var search = DuelUiKit.CreateRect("SearchBox", browser, new Vector2(.68f, .825f), new Vector2(.98f, .895f),
+            var search = DuelUiKit.CreateRect("SearchBox", browser, new Vector2(.68f, tabBottom), new Vector2(.98f, tabTop),
                 Vector2.zero, Vector2.zero);
-            _searchInput = DuelUiKit.CreateInputField(search, "SearchInput", "상대 이름 또는 덱 검색...", 16);
+            _searchInput = DeckEditorStyle.Input(search, "SearchInput", "상대 이름 또는 덱 검색", 18);
+            _searchInput.onEndEdit.AddListener(_ =>
+            {
+                if (_searchInput.wasCanceled) _searchCancelFrame = Time.frameCount;
+            });
             _searchInput.onValueChanged.AddListener(value =>
             {
                 _searchQuery = value ?? "";
@@ -177,18 +196,19 @@ namespace YGOPortable.UI
                 ApplyFilter();
             });
 
-            var grid = DuelUiKit.CreateMenuPanel(browser, "CharGridPanel", new Vector2(.02f, .03f), new Vector2(.98f, .81f));
-            var gridArea = DuelUiKit.CreateRect("GridArea", grid, new Vector2(.018f, .10f), new Vector2(.982f, .96f),
+            var grid = DuelUiKit.CreateMenuPanel(browser, "CharGridPanel", new Vector2(.02f, .014f), new Vector2(.98f, tabBottom - .012f));
+            float pageTop = _mobile ? .192f : .125f;
+            var gridArea = DuelUiKit.CreateRect("GridArea", grid, new Vector2(.012f, pageTop + .008f), new Vector2(.988f, .981f),
                 Vector2.zero, Vector2.zero);
             BuildGridSlots(gridArea);
-            var pageBar = DuelUiKit.CreateRect("PageBar", grid, new Vector2(.02f, .038f), new Vector2(.98f, .10f),
+            var pageBar = DuelUiKit.CreateRect("PageBar", grid, new Vector2(.015f, .012f), new Vector2(.985f, pageTop),
                 Vector2.zero, Vector2.zero);
             var prev = DuelUiKit.CreateRect("Prev", pageBar, new Vector2(.02f, .04f), new Vector2(.20f, .96f), Vector2.zero, Vector2.zero);
-            _previousPageButton = DuelUiKit.CreateButton(prev, "B", "◀ 이전 페이지", () => ChangePage(-1), 15);
+            _previousPageButton = DuelUiKit.CreateButton(prev, "B", "◀ 이전 페이지", () => ChangePage(-1), 18);
             var page = DuelUiKit.CreateRect("PageTxt", pageBar, new Vector2(.24f, 0), new Vector2(.76f, 1), Vector2.zero, Vector2.zero);
-            _pageLabel = DuelUiKit.AddText(page, "L", "", 16, TextAnchor.MiddleCenter, DuelUiKit.TextPrimary, FontStyle.Bold);
+            _pageLabel = DuelUiKit.AddText(page, "L", "", 19, TextAnchor.MiddleCenter, DuelUiKit.TextPrimary, FontStyle.Bold);
             var next = DuelUiKit.CreateRect("Next", pageBar, new Vector2(.80f, .04f), new Vector2(.98f, .96f), Vector2.zero, Vector2.zero);
-            _nextPageButton = DuelUiKit.CreateButton(next, "B", "다음 페이지 ▶", () => ChangePage(1), 15);
+            _nextPageButton = DuelUiKit.CreateButton(next, "B", "다음 페이지 ▶", () => ChangePage(1), 18);
 
             BuildDeckSetup(root);
         }
@@ -197,10 +217,11 @@ namespace YGOPortable.UI
         {
             var setup = DuelUiKit.FillRect("DuelSetup", parent);
             _deckSetupRoot = setup.gameObject;
+            if (_mobile) MobileSafeArea.Attach(setup);
             DuelUiKit.AddMenuHeader(setup, "대전 준비");
-            var back = DuelUiKit.CreateRect("BackToOpponents", setup, new Vector2(.035f, .916f), new Vector2(.209f, .979f),
+            var back = DuelUiKit.CreateRect("BackToOpponents", setup, new Vector2(.034f, .876f), new Vector2(.231f, .992f),
                 Vector2.zero, Vector2.zero);
-            _backToOpponentsButton = DuelUiKit.CreateButton(back, "B", "◀ 상대 다시 선택", CloseDeckSetup, 16);
+            _backToOpponentsButton = DuelUiKit.CreateButton(back, "B", "◀ 상대 다시 선택", CloseDeckSetup, 18);
 
             var myPanel = DuelUiKit.CreateMenuPanel(setup, "MyDeck", new Vector2(.045f, .235f), new Vector2(.487f, .865f));
             var opponentPanel = DuelUiKit.CreateMenuPanel(setup, "OpponentDeck", new Vector2(.513f, .235f), new Vector2(.955f, .865f));
@@ -218,22 +239,26 @@ namespace YGOPortable.UI
             _sigCardPreview = CompositeCardView.Create(signature, "AceCard", detailedOverlay: false);
             (_previousOppDeckButton, _nextOppDeckButton) = BuildDeckArrows(opponentPanel, CycleOppDeck);
 
-            _oppDeckName = SetupLabel(opponentPanel, "DeckName", "", new Vector2(.12f, .208f), new Vector2(.88f, .318f),
+            _oppDeckName = SetupLabel(opponentPanel, "DeckName", "", new Vector2(.09f, .235f), new Vector2(.91f, .328f),
                 24, DuelUiKit.TextPrimary);
-            _oppDeckStats = SetupLabel(opponentPanel, "DeckStats", "", new Vector2(.10f, .154f), new Vector2(.90f, .207f),
+            _oppDeckStats = SetupLabel(opponentPanel, "DeckStats", "", new Vector2(.038f, .13f), new Vector2(.592f, .217f),
                 16, DuelUiKit.TextPrimary);
-            _oppDeckPosition = SetupLabel(opponentPanel, "DeckPosition", "", new Vector2(.07f, .078f), new Vector2(.61f, .133f),
+            _oppDeckPosition = SetupLabel(opponentPanel, "DeckPosition", "", new Vector2(.038f, .046f), new Vector2(.592f, .129f),
                 16, DuelUiKit.TextMuted);
-            var clone = DuelUiKit.CreateRect("CloneOppDeck", opponentPanel, new Vector2(.644f, .073f), new Vector2(.94f, .143f),
+            var clone = DuelUiKit.CreateRect("CloneOppDeck", opponentPanel, new Vector2(.614f, .033f), new Vector2(.944f, .219f),
                 Vector2.zero, Vector2.zero);
-            _cloneOppButton = DuelUiKit.CreateButton(clone, "B", "덱 목록 복제", CloneCurrentOppDeck, 14);
+            _cloneOppButton = DuelUiKit.CreateButton(clone, "B", "덱 목록 복제", CloneCurrentOppDeck, 18);
 
             _statusToast = SetupLabel(setup, "Toast", "", new Vector2(.15f, .169f), new Vector2(.85f, .22f),
                 17, DuelUiKit.TextPrimary);
-            var start = DuelUiKit.CreateRect("StartDuelBtn", setup, new Vector2(.327f, .061f), new Vector2(.673f, .158f),
+            var start = DuelUiKit.CreateRect("StartDuelBtn", setup, new Vector2(.327f, .03f), new Vector2(.673f, .157f),
                 Vector2.zero, Vector2.zero);
-            _startDuelButton = MenuButtonMotion.Attach(
-                DuelUiKit.CreateButton(start, "B", "듀얼 시작", OpenTurnOrder, 24, gold: true));
+            _startDuelButton = DuelUiKit.CreateButton(start, "B", "듀얼 시작", OpenTurnOrder, 26);
+            DuelUiChrome.ApplyConfirm(_startDuelButton);
+            var label = _startDuelButton.GetComponentInChildren<Text>();
+            label.color = DeckEditorStyle.Ink;
+            RpgUiStyle.Display(label);
+            DuelUiChrome.AnimateMenuButton(_startDuelButton);
             _deckSetupRoot.SetActive(false);
         }
 
@@ -267,9 +292,9 @@ namespace YGOPortable.UI
 
         private static (Button previous, Button next) BuildDeckArrows(Transform parent, Action<int> cycle)
         {
-            var left = DuelUiKit.CreateRect("PreviousDeck", parent, new Vector2(.05f, .49f), new Vector2(.173f, .634f),
+            var left = DuelUiKit.CreateRect("PreviousDeck", parent, new Vector2(.041f, .456f), new Vector2(.188f, .66f),
                 Vector2.zero, Vector2.zero);
-            var right = DuelUiKit.CreateRect("NextDeck", parent, new Vector2(.825f, .49f), new Vector2(.948f, .634f),
+            var right = DuelUiKit.CreateRect("NextDeck", parent, new Vector2(.812f, .456f), new Vector2(.959f, .66f),
                 Vector2.zero, Vector2.zero);
             return (
                 MenuButtonMotion.Attach(DuelUiKit.CreateButton(left, "B", "◀", () => cycle(-1), 24)),
@@ -299,7 +324,7 @@ namespace YGOPortable.UI
                     var lblBg = DuelUiKit.CreateRect("NameBg", slot,
                         new Vector2(0.04f, 0.04f), new Vector2(0.96f, 0.24f), Vector2.zero, Vector2.zero);
                     DuelUiKit.AddImage(lblBg.gameObject, DuelUiKit.WhiteSprite, new Color(0.02f, 0.06f, 0.14f, 0.88f), false, false);
-                    DuelUiKit.AddFittedText(lblBg, "Nm", "", 14, 9, TextAnchor.MiddleCenter, DuelUiKit.TextPrimary, FontStyle.Bold);
+                    DuelUiKit.AddFittedText(lblBg, "Nm", "", 17, 11, TextAnchor.MiddleCenter, DuelUiKit.TextPrimary, FontStyle.Bold);
 
                     var cleared = DuelUiKit.CreateBorderedPanel(slot, "Cleared",
                         new Vector2(0.66f, 0.79f), new Vector2(0.95f, 0.94f), Vector2.zero, Vector2.zero,
@@ -320,7 +345,7 @@ namespace YGOPortable.UI
                         OpenDeckSetup();
                     });
                     btn.gameObject.AddComponent<StarterRowFocus>().ShowPreview = () => PreviewCharacter(slotIndex);
-                    MenuButtonMotion.Attach(btn);
+                    MenuButtonMotion.Attach(btn, underline: false);
                     _gridSlots.Add(slot.gameObject);
                 }
             }
@@ -357,12 +382,10 @@ namespace YGOPortable.UI
             {
                 bool available = kv.Key == -1 || availableSeries.Contains(kv.Key);
                 kv.Value.interactable = available;
-                kv.Value.GetComponentInChildren<Text>().color = available ? DuelUiKit.TextPrimary : DuelUiKit.TextMuted;
-                kv.Value.targetGraphic.color = available ? Color.white : new Color(.52f, .61f, .72f, .76f);
-                var ol = kv.Value.GetComponent<Outline>();
-                if (ol == null) ol = kv.Value.gameObject.AddComponent<Outline>();
-                ol.effectColor = kv.Key == _seriesFilter ? DuelUiKit.GoldAccent : new Color(0, 0, 0, 0);
-                ol.effectDistance = new Vector2(2, -2);
+                bool active = kv.Key == _seriesFilter;
+                DuelUiChrome.ApplyControl(kv.Value, kv.Value.image, active);
+                kv.Value.GetComponentInChildren<Text>().color = active ? DuelUiKit.GoldAccent :
+                    available ? DuelUiKit.TextPrimary : DuelUiKit.TextMuted;
             }
 
             if (deckMatch != null)
@@ -408,7 +431,9 @@ namespace YGOPortable.UI
                 bool isSel = _selectedChar != null && _selectedChar.id == c.id;
                 slot.GetComponent<Image>().sprite = isSel ? DuelUiChrome.Focus : DuelUiChrome.Control;
                 DuelUiKit.SetOpponentPortrait(slot.transform.Find("Portrait").GetComponent<Image>(), c);
-                slot.transform.Find("NameBg/Nm").GetComponent<Text>().text = c.name;
+                var name = slot.transform.Find("NameBg/Nm").GetComponent<Text>();
+                name.text = c.name;
+                name.color = isSel ? DeckEditorStyle.Cyan : DuelUiKit.TextPrimary;
                 slot.transform.Find("Cleared").gameObject.SetActive(CollectionProgress.Initialized &&
                     CollectionProgress.IsOpponentCleared(c.id));
 
@@ -567,7 +592,7 @@ namespace YGOPortable.UI
                 Vector2.zero, Vector2.zero);
             var nameLabel = DuelUiKit.AddFittedText(name, "Value", "", 18, 12,
                 TextAnchor.MiddleLeft, DuelUiKit.TextPrimary, FontStyle.Bold);
-            var countLabel = DuelUiKit.AddFittedText(counts, "Value", "", 13, 10,
+            var countLabel = DuelUiKit.AddFittedText(counts, "Value", "", 16, 11,
                 TextAnchor.MiddleRight, DuelUiKit.TextMuted);
             nameLabel.supportRichText = false;
             _myDeckRows.Add((button, nameLabel, countLabel));
@@ -682,7 +707,7 @@ namespace YGOPortable.UI
             var overlay = DuelUiKit.FillRect("Overlay_TurnOrder", parent);
             TurnOrderRoot = overlay.gameObject;
             DuelUiKit.AddImage(overlay.gameObject, DuelUiKit.WhiteSprite, new Color(.01f, .019f, .035f, .81f));
-            var content = Application.isMobilePlatform ? MobileSafeArea.Create(overlay) : overlay;
+            var content = _mobile ? MobileSafeArea.Create(overlay) : overlay;
             var panel = _tossPanel = DuelUiKit.CreateMenuPanel(content, "TurnOrder",
                 new Vector2(.20f, .175f), new Vector2(.80f, .825f));
 
@@ -696,14 +721,14 @@ namespace YGOPortable.UI
             var result = Place(panel, "Status", .08f, .264f, .92f, .377f);
             _tossStatus = DuelUiKit.AddFittedText(result, "Label", "", 24, 13,
                 TextAnchor.MiddleCenter, DuelUiKit.GoldAccent, FontStyle.Bold);
-            _orderChoices = Place(panel, "Order", .14f, .079f, .86f, .245f);
+            _orderChoices = Place(panel, "Order", .047f, .048f, .743f, .238f);
             var first = Place(_orderChoices, "First", 0f, 0f, .48f, 1f);
             _chooseFirst = DuelUiKit.CreateButton(first, "B", "선공 선택", () => LaunchMatch(true), 20, gold: true);
             var second = Place(_orderChoices, "Second", .52f, 0f, 1f, 1f);
             DuelUiKit.CreateButton(second, "B", "후공 선택", () => LaunchMatch(false), 20);
 
-            var cancel = Place(panel, "Cancel", .83f, .017f, .976f, .073f);
-            _tossCancel = DuelUiKit.CreateButton(cancel, "B", "취소", CloseTurnOrder, 14);
+            var cancel = Place(panel, "Cancel", .772f, .048f, .954f, .238f);
+            _tossCancel = DuelUiKit.CreateButton(cancel, "B", "취소", CloseTurnOrder, 18);
             TurnOrderRoot.SetActive(false);
         }
 

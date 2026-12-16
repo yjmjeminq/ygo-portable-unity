@@ -1124,7 +1124,9 @@ namespace YGOPortable.UI
             bool ranked = _screen == AppScreen.Ranked;
             bool tagForce = _screen == AppScreen.TagForceWorld;
             bool campaignPicker = _screen is AppScreen.Campaigns or AppScreen.BeyondDestiny;
-            bool cancel = frame.Cancel || (escape && (cloudSave || settings || selectingOpponent || _menuPad.HasPopup || collectionPage || story || tournament || ranked || tagForce || campaignPicker));
+            if (escape && selectingOpponent && !cloudSave && !choosingTurnOrder && !selectingDecks &&
+                !_menuPad.HasPopup && _oppSelect.CancelSearch()) return;
+            bool cancel = frame.Cancel || (escape && (_screen == AppScreen.MainMenu || cloudSave || settings || selectingOpponent || _menuPad.HasPopup || collectionPage || story || tournament || ranked || tagForce || campaignPicker));
             if (!frame.HasInput && !cancel) return;
             if (story && !cloudSave && !_menuPad.HasPopup && frame.Submit && _storyMode.RestoreHiddenDialogue()) return;
             if (campaignPicker && !cloudSave && !_menuPad.HasPopup && frame.Submit && _beyondDestiny.RestoreHidden()) return;

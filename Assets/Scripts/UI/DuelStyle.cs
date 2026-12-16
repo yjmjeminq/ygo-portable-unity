@@ -123,20 +123,8 @@ namespace YGOPortable.UI
                 label.fontStyle = FontStyle.Normal;
                 if (label.TryGetComponent<Shadow>(out var shadow)) shadow.enabled = false;
             }
-            var image = button.image;
-            image.sprite = DuelUiKit.WhiteSprite;
-            image.overrideSprite = null;
-            image.type = Image.Type.Simple;
-            var normal = accent ? new Color(.30f, .22f, .10f) : new Color(.085f, .16f, .22f, .95f);
-            var palette = button.colors;
-            palette.normalColor = normal;
-            palette.highlightedColor = accent ? new Color(.43f, .32f, .14f) : new Color(.15f, .29f, .38f);
-            palette.pressedColor = new Color(0.15f, 0.36f, 0.40f);
-            palette.selectedColor = palette.normalColor;
-            palette.disabledColor = new Color(0.08f, 0.13f, 0.16f, 0.66f);
-            palette.fadeDuration = 0.09f;
-            button.colors = palette;
-            button.transition = Selectable.Transition.ColorTint;
+            DuelUiChrome.ApplyControl(button, button.image, accent);
+            // Selection prompts reuse the outline for their additional chosen-state cue.
             var stroke = button.GetComponent<Outline>() ?? button.gameObject.AddComponent<Outline>();
             stroke.effectColor = accent ? new Color(.91f, .69f, .32f, .76f) : GlassEdge;
             stroke.effectDistance = new Vector2(1f, -1f);
@@ -187,7 +175,10 @@ namespace YGOPortable.UI
             DuelUiKit.AddImage(divider.gameObject, DuelUiKit.WhiteSprite, new Color(0f, 0f, 0f, .28f), raycast: false);
             var caption = DuelUiKit.CreateRect("Caption", plate, Vector2.zero, Vector2.one,
                 new Vector2(53f, 0f), new Vector2(-12f, 0f));
-            var label = DuelUiKit.AddText(caption, "Label", text, 17, TextAnchor.MiddleLeft, Color.white, FontStyle.Bold);
+            var label = DuelUiKit.AddText(caption, "Label", text, 17, TextAnchor.MiddleLeft, Color.white);
+            // Keep the high-contrast battlefield capsule lettering and its measured stroke.
+            label.font = DuelUiKit.FontKR;
+            label.fontStyle = FontStyle.Bold;
             if (icon == "ACTION")
             {
                 label.resizeTextForBestFit = true;

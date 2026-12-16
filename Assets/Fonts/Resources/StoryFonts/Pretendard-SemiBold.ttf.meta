@@ -1,2 +1,23 @@
 fileFormatVersion: 2
 guid: 3635ddf531a44dca98bc116cdc25ed20
+TrueTypeFontImporter:
+  externalObjects: {}
+  serializedVersion: 4
+  fontSize: 16
+  forceTextureCase: -2
+  characterSpacing: 0
+  characterPadding: 1
+  includeFontData: 1
+  fontNames:
+  - Pretendard SemiBold
+  - Noto Sans KR
+  fallbackFontReferences:
+  - {fileID: 12800000, guid: 7b20263002bf703438dd41c7aec8d518, type: 3}
+  customCharacters:
+  fontRenderingMode: 0
+  ascentCalculationMode: 1
+  useLegacyBoundsCalculation: 0
+  shouldRoundAdvanceValue: 1
+  userData:
+  assetBundleName:
+  assetBundleVariant:

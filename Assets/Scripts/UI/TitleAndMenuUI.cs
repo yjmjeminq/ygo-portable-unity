@@ -34,13 +34,17 @@ namespace YGOPortable.UI
         private Text _summonHint;
         private Text _duelArtStatus;
         private Text _duelArtToast;
+        private Text _duelArtHint;
+        private Action _refreshOptions;
         private Coroutine _duelArtToastTimer;
         private bool _importingDuelVisuals;
         private GameObject _settingsPanel;
 
-        public TitleAndMenuUI(GameAppController app, Transform canvasParent)
+        private readonly bool _mobile;
+        public TitleAndMenuUI(GameAppController app, Transform canvasParent, bool? mobile = null)
         {
             _app = app;
+            _mobile = mobile ?? Application.isMobilePlatform;
             BuildTitleScreen(canvasParent);
             BuildMainMenuScreen(canvasParent);
             BuildSettingsOverlay(canvasParent);
@@ -51,7 +55,9 @@ namespace YGOPortable.UI
             _menuControls.interactable = false;
             RefreshSummonControls();
             RefreshDuelArtStatus();
+            _refreshOptions?.Invoke();
             _duelArtToast.gameObject.SetActive(false);
+            _duelArtHint.enabled = true;
             SettingsRoot.SetActive(true);
             UiEntranceMotion.Play(_settingsPanel, .57f);
             EventSystem.current?.SetSelectedGameObject(_settingsCloseButton.gameObject);
@@ -101,16 +107,24 @@ namespace YGOPortable.UI
             _titleControls = TitleRoot.AddComponent<CanvasGroup>();
             AddTitleBackground(root);
 
-            var logo = DuelUiKit.CreateRect("Logo", root, new Vector2(0.22f, 0.40f), new Vector2(0.78f, 0.83f),
+            var content = _mobile ? MobileSafeArea.Create(root) : root;
+            DuelMenuArt.Add(DuelUiKit.CreateRect("Orbit", content, new Vector2(.15f, .04f),
+                new Vector2(.85f, .96f), Vector2.zero, Vector2.zero), DuelMenuArt.Motif.Orbit, Color.white);
+            var logo = DuelUiKit.CreateRect("Logo", content, new Vector2(.22f, .383f), new Vector2(.78f, .765f),
                 Vector2.zero, Vector2.zero);
             AddLogo(logo);
-            var start = DuelUiKit.CreateRect("Start", root, new Vector2(0.375f, 0.205f),
-                new Vector2(0.625f, 0.292f), Vector2.zero, Vector2.zero);
-            MenuButtonMotion.Attach(DuelUiKit.CreateButton(start, "Button", "게임 시작",
-                () => _app.ShowScreen(AppScreen.MainMenu), 25, true));
+            var start = DuelUiKit.CreateRect("Start", content, new Vector2(.375f, _mobile ? .18f : .205f),
+                new Vector2(.625f, _mobile ? .307f : .292f), Vector2.zero, Vector2.zero);
+            var enter = DuelUiKit.CreateButton(start, "Button", "게임 시작",
+                () => _app.ShowScreen(AppScreen.MainMenu), 26);
+            DuelUiChrome.ApplyConfirm(enter);
+            var label = enter.GetComponentInChildren<Text>();
+            RpgUiStyle.Display(label);
+            label.color = DeckEditorStyle.Ink;
+            DuelUiChrome.AnimateMenuButton(enter);
             if (GameAppController.OtherModesEnabled)
             {
-                var cloud = DuelUiKit.CreateRect("CloudSave", root, new Vector2(.72f, .078f),
+                var cloud = DuelUiKit.CreateRect("CloudSave", content, new Vector2(.72f, .078f),
                     new Vector2(.91f, .148f), Vector2.zero, Vector2.zero);
                 DuelUiKit.CreateButton(cloud, "Button", "클라우드 저장", _app.OpenSaveSync, 19);
             }
@@ -122,24 +136,54 @@ namespace YGOPortable.UI
             MenuRoot = root.gameObject;
             _menuControls = MenuRoot.AddComponent<CanvasGroup>();
             AddTitleBackground(root);
-            var content = Application.isMobilePlatform ? MobileSafeArea.Create(root) : root;
+            var content = _mobile ? MobileSafeArea.Create(root) : root;
 
             var logo = DuelUiKit.CreateRect("Logo", content, new Vector2(.115f, .701f), new Vector2(.452f, .937f),
                 Vector2.zero, Vector2.zero);
             AddLogo(logo);
             if (!GameAppController.OtherModesEnabled)
             {
-                var freeMenu = DuelUiKit.CreateMenuPanel(content, "Menu", new Vector2(.062f, .265f), new Vector2(.503f, .673f));
-                RpgUiStyle.Panel(freeMenu);
-                _freeDuelButton = AddMenuEntry(freeMenu, "FreeDuel", .74f, "프리 듀얼",
-                    () => _app.ShowScreen(AppScreen.OpponentSelect), campaign: true, height: .17f);
-                _deckEditorButton = AddMenuEntry(freeMenu, "DeckEditor", .525f, "덱 편집",
-                    () => _app.ShowScreen(AppScreen.DeckEditor), campaign: false, height: .17f);
-                _settingsOpenButton = AddMenuEntry(freeMenu, "Settings", .31f, "환경 설정",
-                    OpenSettings, campaign: false, height: .17f);
-                AddMenuEntry(freeMenu, "ReturnToTitle", .095f, "타이틀로 돌아가기",
-                    () => _app.ShowScreen(AppScreen.Title), campaign: false, height: .17f);
+                DuelMenuArt.Add(DuelUiKit.CreateRect("CardFan", content, new Vector2(.478f, .058f),
+                    new Vector2(.984f, .942f), Vector2.zero, Vector2.zero), DuelMenuArt.Motif.Cards, Color.white);
+                var freeMenu = DuelUiKit.CreateRect("Menu", content, new Vector2(.086f, _mobile ? .042f : .147f),
+                    new Vector2(.464f, .664f), Vector2.zero, Vector2.zero);
+                _freeDuelButton = Command("FreeDuel", "프리 듀얼", .77f, DuelMenuArt.Motif.Duel,
+                    () => _app.ShowScreen(AppScreen.OpponentSelect), true);
+                _deckEditorButton = Command("DeckEditor", "덱 편집", .51f, DuelMenuArt.Motif.Deck,
+                    () => _app.ShowScreen(AppScreen.DeckEditor));
+                _settingsOpenButton = Command("Settings", "환경 설정", .278f, DuelMenuArt.Motif.Settings, OpenSettings);
+                Command("ReturnToTitle", "타이틀로 돌아가기", .046f, DuelMenuArt.Motif.Back,
+                    () => _app.ShowScreen(AppScreen.Title));
                 return;
+
+                Button Command(string name, string text, float y, DuelMenuArt.Motif motif, Action action, bool primary = false)
+                {
+                    var slot = DuelUiKit.CreateRect(name, freeMenu, new Vector2(0, y),
+                        new Vector2(1, y + (primary ? .23f : .194f)), Vector2.zero, Vector2.zero);
+                    var key = DuelUiKit.CreateButton(slot, "Button", text, action, primary ? 31 : 26);
+                    var label = key.GetComponentInChildren<Text>();
+                    if (primary)
+                    {
+                        DuelUiChrome.ApplyConfirm(key);
+                        label.color = DeckEditorStyle.Ink;
+                        RpgUiStyle.Display(label);
+                    }
+                    label.alignment = TextAnchor.MiddleLeft;
+                    label.rectTransform.anchorMin = new Vector2(.186f, .07f);
+                    label.rectTransform.anchorMax = new Vector2(.91f, .93f);
+                    label.resizeTextForBestFit = true;
+                    label.resizeTextMaxSize = label.fontSize;
+                    label.resizeTextMinSize = 17;
+                    Color tint = primary ? DeckEditorStyle.Ink : (Color)new Color32(133, 227, 234, 255);
+                    var icon = DuelUiKit.CreateRect("Icon", key.transform, new Vector2(.036f, .21f),
+                        new Vector2(.145f, .79f), Vector2.zero, Vector2.zero);
+                    DuelMenuArt.Add(icon, motif, tint);
+                    var next = DuelUiKit.CreateRect("Arrow", key.transform, new Vector2(.913f, .27f),
+                        new Vector2(.957f, .73f), Vector2.zero, Vector2.zero);
+                    DuelMenuArt.Add(next, DuelMenuArt.Motif.Next, tint);
+                    DuelUiChrome.AnimateMenuButton(key);
+                    return key;
+                }
             }
 
             var menu = DuelUiKit.CreateMenuPanel(content, "Menu", new Vector2(.062f, .115f), new Vector2(.503f, .701f));
@@ -250,85 +294,108 @@ namespace YGOPortable.UI
             DuelUiKit.AddImage(bg.gameObject, DuelUiKit.WhiteSprite, new Color(0f, 0f, 0f, 0.72f));
 
             var win = DuelUiKit.CreateMenuPanel(bg, "SettingsWin",
-                new Vector2(.205f, .055f), new Vector2(.795f, .945f));
+                new Vector2(.192f, .04f), new Vector2(.808f, .96f));
+            if (_mobile) MobileSafeArea.Attach(win, Rect.MinMaxRect(.135f, .018f, .865f, .982f));
             _settingsPanel = win.gameObject;
 
             var hdr = DuelUiKit.CreateRect("Hdr", win,
-                new Vector2(0f, 0.87f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero);
-            DuelUiKit.AddImage(hdr.gameObject, DuelUiKit.WhiteSprite, DuelUiKit.PanelHeader);
-            DuelUiKit.AddText(hdr, "T", "환경 설정", 22, TextAnchor.MiddleCenter, DuelUiKit.GoldAccent, FontStyle.Bold);
+                new Vector2(0f, .914f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero);
+            DuelUiKit.AddImage(hdr.gameObject, DuelUiChrome.Header, Color.white, false, false).type = Image.Type.Sliced;
+            RpgUiStyle.Display(DuelUiKit.AddText(hdr, "T", "환경 설정", 28,
+                TextAnchor.MiddleCenter, DuelUiKit.TextPrimary));
 
-            // SFX Volume Row
-            var row1 = DuelUiKit.CreateRect("SfxRow", win, new Vector2(.08f, .784f), new Vector2(.92f, .862f), Vector2.zero, Vector2.zero);
-            var sfxLabel = DuelUiKit.AddText(row1, "L", "효과음 음량: 65%", 17, TextAnchor.MiddleLeft, DuelUiKit.TextPrimary);
-            var toggleSfx = DuelUiKit.CreateRect("BtnMute", row1, new Vector2(0.60f, 0.1f), new Vector2(1f, 0.9f), Vector2.zero, Vector2.zero);
-            DuelUiKit.CreateButton(toggleSfx, "B", "음소거 전환", () =>
+            // Seven equally spaced rows keep the complete control surface available on short screens.
+            RectTransform Row(string name, int index)
             {
-                DuelAudio.SfxVolume = DuelAudio.SfxVolume > 0.05f ? 0f : 0.65f;
-                sfxLabel.text = DuelAudio.SfxVolume > 0.05f ? "효과음 음량: 65%" : "효과음 음량: 음소거 (0%)";
-            }, 15);
+                float bottom = .012f + (6 - index) * .129f;
+                return DuelUiKit.CreateRect(name, win, new Vector2(.065f, bottom),
+                    new Vector2(.935f, bottom + .118f), Vector2.zero, Vector2.zero);
+            }
 
-            // BGM Volume Row
-            var rowBgm = DuelUiKit.CreateRect("BgmRow", win, new Vector2(.08f, .696f), new Vector2(.92f, .774f), Vector2.zero, Vector2.zero);
-            var bgmLabel = DuelUiKit.AddText(rowBgm, "L", "배경음악 음량: 35%", 17, TextAnchor.MiddleLeft, DuelUiKit.TextPrimary);
-            var toggleBgm = DuelUiKit.CreateRect("BtnBgm", rowBgm, new Vector2(0.60f, 0.1f), new Vector2(1f, 0.9f), Vector2.zero, Vector2.zero);
-            DuelUiKit.CreateButton(toggleBgm, "B", "음악 전환", () =>
+            // Keep the value and the action in the same row, including non-default volumes.
+            void Option(string name, string buttonName, int index, string title, Func<string> value, Func<string> action, Action change)
             {
-                DuelAudio.BgmVolume = DuelAudio.BgmVolume > 0.05f ? 0f : 0.35f;
-                DuelAudio.UpdateBgmVolume();
-                bgmLabel.text = DuelAudio.BgmVolume > 0.05f ? "배경음악 음량: 35%" : "배경음악: 음소거 (0%)";
-            }, 15);
+                var row = Row(name, index);
+                DuelUiKit.AddFittedText(DuelUiKit.CreateRect("Title", row, Vector2.zero,
+                    new Vector2(.34f, 1), Vector2.zero, Vector2.zero), "T", title, 20, 14,
+                    TextAnchor.MiddleLeft, DuelUiKit.TextPrimary, FontStyle.Bold);
+                var state = DuelUiKit.AddFittedText(DuelUiKit.CreateRect("Value", row, new Vector2(.35f, 0),
+                    new Vector2(.55f, 1), Vector2.zero, Vector2.zero), "L", value(), 21, 14,
+                    TextAnchor.MiddleRight, DeckEditorStyle.Cyan, FontStyle.Bold);
+                var slot = DuelUiKit.CreateRect(buttonName, row, new Vector2(.60f, 0),
+                    Vector2.one, Vector2.zero, Vector2.zero);
+                var button = DuelUiKit.CreateButton(slot, "B", action(), change, 19);
+                var label = button.GetComponentInChildren<Text>();
+                void Refresh()
+                {
+                    state.text = value();
+                    label.text = action();
+                }
+                _refreshOptions += Refresh;
+                button.onClick.AddListener(Refresh);
+            }
+            static string Volume(float volume) => volume >= .01f ? $"{Mathf.RoundToInt(volume * 100)}%" : "음소거";
+            float lastSfx = .65f, lastBgm = .35f;
+            Option("SfxRow", "BtnMute", 0, "효과음", () => Volume(DuelAudio.SfxVolume),
+                () => DuelAudio.SfxVolume >= .01f ? "효과음 끄기" : "효과음 켜기", () =>
+                {
+                    if (DuelAudio.SfxVolume >= .01f) (lastSfx, DuelAudio.SfxVolume) = (DuelAudio.SfxVolume, 0f);
+                    else DuelAudio.SfxVolume = lastSfx;
+                });
+            Option("BgmRow", "BtnBgm", 1, "배경 음악", () => Volume(DuelAudio.BgmVolume),
+                () => DuelAudio.BgmVolume >= .01f ? "음악 끄기" : "음악 켜기", () =>
+                {
+                    if (DuelAudio.BgmVolume >= .01f) (lastBgm, DuelAudio.BgmVolume) = (DuelAudio.BgmVolume, 0f);
+                    else DuelAudio.BgmVolume = lastBgm;
+                    DuelAudio.UpdateBgmVolume();
+                });
+            Option("AiRow", "BtnSpd", 2, "AI 행동 간격", () => $"{_app.AiStepDelay:0.00}초",
+                () => _app.AiStepDelay > .30f ? "빠르게" : "보통 속도로", () => _app.AiStepDelay = _app.AiStepDelay > .30f ? .15f : .45f);
 
-            // AI playback interval.
-            var row2 = DuelUiKit.CreateRect("AiRow", win, new Vector2(.08f, .608f), new Vector2(.92f, .686f), Vector2.zero, Vector2.zero);
-            var aiLbl = DuelUiKit.AddText(row2, "L", $"AI 행동 간격: {_app.AiStepDelay:0.00}초", 17, TextAnchor.MiddleLeft, DuelUiKit.TextPrimary);
-            var spdBtn = DuelUiKit.CreateRect("BtnSpd", row2, new Vector2(0.60f, 0.1f), new Vector2(1f, 0.9f), Vector2.zero, Vector2.zero);
-            DuelUiKit.CreateButton(spdBtn, "B", "속도 전환 (빠름/보통)", () =>
-            {
-                _app.AiStepDelay = _app.AiStepDelay > 0.30f ? 0.15f : 0.45f;
-                aiLbl.text = $"AI 행동 간격: {_app.AiStepDelay:0.00}초";
-            }, 15);
-
-            var replay = DuelUiKit.CreateRect("PersonalReplay", win, new Vector2(.08f, .520f), new Vector2(.92f, .598f),
-                Vector2.zero, Vector2.zero);
-            var replayLabel = DuelUiKit.AddFittedText(DuelUiKit.CreateRect("Label", replay,
-                new Vector2(0f, .40f), new Vector2(.59f, 1f), Vector2.zero, Vector2.zero), "Text",
-                $"개인 대국 기록: {(_app.PersonalReplayEnabled ? "켜짐" : "꺼짐")}", 17, 12,
-                TextAnchor.MiddleLeft, DuelUiKit.TextPrimary);
+            var replay = Row("PersonalReplay", 3);
+            DuelUiKit.AddFittedText(DuelUiKit.CreateRect("Label", replay,
+                new Vector2(0f, .40f), new Vector2(.35f, 1f), Vector2.zero, Vector2.zero), "Text",
+                "개인 대국 기록", 19, 13, TextAnchor.MiddleLeft, DuelUiKit.TextPrimary, FontStyle.Bold);
+            string ReplayState() => _app.PersonalReplayEnabled ? "켜짐" : "꺼짐";
+            string ReplayAction() => _app.PersonalReplayEnabled ? "기록 끄기" : "기록 켜기";
+            var replayLabel = DuelUiKit.AddFittedText(DuelUiKit.CreateRect("Value", replay,
+                new Vector2(.35f, .40f), new Vector2(.55f, 1f), Vector2.zero, Vector2.zero), "Text",
+                ReplayState(), 19, 13, TextAnchor.MiddleRight, DeckEditorStyle.Cyan, FontStyle.Bold);
             DuelUiKit.AddFittedText(DuelUiKit.CreateRect("Hint", replay,
                 Vector2.zero, new Vector2(.59f, .42f), Vector2.zero, Vector2.zero), "Text",
-                "다음 대국부터 · 이 기기에만 저장", 12, 10, TextAnchor.MiddleLeft, DuelUiKit.TextMuted);
-            DuelUiKit.CreateButton(DuelUiKit.CreateRect("Toggle", replay,
-                new Vector2(.60f, .1f), new Vector2(1f, .9f), Vector2.zero, Vector2.zero), "Button", "기록 켜기 / 끄기", () =>
-                {
-                    _app.SetPersonalReplayEnabled(!_app.PersonalReplayEnabled);
-                    replayLabel.text = $"개인 대국 기록: {(_app.PersonalReplayEnabled ? "켜짐" : "꺼짐")}";
-                }, 15);
+                "다음 대국부터 이 기기에만 저장", 15, 11, TextAnchor.MiddleLeft, DuelUiKit.TextMuted);
+            var replayButton = DuelUiKit.CreateButton(DuelUiKit.CreateRect("Toggle", replay,
+                new Vector2(.60f, 0), Vector2.one, Vector2.zero, Vector2.zero), "Button",
+                ReplayAction(), null, 18);
+            replayButton.onClick.AddListener(() =>
+            {
+                _app.SetPersonalReplayEnabled(!_app.PersonalReplayEnabled);
+                replayLabel.text = ReplayState();
+                replayButton.GetComponentInChildren<Text>().text = ReplayAction();
+            });
 
-            var summon = DuelUiKit.CreateRect("SummonPlayback", win,
-                new Vector2(.08f, .418f), new Vector2(.92f, .51f), Vector2.zero, Vector2.zero);
+            var summon = Row("SummonPlayback", 4);
             DuelUiKit.AddFittedText(DuelUiKit.CreateRect("Heading", summon,
                 new Vector2(0f, .42f), new Vector2(.53f, 1f), Vector2.zero, Vector2.zero),
-                "Text", "소환 연출", 17, 12, TextAnchor.MiddleLeft, DuelUiKit.TextPrimary, FontStyle.Bold);
+                "Text", "소환 연출", 20, 13, TextAnchor.MiddleLeft, DuelUiKit.TextPrimary, FontStyle.Bold);
             _summonHint = DuelUiKit.AddFittedText(DuelUiKit.CreateRect("Hint", summon,
                 Vector2.zero, new Vector2(.53f, .44f), Vector2.zero, Vector2.zero),
-                "Text", "", 13, 10, TextAnchor.MiddleLeft, DuelUiKit.TextMuted);
+                "Text", "", 15, 11, TextAnchor.MiddleLeft, DuelUiKit.TextMuted);
             for (int i = 0; i < _summonButtons.Length; i++)
             {
                 var mode = (SummonPlayback)i;
                 var slot = DuelUiKit.CreateRect(mode.ToString(), summon,
-                    new Vector2(.54f + .156f * i, .12f), new Vector2(.688f + .156f * i, .91f),
+                    new Vector2(.54f + .156f * i, 0f), new Vector2(.688f + .156f * i, 1f),
                     Vector2.zero, Vector2.zero);
                 _summonButtons[i] = DuelUiKit.CreateButton(slot, "Button", SummonModeLabel(mode), () =>
                 {
                     _app.SetSummonMode(mode);
                     RefreshSummonControls();
-                }, 16);
+                }, 18);
             }
             RefreshSummonControls();
 
-            var artwork = DuelUiKit.CreateRect("DuelArtwork", win, new Vector2(.08f, .212f), new Vector2(.92f, .407f),
-                Vector2.zero, Vector2.zero);
+            var artwork = Row("DuelArtwork", 5);
             var status = DuelUiKit.CreateRect("DuelArtworkStatus", artwork, new Vector2(0f, .53f), new Vector2(.59f, 1f),
                 Vector2.zero, Vector2.zero);
             _duelArtStatus = DuelUiKit.AddFittedText(status, "Label", "", 17, 12, TextAnchor.MiddleLeft,
@@ -336,42 +403,46 @@ namespace YGOPortable.UI
             _duelArtStatus.supportRichText = true;
             var hint = DuelUiKit.CreateRect("DuelArtworkHelp", artwork, Vector2.zero, new Vector2(.59f, .53f),
                 Vector2.zero, Vector2.zero);
-            DuelUiKit.AddFittedText(hint, "Label", Application.platform == RuntimePlatform.IPhonePlayer
+            _duelArtHint = DuelUiKit.AddFittedText(hint, "Label", Application.platform == RuntimePlatform.IPhonePlayer
                 ? "파일 앱 → 나의 iPhone → YGO Portable\nDuelVisuals 안에 cardart.pack 넣기"
                 : "저장 폴더에 DuelVisuals를 넣은 뒤\n다시 불러오기를 누르세요.", 14, 11,
                 TextAnchor.MiddleLeft, DuelUiKit.TextMuted);
             bool supportsZip = DuelVisualsZipPicker.Supported;
-            var reload = DuelUiKit.CreateRect("ReloadDuelArtwork", artwork, new Vector2(.60f, .53f),
-                new Vector2(supportsZip ? .80f : 1f, .96f), Vector2.zero, Vector2.zero);
-            DuelUiKit.CreateButton(reload, "Button", "다시 불러오기", ReloadDuelArtwork, supportsZip ? 13 : 15);
+            var reload = DuelUiKit.CreateRect("ReloadDuelArtwork", artwork, new Vector2(.60f, 0),
+                new Vector2(supportsZip ? .795f : 1f, 1f), Vector2.zero, Vector2.zero);
+            DuelUiKit.CreateButton(reload, "Button", "다시 불러오기", ReloadDuelArtwork, supportsZip ? 16 : 18);
             if (supportsZip)
             {
-                var import = DuelUiKit.CreateRect("ImportDuelArtwork", artwork, new Vector2(.81f, .53f),
-                    new Vector2(1f, .96f), Vector2.zero, Vector2.zero);
-                DuelUiKit.CreateButton(import, "Button", "ZIP 가져오기", () => _app.StartCoroutine(ImportDuelArtwork()), 13);
+                var import = DuelUiKit.CreateRect("ImportDuelArtwork", artwork, new Vector2(.805f, 0),
+                    Vector2.one, Vector2.zero, Vector2.zero);
+                DuelUiKit.CreateButton(import, "Button", "ZIP 가져오기", () => _app.StartCoroutine(ImportDuelArtwork()), 16);
             }
-            var toast = DuelUiKit.CreateRect("ArtworkToast", artwork, new Vector2(.60f, 0f), new Vector2(1f, .49f),
-                Vector2.zero, Vector2.zero);
-            _duelArtToast = DuelUiKit.AddFittedText(toast, "Label", "", 14, 10, TextAnchor.MiddleCenter, DuelUiKit.GoldAccent);
+            _duelArtToast = DuelUiKit.AddFittedText(hint, "Notice", "", 15, 11,
+                TextAnchor.MiddleLeft, DuelUiKit.GoldAccent);
             _duelArtToast.gameObject.SetActive(false);
             RefreshDuelArtStatus();
 
-            var info = DuelUiKit.CreateRect("Rule", win, new Vector2(.08f, .125f), new Vector2(.51f, .20f),
+            var info = DuelUiKit.CreateRect("Rule", win, new Vector2(.68f, .914f), new Vector2(.95f, 1f),
                 Vector2.zero, Vector2.zero);
-            DuelUiKit.AddFittedText(info, "Text", "신 마스터 룰 2020", 17, 12, TextAnchor.MiddleLeft, DuelUiKit.TextMuted);
-            if (GameAppController.OtherModesEnabled)
+            DuelUiKit.AddFittedText(info, "Text", "신 마스터 룰 2020", 16, 12, TextAnchor.MiddleRight, DuelUiKit.TextMuted);
+            bool showSync = GameAppController.OtherModesEnabled;
+            if (showSync)
             {
-                var cloud = DuelUiKit.CreateRect("CloudSave", win, new Vector2(.56f, .125f), new Vector2(.92f, .20f),
+                var cloud = DuelUiKit.CreateRect("CloudSave", win, new Vector2(.364f, .012f), new Vector2(.636f, .13f),
                     Vector2.zero, Vector2.zero);
                 DuelUiKit.CreateButton(cloud, "Button", "클라우드 저장", _app.OpenSaveSync, 16);
             }
 
-            // Close & Quit
-            var closeRt = DuelUiKit.CreateRect("Close", win, new Vector2(0.55f, 0.03f), new Vector2(0.92f, 0.12f), Vector2.zero, Vector2.zero);
-            _settingsCloseButton = DuelUiKit.CreateButton(closeRt, "BtnClose", "닫기", () => CloseSettings(), 18, gold: true);
-
-            var quitRt = DuelUiKit.CreateRect("Quit", win, new Vector2(0.08f, 0.03f), new Vector2(0.45f, 0.12f), Vector2.zero, Vector2.zero);
+            var closeRt = DuelUiKit.CreateRect("Close", win, new Vector2(showSync ? .66f : .519f, .012f),
+                new Vector2(.935f, .13f), Vector2.zero, Vector2.zero);
+            _settingsCloseButton = DuelUiKit.CreateButton(closeRt, "BtnClose", "닫기", () => CloseSettings(), 20);
+            DuelUiChrome.ApplyConfirm(_settingsCloseButton);
+            _settingsCloseButton.GetComponentInChildren<Text>().color = DeckEditorStyle.Ink;
+            var quitRt = DuelUiKit.CreateRect("Quit", win, new Vector2(.065f, .012f),
+                new Vector2(showSync ? .34f : .481f, .13f), Vector2.zero, Vector2.zero);
             DuelUiKit.CreateButton(quitRt, "BtnQuit", "게임 종료", () => Application.Quit(), 18);
+            foreach (var key in win.GetComponentsInChildren<Button>(true))
+                DuelUiChrome.AnimateMenuButton(key);
 
             SettingsRoot.SetActive(false);
         }
@@ -402,12 +473,12 @@ namespace YGOPortable.UI
         private void RefreshDuelArtStatus()
         {
             if (!CardArtLoader.IsDuelArtActive)
-                _duelArtStatus.text = "<color=#FFAA00>카드 일러스트: 미연동</color>";
+                _duelArtStatus.text = "<color=#FFD187>카드 일러스트: 미연동</color>";
             else
             {
                 string source = CardArtLoader.HasExternalDuelArt ? "별도 일러스트 팩" :
                     CardDataPack.Root != null ? "카드 데이터 ZIP" : "내장 팩";
-                _duelArtStatus.text = $"<color=#55FF55>카드 일러스트: " +
+                _duelArtStatus.text = $"<color=#65F5DC>카드 일러스트: " +
                     $"{source} ({CardArtLoader.ActiveDuelArtCount:N0}장 감지)</color>";
             }
         }
@@ -455,6 +526,7 @@ namespace YGOPortable.UI
 
         private void ShowDuelArtNotice(string message, bool persistent = false)
         {
+            _duelArtHint.enabled = false;
             _duelArtToast.text = message;
             _duelArtToast.gameObject.SetActive(true);
             if (_duelArtToastTimer != null) _app.StopCoroutine(_duelArtToastTimer);
@@ -465,6 +537,7 @@ namespace YGOPortable.UI
         {
             yield return new WaitForSecondsRealtime(2.5f);
             _duelArtToast.gameObject.SetActive(false);
+            _duelArtHint.enabled = true;
             _duelArtToastTimer = null;
         }
     }

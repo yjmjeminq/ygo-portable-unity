@@ -124,12 +124,13 @@ namespace YGOPortable.UI
         {
             var rt = FillRect(name, parent);
             var txt = rt.gameObject.AddComponent<Text>();
-            txt.font = FontKR;
+            // Use real Korean weights. Unity's synthetic bold closes the counters in small Hangul.
+            RpgUiStyle.Type(txt, style == FontStyle.Bold || style == FontStyle.BoldAndItalic);
             txt.text = content ?? "";
             txt.fontSize = fontSize;
             txt.alignment = align;
             txt.color = color;
-            txt.fontStyle = style;
+            if (style == FontStyle.Italic || style == FontStyle.BoldAndItalic) txt.fontStyle = FontStyle.Italic;
             txt.horizontalOverflow = HorizontalWrapMode.Wrap;
             txt.verticalOverflow = VerticalWrapMode.Truncate;
             txt.raycastTarget = raycast;
@@ -184,7 +185,8 @@ namespace YGOPortable.UI
             var header = CreateRect("MenuHeader", parent, new Vector2(0.25f, 0.90f), new Vector2(0.75f, 0.995f),
                 Vector2.zero, Vector2.zero);
             AddImage(header.gameObject, DuelUiChrome.Header, Color.white, false, false).type = Image.Type.Sliced;
-            AddFittedText(header, "Heading", title, 32, 18, TextAnchor.MiddleCenter, TextPrimary, FontStyle.Bold);
+            RpgUiStyle.Display(AddFittedText(header, "Heading", title, 32, 18,
+                TextAnchor.MiddleCenter, TextPrimary));
         }
 
         public static Scrollbar AddVerticalScrollbar(Transform parent)
@@ -211,9 +213,7 @@ namespace YGOPortable.UI
             btn.targetGraphic = img;
             DuelUiChrome.ApplyControl(btn, img, gold);
             var txt = AddText(rt, "Label", label, fontSize, TextAnchor.MiddleCenter, TextPrimary, FontStyle.Bold);
-            var sh = txt.gameObject.AddComponent<Shadow>();
-            sh.effectColor = new Color(0f, 0f, 0f, 0.85f);
-            sh.effectDistance = new Vector2(1f, -1f);
+            txt.alignByGeometry = true;
 
             btn.onClick.AddListener(() =>
             {
@@ -346,7 +346,7 @@ namespace YGOPortable.UI
             ol.effectColor = CyanAccent;
             ol.effectDistance = new Vector2(1f, -1f);
 
-            var ph = AddText(rt, "Placeholder", placeholderText, fontSize, TextAnchor.MiddleLeft, TextMuted, FontStyle.Italic);
+            var ph = AddText(rt, "Placeholder", placeholderText, fontSize, TextAnchor.MiddleLeft, TextMuted);
             ph.rectTransform.offsetMin = new Vector2(10, 2);
             ph.rectTransform.offsetMax = new Vector2(-10, -2);
 

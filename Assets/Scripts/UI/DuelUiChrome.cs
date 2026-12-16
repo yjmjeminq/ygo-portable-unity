@@ -8,35 +8,78 @@ namespace YGOPortable.UI
         private static readonly Color32 Ink = new(13, 21, 30, 248);
         private static readonly Color32 Glass = new(31, 48, 60, 244);
         private static readonly Color32 Edge = new(71, 103, 116, 255);
-        private static readonly Color32 Teal = new(134, 223, 218, 255);
-        private static readonly Color32 Gold = new(236, 203, 132, 255);
-        private static Sprite _backdrop, _panel, _header, _control, _focus, _primary, _primaryFocus, _disabled;
+        private static Sprite _backdrop, _panel, _header, _control, _focus, _primary, _primaryFocus,
+            _down, _primaryDown, _disabled, _confirm, _confirmFocus, _confirmDown, _confirmDisabled;
 
         internal static Sprite Backdrop => _backdrop ??= DrawBackdrop();
-        internal static Sprite Panel => _panel ??= DrawPlate("Menu panel", Glass, Ink, Edge);
-        internal static Sprite Header => _header ??= DrawPlate("Menu header", new Color32(42, 71, 79, 255), Glass, Edge);
-        internal static Sprite Control => _control ??= DrawPlate("Control", Glass, Ink, Edge);
-        internal static Sprite Focus => _focus ??= DrawPlate("Focused control", new Color32(37, 85, 87, 255), Glass, Teal);
-        internal static Sprite Primary => _primary ??= DrawPlate("Primary control",
-            new Color32(76, 65, 44, 255), new Color32(36, 37, 38, 255), new Color32(151, 129, 88, 255));
-        private static Sprite PrimaryFocus => _primaryFocus ??= DrawPlate("Focused primary control",
-            new Color32(107, 86, 52, 255), new Color32(59, 51, 40, 255), Gold);
-        private static Sprite Disabled => _disabled ??= DrawPlate("Disabled control",
-            new Color32(38, 44, 50, 224), Ink, new Color32(59, 67, 76, 255));
+        internal static Sprite Panel => _panel ??= DrawPlate("Menu panel", new Color32(21, 38, 58, 251), Ink, Edge);
+        internal static Sprite Header => _header ??= DrawPlate("Menu header", new Color32(34, 63, 86, 255), Glass, Edge);
+        internal static Sprite Control => _control ??= Key("Command", 0x1c334c, 0x122437, 0x45627e);
+        internal static Sprite Focus => _focus ??= Key("Focused command", 0x21536b, 0x12364c, 0x69e5e4, marked: true);
+        internal static Sprite Primary => _primary ??= Key("Primary command", 0x694a25, 0x39291d, 0xf7bd5d, marked: true);
+        private static Sprite PrimaryFocus => _primaryFocus ??= Key("Focused primary", 0x88632e, 0x493219, 0xffdf91, marked: true);
+        private static Sprite Disabled => _disabled ??= Key("Unavailable", 0x192637, 0x131e2b, 0x2b4053);
+        private static Sprite Down => _down ??= Key("Held", 0x092235, 0x105069, 0x72f4ff, pressed: true);
+        private static Sprite PrimaryDown => _primaryDown ??= Key("Held primary", 0x342416, 0x67401a, 0xffce67, pressed: true);
 
         internal static void ApplyControl(Selectable control, Image image, bool primary = false)
         {
-            image.sprite = primary ? Primary : Control;
+            SetStates(control, image, primary ? Primary : Control, primary ? PrimaryFocus : Focus,
+                primary ? PrimaryDown : Down, Disabled);
+        }
+
+        // These controls already draw a focus frame in the same mesh as their pressed surface.
+        internal static void AnimateMenuButton(Button button)
+        {
+            var label = button.GetComponentInChildren<Text>(true);
+            MenuButtonMotion.Attach(button, label.rectTransform, label.color, underline: false, surface: button.image);
+            button.GetComponent<MenuButtonMotion>().HandlesFocusFrame = true;
+        }
+
+        internal static void ApplyConfirm(Button button)
+        {
+            _confirm ??= Key("Save", 0x72fbe1, 0x2cdbbe, 0xbafff5);
+            _confirmFocus ??= Key("Focused save", 0xc3fff8, 0x51f4dc, 0xffffff);
+            _confirmDown ??= Key("Held save", 0x29b6ac, 0x6aead5, 0x9ffff4, pressed: true);
+            // Dark text needs its own disabled surface.
+            _confirmDisabled ??= Key("Unavailable save", 0x8298a5, 0x6d8797, 0x96aebb);
+            SetStates(button, button.image, _confirm, _confirmFocus, _confirmDown, _confirmDisabled);
+        }
+
+        private static void SetStates(Selectable control, Image image, Sprite idle, Sprite focus, Sprite held, Sprite disabled)
+        {
             image.type = Image.Type.Sliced;
-            var focus = primary ? PrimaryFocus : Focus;
+            image.sprite = idle;
             control.transition = Selectable.Transition.SpriteSwap;
             control.spriteState = new SpriteState
             {
-                highlightedSprite = focus,
-                selectedSprite = focus,
-                pressedSprite = focus,
-                disabledSprite = Disabled,
+                highlightedSprite = focus, selectedSprite = focus, pressedSprite = held, disabledSprite = disabled
             };
+        }
+
+        // Shared nine-slices. Preserve the clipped tips and the short top bevel at every aspect ratio.
+        private static Sprite Key(string name, int top, int bottom, int rim, bool marked = false, bool pressed = false)
+        {
+            const int w = 64, h = 48;
+            Color Tint(int value) => new Color32((byte)(value >> 16), (byte)(value >> 8), (byte)value, 255);
+            Color light = Tint(top), dark = Tint(bottom), line = Tint(rim);
+            var pixels = new Color32[w * h];
+            for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                int right = w - 1 - x, up = h - 1 - y;
+                int horizontal = Mathf.Min(x, right), vertical = Mathf.Min(y, up);
+                int tip = Mathf.Min(x + up, right + y) - 8;
+                int distance = Mathf.Min(Mathf.Min(horizontal, vertical), tip);
+                if (distance < 0) continue;
+                var fill = Color.Lerp(dark, light, y / (h - 1f));
+                if (distance == 0) fill = line;
+                else if (distance == 1) fill = Color.Lerp(fill, pressed ? Color.black : line, pressed ? .55f : .14f);
+                if (marked && x <= 3 && y > 3 && tip > 2) fill = line;
+                if (pressed && (distance == 2 || distance == 3)) fill = Color.Lerp(fill, Color.black, .22f);
+                pixels[y * w + x] = fill;
+            }
+            return CreateSprite(name, w, h, pixels, new Vector4(13, 12, 13, 12));
         }
 
         internal static Sprite DrawPlate(string name, Color top, Color bottom, Color edge)
