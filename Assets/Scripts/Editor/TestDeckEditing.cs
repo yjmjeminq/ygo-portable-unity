@@ -932,12 +932,23 @@ namespace YGOPortable.Editor
                 search.text = missing.ToString();
                 var slot = pool.Single(slot => slot.rt.gameObject.activeInHierarchy);
                 slot.trigger.OnLeftClick();
-                var label = slot.card.transform.Find("AspectBox/Artwork/MissingArtwork");
+                Require(slot.card.CurrentCode == missing && slot.card.ArtworkSprite != fallback &&
+                    slot.card.ArtworkSprite == LocalCardIllustrations.Get(missing) &&
+                    preview.ArtworkSprite == slot.card.ArtworkSprite && preview.CurrentCode == missing &&
+                    Field<Text>(editor, "_previewDesc").text == CardDatabase.Get(missing).desc,
+                    "A local illustration failed to load or displaced the card details.");
+
+                // Simulate an unavailable art index. Even this path must identify the card.
+                slot.card.SetCard(0);
+                CardArtLoader.Shutdown();
+                slot.card.SetCard(missing);
+                var label = slot.card.transform.Find("AspectBox/Artwork/ArtworkCaption");
                 Require(slot.card.CurrentCode == missing && slot.card.ArtworkSprite == fallback &&
                     label != null && label.gameObject.activeSelf && label.GetComponentInChildren<Text>().text == CardDatabase.GetName(missing) &&
                     preview.CurrentCode == missing &&
                     Field<Text>(editor, "_previewDesc").text == CardDatabase.Get(missing).desc,
                     "A missing illustration hid the card or its details.");
+                CardArtLoader.Initialize(streamingPath, save);
 
                 search.text = recoveredMain.ToString();
                 slot.trigger.OnLeftClick();

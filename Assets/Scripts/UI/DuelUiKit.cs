@@ -366,7 +366,7 @@ namespace YGOPortable.UI
     {
         private Image _artImg;
         private Image _sourceFace;
-        private GameObject _missingArtwork;
+        private Text _artworkLabel;
         internal bool NameMissingArtwork { get; set; }
         private CardFinishGraphic _finish;
         private Image _frameImg;
@@ -683,18 +683,23 @@ namespace YGOPortable.UI
                 artwork = CardArtLoader.RetainArtwork(artCode, variant, out _artworkSource);
             }
             _artImg.sprite = artwork;
-            bool missing = _artImg.sprite == CardArtLoader.GetFallbackArt();
-            if (missing && _missingArtwork == null)
+            bool missing = artwork == CardArtLoader.GetFallbackArt();
+            bool sharedToken = LocalCardIllustrations.IsToken(artwork);
+            bool credit = !missing && !sharedToken && _artworkSource.Code == 0 && _printedFaceOnly && !NameMissingArtwork;
+            if (missing || sharedToken || credit)
             {
-                var label = DuelUiKit.FillRect("MissingArtwork", _artImg.rectTransform, 2f);
-                DuelUiKit.AddFittedText(label, "Label", "그림 없음", 14, 7, TextAnchor.MiddleCenter, DuelUiKit.TextMuted);
-                _missingArtwork = label.gameObject;
-            }
-            if (_missingArtwork != null)
-            {
-                _missingArtwork.SetActive(missing);
-                if (missing && NameMissingArtwork)
-                    _missingArtwork.transform.Find("Label").GetComponent<Text>().text = CardDatabase.GetName(code);
+                if (_artworkLabel == null)
+                {
+                    var strip = DuelUiKit.FillRect("ArtworkCaption", _artImg.rectTransform, 2f);
+                    DuelUiKit.AddImage(strip.gameObject, null, new Color(.02f, .045f, .09f, .86f), false, false);
+                    _artworkLabel = DuelUiKit.AddFittedText(strip, "Label", "", 18, 6, TextAnchor.MiddleCenter, Color.white);
+                }
+                var caption = (RectTransform)_artworkLabel.transform.parent;
+                caption.anchorMin = new Vector2(credit ? .66f : 0, 0);
+                caption.anchorMax = new Vector2(1, missing ? 1 : credit ? .1f : .31f);
+                _artworkLabel.text = credit ? "자체 삽화" : sharedToken || NameMissingArtwork
+                    ? CardDatabase.GetName(code) : "그림 없음";
+                caption.gameObject.SetActive(true);
             }
             _retainedArtwork = artCode;
             _retainedVariant = variant;
@@ -905,7 +910,7 @@ namespace YGOPortable.UI
             if (_retainedArtwork == 0) return;
             SetSourceFace(null);
             _artImg.sprite = null;
-            if (_missingArtwork != null) _missingArtwork.SetActive(false);
+            if (_artworkLabel != null) _artworkLabel.transform.parent.gameObject.SetActive(false);
             CardArtLoader.ReleaseArtwork(_retainedArtwork, _retainedVariant);
             _retainedArtwork = 0;
             _retainedVariant = 0;

@@ -449,7 +449,13 @@ namespace YGOPortable.Core
                     break;
                 }
             }
-            if (sprite == null) return GetFallbackArt();
+            // Local illustrations share textures and must never enter the per-print LRU,
+            // which owns (and destroys) a separate texture for each decoded image.
+            if (sprite == null)
+            {
+                if (!fullFace && LocalCardIllustrations.Get(code) is Sprite illustration) return illustration;
+                return GetFallbackArt();
+            }
             source = (artCode, artVariant);
             TrimArtwork(MaxCacheCount - 1);
             _spriteCache[key] = (sprite, _lru.AddLast(key), source);
@@ -604,8 +610,17 @@ namespace YGOPortable.Core
             return _fallbackArt;
         }
 
+#if UNITY_EDITOR
+        internal static bool HasIndexedArtwork(uint code)
+        {
+            bool Available(uint id) => _index.ContainsKey(id) || _duelVariants.ContainsKey(id);
+            return Available(code) || RelatedPrintings(code).Any(Available);
+        }
+#endif
+
         public static void Shutdown()
         {
+            LocalCardIllustrations.Shutdown();
             if (_packStreams != null)
             {
                 foreach (var fs in _packStreams.Values) fs?.Dispose();

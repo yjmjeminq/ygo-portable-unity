@@ -22,6 +22,7 @@ namespace YGOPortable.Editor
             string assets = Application.streamingAssetsPath;
             CardDatabase.Load(assets);
             CardArtLoader.Initialize(assets);
+            CheckIllustrations();
             DeckRepository.Load(assets, Path.Combine(root, "profiles", Guid.NewGuid().ToString("N")), seedDefaultDecks: false);
             CollectionProgress.Load(Path.Combine(root, "profiles", Guid.NewGuid().ToString("N")));
             CollectionProgress.AllDeckCardsAvailable = true;
@@ -47,6 +48,27 @@ namespace YGOPortable.Editor
             }
             finally { Object.DestroyImmediate(events.gameObject); }
             Debug.Log("[DECK LAYOUT] Rendered the picker and editor.");
+        }
+
+        private static void CheckIllustrations()
+        {
+            int tokens = 0, cards = 0;
+            var sprites = new System.Collections.Generic.HashSet<Sprite>();
+            foreach (var info in CardDatabase.AllCards)
+            {
+                if (CardArtLoader.HasIndexedArtwork(info.code)) continue;
+                var art = CardArtLoader.GetArtSprite(info.code);
+                bool token = (info.type & YgoConstants.TYPE_TOKEN) != 0;
+                if (art == null || art == CardArtLoader.GetFallbackArt() || art != LocalCardIllustrations.Get(info.code) ||
+                    token != LocalCardIllustrations.IsToken(art) || art.rect.width > art.texture.width / 3f)
+                    throw new InvalidOperationException($"Missing or invalid local illustration for {info.code} ({info.name}).");
+                if (token) tokens++;
+                else { cards++; sprites.Add(art); }
+            }
+            if (CardArtLoader.GetArtSprite(0) != CardArtLoader.GetCardBackSprite() ||
+                CardArtLoader.GetArtSprite(uint.MaxValue) != CardArtLoader.GetFallbackArt())
+                throw new InvalidOperationException("A hidden or unknown card was assigned a local illustration.");
+            Debug.Log($"[DECK LAYOUT] Local art for {cards} IDs ({sprites.Count} distinct images) and {tokens} tokens.");
         }
 
         private static void Capture(string root, bool mobile, int width, int height)
@@ -93,6 +115,13 @@ namespace YGOPortable.Editor
                     void Call(string method, params object[] values) =>
                         typeof(DeckEditorUI).GetMethod(method, flags).Invoke(editor, values);
                     T Member<T>(string name) => (T)typeof(DeckEditorUI).GetField(name, flags).GetValue(editor);
+                    if (width == 1766)
+                    {
+                        Call("OpenExpandedDeckCard", 46985799u);
+                        Call("UpdateExpandedDeckCard", .4f);
+                        Draw("local-rose");
+                        Member<Button>("_expandedDeckClose").onClick.Invoke();
+                    }
                     var details = Member<RectTransform>("_expandedDeckPanel");
                     var slots = Member<RectTransform>("_extraDeckSlotGrid");
                     var tile = slots.GetComponentsInChildren<CardDragTrigger>().First(trigger =>
@@ -136,6 +165,22 @@ namespace YGOPortable.Editor
                         var found = Member<System.Collections.Generic.List<CardInfo>>("_trunkResults");
                         Debug.Log($"[RELATED SAMPLE] {CardDatabase.GetName(code)} {found.Count} ({clock.ElapsedMilliseconds}ms) " +
                             string.Join(", ", found.Take(10).Select(c => c.name)));
+                    }
+                    if (width == 1766)
+                    {
+                        var samples = Member<System.Collections.Generic.List<CardInfo>>("_trunkResults");
+                        samples.Clear();
+                        samples.AddRange(CardDatabase.AllCards.Where(c => !CardArtLoader.HasIndexedArtwork(c.code))
+                            .OrderBy(c => (c.type & YgoConstants.TYPE_TOKEN) != 0));
+                        Call("ResizeTrunkGrid", true);
+                        Draw("local-grid");
+                        var token = samples.FirstOrDefault(c => (c.type & YgoConstants.TYPE_TOKEN) != 0);
+                        if (token != null)
+                        {
+                            Call("OpenExpandedDeckCard", token.code);
+                            Call("UpdateExpandedDeckCard", .4f);
+                            Draw("local-token");
+                        }
                     }
                 }
                 editor.Close();
