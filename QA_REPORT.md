@@ -1,5 +1,22 @@
 # GX UI 검수
 
+## 2026-12-16 프리 듀얼 후속 수정
+
+### 엔진과 실제 실행본
+
+- 베이스 `407ee67`, Windows x64, Unity 6000.3.27f1. 원본 코어는 `c2e0b697e031d3560c077c9cd2cc76474969dedf`다. `NativeEngine/CMakeLists.txt`가 빌드 디렉터리에 복사한 `operations.cpp`에 공통 패치를 적용한다. 자괴 처리 중 실제 대체 파괴 대상이 있을 때만 이벤트 번호와 무효화 검사를 유지하고 그 시점의 자괴 재검사를 늦춘다. AI의 위험한 필드 교체 회피는 유지한다.
+- `python -B NativeEngine/test_field_substitution.py`가 입력을 엔진에 직접 보낸다. 설정은 스크립트로 준비한다. 머시너즈 기어프레임을 Sin 사이버 엔드 드래곤에 장착한 다음 유일한 필드를 Sin 월드로 교체했을 때, 기존 DLL은 6초 제한을 넘겼다. 새 DLL에서 대체 파괴 후 필드 의존 몬스터도 묘지로 이동하고 다음 명령으로 복귀했다. 상대 필드 유지, 미장착, 블랙홀 비교군도 통과했다. 설치한 플레이어의 DLL과 StreamingAssets로 4건을 다시 확인했다. 화면 터치로 재현한 검사는 아니다.
+- `python -B NativeEngine/test_chain_limit.py`에서 16연쇄 제한과 동시 강제·선택 유발 18건의 16+2 분할을 확인했다. 카드 스크립트나 덱 내용은 바꾸지 않았다.
+- 최종 실행본은 `Builds/Windows/YGOPortable.exe`다. 마지막 빌드 경고 0개, 배포본과 격리 프로필 실행본의 Assembly-CSharp.dll SHA256은 `539766c997e57eae10561ae8bc3c3527156881d068ea0e7eaea04d9a52355f2d`로 같다. 185개 입력 해시를 대조했고 4개 그림 리소스와 새 엔진을 확인했다. 격리 프로필로 메뉴·설정·상대·덱 편집·듀얼 등 서로 다른 화면 7장을 저장하고 정상 종료했다. 기록은 `Logs/FollowRelease20261216`에 있다. 최종 실행본에 포함된 엔진과 데이터로 네 가지 필드 교체 검사를 다시 통과했다.
+
+### 화면과 자동 입력
+
+- `DeckLayoutCheck.Run`의 1766×815 가로 화면에 모의 안전 영역을 적용했다. 46985799 상세, 목록의 그림 분리와 델타 토큰 이름을 확인했다. 전용 인덱스와 다른 인쇄본을 활용할 수 없는 일반 카드 33개 ID에 32개 자체 삽화, 토큰 68개 ID에 공통 결정 그림과 각 카드명을 쓴다. 동일한 ‘태고의 목격자’ 2개 ID는 하나를 공유한다. 인덱스가 있는 모든 파일의 디코딩을 전수 검사한 결과는 아니다.
+- 편집기 자동 검사의 이전 판정이 68811206에 반드시 빈 그림이 떠야 한다고 가정해 실패했다. 이 카드는 이제 목록과 상세에서 같은 자체 삽화를 확인한다. 그림 로더를 끈 별도 사례로 이름·효과 유지 및 다음 카드의 표시 복원을 계속 검사한다. `VerifyDeckEditingHeadless`와 `TestDuelAiTactics.RunHeadless` 통과. 코발트 이글과 사이바넷 마이닝 수정 후에도 후자를 다시 통과했다.
+- `python -X utf8 Tools/check_free_duel_play.py --decks 50359 --check-deck-editor --summon-mode brief --output Logs/FollowThrough20261216/play-repeat`로 재검사할 수 있다. 삽화 적용 뒤 Play Mode에서 덱 편집과 듀얼을 거쳐 3턴, 69개 프롬프트, 재시도 0회로 종료했다. 이 검사는 보옥수 추가 수정 전이다. 최종 Windows 검사는 위의 별도 실행 기록을 따른다.
+- 로컬 증거는 `qa/screenshots/follow-through-20261216`, `qa/metrics/follow-through-20261216`, `qa/replays/follow-through-20261216`에 있다. 단계별 로그와 소스 스냅샷은 `Logs/FollowThrough20261216`에 보관했다. AI 대전 집계와 지연 시간은 AI_REPORT.md에 수록했다.
+- Windows PC에서 iOS ARM64 엔진을 빌드할 수 없었다. 이전 libygo_native.a와 Xcode 프로젝트, IPA는 교체하지 않았다. iPhone 실제 화면, 터치, 발열, 판단 시간 및 Android 실기기 검증은 남았다.
+
 ## 2026-12-16 iPhone 편집과 연관 검색
 
 - 기준 `858969d`, 수정 `3a8403d`. Unity 6000.3.27f1에서 별도 QA 프로필과 로컬 카드 DB를 사용했다. 기록은 `qa/metrics/phone-deck-20261216.json`, 캡처 11장은 `qa/screenshots/phone-deck-20261216/`, 전체 로그는 `Logs/PhoneDeck20261216/`에 있다.

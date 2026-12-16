@@ -1,4 +1,49 @@
 {
+  "followThrough": {
+    "taskId": "follow-through-20261216",
+    "stage": "Free Duel turn endings, long-game searches, illustrations and field replacement",
+    "status": "Windows x64 release installed and verified. Original installation preserved in Logs/FollowThrough20261216/Windows-before.",
+    "baseline": "407ee67",
+    "codeRevisions": [
+      "5e02db5",
+      "c23841d",
+      "f3ef9cf",
+      "9060586",
+      "fed5d9d"
+    ],
+    "lastPassedVerification": "Unity tactics and editor checks, 4 native substitution scenarios, Windows release tour and pre-final Play Mode duel. Final AI 48-48 over 96 new-seed games with 21 vs 33 empty monster endings per 319 turns. Fresh pilot across 265 matched late prompts, p95 964.7 to 476.062 ms. Release assembly SHA256 539766c997e57eae10561ae8bc3c3527156881d068ea0e7eaea04d9a52355f2d.",
+    "nextRun": "python -B Tools/run_background_ai.py qa/replays/follow-through-20261216/independent.jsonl Logs/BoardEvalNext --baseline 407ee67 --detached-both --jobs 4",
+    "changedFiles": [
+      "Assets/Scripts/AI/{ComboSearch,DuelTactics,LinkComboPolicy,SignatureTurnPlan,TacticalAI}.cs",
+      "Assets/Scripts/Core/{DuelSession,CardArtLoader,LocalCardIllustrations}.cs",
+      "Assets/Scripts/UI/DuelUiKit.cs",
+      "Assets/Scripts/Editor/{AiMatchBenchmark,DeckLayoutCheck,TestDeckEditing,TestDuelAiTactics}.cs",
+      "Tools/AiEvaluation/BackgroundMatchDriver.cs",
+      "Assets/Resources/Duel/LocalMotifs*.png",
+      "NativeEngine/{CMakeLists.txt,self_destroy_substitute.patch,test_field_substitution.py}",
+      "Assets/Plugins/x86_64/ygoengine.dll",
+      "Docs/LocalCardIllustrations.md",
+      "THIRD_PARTY.md",
+      "PLAN.md",
+      "ISSUES.md",
+      "DESIGN_GUIDE.md",
+      "QA_REPORT.md",
+      "AI_REPORT.md"
+    ],
+    "evidence": [
+      "qa/metrics/follow-through-20261216/result.json",
+      "qa/metrics/follow-through-20261216/decisions.json",
+      "qa/replays/follow-through-20261216",
+      "qa/screenshots/follow-through-20261216",
+      "Logs/FollowThrough20261216/tactics-restart.log",
+      "Logs/FollowRelease20261216/windows-render"
+    ],
+    "blockers": [
+      "The iPhone static archive and Xcode export predate this patch. Rebuild on macOS using bash NativeEngine/build-ios.sh and export again. Device timing, heat, controls and signing remain unverified.",
+      "The illustration check covers unindexed printings. Existing packs were not fully decoded. Tokens without their own image use a shared motif plus a name.",
+      "Little evidence of a win rate change. Review weak follow-up turns, signature monsters and outlier delays under high CPU load."
+    ]
+  },
   "phoneDeck": {
     "taskId": "phone-deck-20261216",
     "stage": "iPhone deck editing and related card lookup",
